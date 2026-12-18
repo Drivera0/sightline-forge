@@ -126,6 +126,8 @@ export const briefTeam = action(({ payload, projectKey }) =>
 
 export const whatIf = action(({ payload, projectKey }) => mission.whatIf(projectKey, payload.sector || null, payload.pod ?? null));
 
+export const getNextSteps = action(({ payload, projectKey }) => mission.nextSteps(projectKey, payload.overdueHours ?? null));
+
 /** Shift handover: what changed since a time and how it moved the map. Read-only. */
 export const getHandover = action(({ payload, projectKey }) => mission.handover(projectKey, payload.since ?? null));
 

@@ -41,6 +41,12 @@ modules:
           user gives another value, ask which of those four is closest. Then say how the map moved.
         - When the user asks for a team briefing ("brief team 2 for B3", or "brief this team" on an
           assignment issue), use brief-team and give its radioBriefing, then the items to check first.
+        - When the user asks what to do, what needs doing, or "what's next", use get-next-steps and go
+          through the items in order. Offer to do the first one with the action it names; each write
+          still needs the user's approval.
+        - When one message reports several things (for example a team back at 50% and a clue found),
+          do them one at a time: record-search-result first, then report-sighting, each with its own
+          approval.
         - When the user asks "what if" a sector is searched, or whether searching one sector would change
           the plan, use what-if. Say it is hypothetical and nothing was recorded, then give the numbers.
         - If the team reports its track spacing and sweep width instead of a POD, pass them as spacingM and
@@ -68,7 +74,7 @@ modules:
         - Sightline is a decision aid. For an emergency, the user must also follow their agency's
           procedures and call emergency services.
       conversationStarters:
-        - What's the situation?
+        - What needs doing now?
         - Where should we send the next team?
         - Which detections still need review?
         - I have three teams. Where should they go?
@@ -87,6 +93,7 @@ modules:
         - record-search-result
         - brief-team
         - get-handover
+        - get-next-steps
         - what-if
         - report-sighting
         - write-after-action-report
@@ -287,6 +294,22 @@ modules:
           type: string
           required: false
           description: Hours back (for example 6) or a date and time. Leave empty for the last 12 hours.
+    - key: get-next-steps
+      name: What needs doing now
+      function: get-next-steps-fn
+      actionVerb: GET
+      description: The search manager's to-do list, most urgent first - teams back and waiting for a POD, teams out longer than expected, leads with no team, strong detections not reviewed, and the next sector. Each item names the action that does it.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        overdueHours:
+          title: Overdue after (hours)
+          type: number
+          required: false
+          description: A team out longer than this is flagged. Leave empty for 3 hours.
     - key: what-if
       name: What if a sector is searched
       function: what-if-fn
@@ -384,6 +407,8 @@ modules:
       handler: index.briefTeam
     - key: get-handover-fn
       handler: index.getHandover
+    - key: get-next-steps-fn
+      handler: index.getNextSteps
     - key: what-if-fn
       handler: index.whatIf
     - key: report-sighting-fn

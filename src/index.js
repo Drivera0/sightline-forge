@@ -9,6 +9,7 @@ export {
   recordSearchResult,
   briefTeam,
   getHandover,
+  getNextSteps,
   whatIf,
   reportSighting,
   planTeams,

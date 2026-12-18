@@ -799,3 +799,25 @@ test("the agent records a search result from track spacing and sweep width", asy
   const after = await mission.getMission(P);
   assert.equal(after.sectors.find((s) => s.sector === sec).assignment.pod, 0.7);
 });
+
+test("next steps put a team that is back first, flag an overdue team, and end with the next sector", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  let m = await mission.getMission(P);
+  const [s1, s2] = [m.recommendations[0].sector, m.recommendations[1].sector];
+  const a1 = await mission.createAssignment(P, s1, ME);
+  await mission.createAssignment(P, s2, ME);
+  await mission.onAssignmentStatus(P, a1.issueKey, "done");
+  // Send the second team out four hours ago.
+  for (const [k, v] of site.store) if (k.endsWith(`:asg:${s2}`)) site.store.set(k, { ...v, createdAt: new Date(Date.now() - 4 * 3600e3).toISOString() });
+  let r = await mission.nextSteps(P);
+  assert.equal(r.steps[0].action, "record-search-result");
+  assert.equal(r.steps[0].sector, s1);
+  assert.ok(r.steps.some((x) => x.sector === s2 && /longer than/.test(x.what)));
+  assert.equal(r.steps.at(-1).action, "create-assignment");
+  r = await mission.nextSteps(P, 6);
+  assert.ok(!r.steps.some((x) => /longer than/.test(x.what)), "four hours is not overdue at a 6 h threshold");
+  const viaAgent = await rovo.getNextSteps({ projectKey: P }, { accountId: ME });
+  assert.equal(viaAgent.steps[0].sector, s1);
+});

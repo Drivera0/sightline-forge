@@ -1286,6 +1286,36 @@ export async function whatIf(projectKey, sectorIn, podIn) {
 }
 
 /**
+ * What needs doing now, most urgent first, each with the action that does it: teams back waiting for
+ * their POD, teams out longer than expected, leads with no team, strong detections not yet reviewed,
+ * and the best sector nobody is heading to. Read-only.
+ */
+export async function nextSteps(projectKey, overdueHoursIn) {
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  if (s.found) return { personFound: foundForAgent(s.found), steps: [{ priority: 1, what: 'The person has been found. Write the after-action report if it is not written yet.', action: 'write-after-action-report' }] };
+  const h = Number(overdueHoursIn);
+  const overdueHours = Number.isFinite(h) && h > 0 && h <= 48 ? h : 3;
+  const now = Date.now();
+  const steps = [];
+  for (const [sec, a] of Object.entries(s.assignments)) {
+    if (a.status === 'searched') continue;
+    const hours = (now - Date.parse(a.createdAt)) / 3600e3;
+    if (a.returnedAt) steps.push({ priority: 1, what: `Team for ${sec} is back (${a.issueKey}). Record how thoroughly they searched.`, sector: sec, issueKey: a.issueKey, action: 'record-search-result' });
+    else if (hours >= overdueHours) steps.push({ priority: 2, what: `Team for ${sec} has been out ${hours.toFixed(1)} h, longer than ${overdueHours} h. Check in by radio.`, sector: sec, issueKey: a.issueKey, action: 'brief-team' });
+  }
+  for (const sec of s.confirmedSectors) {
+    if (!s.openSectors.includes(sec)) steps.push({ priority: 2, what: `Sector ${sec} holds a confirmed sighting or credible lead and no team is heading there.`, sector: sec, action: 'create-assignment' });
+  }
+  const strong = s.detections.filter((d) => d.decision === 'pending' && d.issueKey && (d.confidence ?? 1) >= 0.5).sort((a, b) => reviewRank(b) - reviewRank(a));
+  if (strong.length) steps.push({ priority: 3, what: `${strong.length} strong detection${strong.length > 1 ? 's' : ''} or report${strong.length > 1 ? 's' : ''} not reviewed yet, starting with ${strong.slice(0, 3).map((d) => d.id).join(', ')}.`, issueKey: strong[0].issueKey, action: 'record-decision' });
+  const top = s.ranked[0];
+  if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top)}`, sector: top.sector, action: 'create-assignment' });
+  steps.sort((a, b) => a.priority - b.priority);
+  return { overdueAfterHours: overdueHours, steps, note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined };
+}
+
+/**
  * Shift handover: what happened since a time (default the last 12 hours), how the map moved because of
  * it, which teams are still out, and what is waiting. The map "then" is rebuilt from the same records
  * with every decision and search after the cutoff left out, so the change is exactly what those

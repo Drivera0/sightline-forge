@@ -43,7 +43,8 @@ export default function App() {
   const [briefing, setBriefing] = useState(null); // { sector, text } radio briefing for the selected sector
   const [importDlg, setImportDlg] = useState(null);
   const [exportDlg, setExportDlg] = useState(null);
-  const [handover, setHandover] = useState(null); // { hours, data } shift handover // GeoJSON text of the mission for a map tool // { text, result }
+  const [handover, setHandover] = useState(null);
+  const [todo, setTodo] = useState(null); // next-steps list // { hours, data } shift handover // GeoJSON text of the mission for a map tool // { text, result }
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
   const releasing = useRef(false);
   const prev = useRef(null);
@@ -236,7 +237,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || confirmEnd || help), found: !!data?.found };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || todo || confirmEnd || help), found: !!data?.found };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -415,6 +416,17 @@ export default function App() {
         <div className="actions">
           <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
             {training ? 'Reset mission' : 'End mission'}
+          </Btn>
+          <Btn
+            busy={busy === 'todo'}
+            disabled={!free}
+            title="What needs doing now, most urgent first"
+            onClick={async () => {
+              const t = await run('todo', () => call('nextSteps', {}), false);
+              if (t?.steps) setTodo(t);
+            }}
+          >
+            To do
           </Btn>
           <Btn
             busy={busy === 'handover'}
@@ -704,6 +716,34 @@ export default function App() {
             </Btn>
             <Btn kind={training ? 'danger' : 'primary'} onClick={endMission}>
               {training ? 'Delete and reset' : 'End mission'}
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {todo && (
+        <Dialog title="What needs doing now" onClose={() => setTodo(null)}>
+          <ol className="todo">
+            {todo.steps.map((st, i) => (
+              <li key={i} className={`p${st.priority}`}>
+                <span>{st.what}</span> {st.issueKey && <IssueLink k={st.issueKey} />}
+                {st.sector && (
+                  <Btn
+                    kind="ghost"
+                    onClick={() => {
+                      setSelSector(st.sector);
+                      setTodo(null);
+                    }}
+                  >
+                    Show {st.sector}
+                  </Btn>
+                )}
+              </li>
+            ))}
+          </ol>
+          <p className="hint">Teams out longer than {todo.overdueAfterHours} h are flagged. The Rovo agent gives the same list and can do each step with your approval.</p>
+          <footer>
+            <Btn kind="ghost" onClick={() => setTodo(null)}>
+              Close
             </Btn>
           </footer>
         </Dialog>
