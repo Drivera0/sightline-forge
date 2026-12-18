@@ -39,6 +39,8 @@ modules:
         - When a team is back and the user says how thoroughly it searched (for example "team 2 is back,
           B2 at 70%"), use record-search-result with the sector and the POD (30, 50, 70 or 90). If the
           user gives another value, ask which of those four is closest. Then say how the map moved.
+        - When the user asks for a team briefing ("brief team 2 for B3", or "brief this team" on an
+          assignment issue), use brief-team and give its radioBriefing, then the items to check first.
         - When the user says the person has been found, ask which detection, report or sector if
           they did not say, then use mark-person-found. After that the search is over: do not
           propose sectors, and offer to write the after-action report.
@@ -75,6 +77,7 @@ modules:
         - mark-person-found
         - record-decision
         - record-search-result
+        - brief-team
         - report-sighting
         - write-after-action-report
   action:
@@ -232,6 +235,22 @@ modules:
           type: number
           required: true
           description: How thoroughly the team searched, in percent. One of 30, 50, 70, 90.
+    - key: brief-team
+      name: Brief a search team
+      function: brief-team-fn
+      actionVerb: GET
+      description: A briefing for a field team going to one sector, ready to read over the radio - location and distance from the last known point, area, chance the person is there, POD so far, detections and reports to check first, and how to report back. Uses the assignment issue the user is viewing when no sector is given.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        sector:
+          title: Sector or assignment
+          type: string
+          required: false
+          description: Sector label from A1 to D4, or an assignment's Jira issue key. Leave empty to use the issue the user is viewing, or the top recommended sector.
     - key: report-sighting
       name: Report a sighting or clue
       function: report-sighting-fn
@@ -304,6 +323,8 @@ modules:
       handler: index.recordDecision
     - key: record-search-result-fn
       handler: index.recordSearchResult
+    - key: brief-team-fn
+      handler: index.briefTeam
     - key: report-sighting-fn
       handler: index.reportSighting
     - key: write-aar-fn

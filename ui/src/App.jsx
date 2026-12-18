@@ -286,9 +286,9 @@ export default function App() {
     }
   };
 
-  const openFound = () => {
+  const openFound = (fromId) => {
     const leads = (data?.detections ?? []).filter((d) => d.decision === 'confirmed');
-    setFoundDlg({ choice: leads[0]?.id ?? 'sector', sector: selSector ?? data.recommendations[0]?.sector ?? data.sectors[0].sector, note: '' });
+    setFoundDlg({ choice: (typeof fromId === 'string' && fromId) || leads[0]?.id || 'sector', sector: selSector ?? data.recommendations[0]?.sector ?? data.sectors[0].sector, note: '' });
   };
 
   const markFound = async () => {
@@ -591,7 +591,7 @@ export default function App() {
               </div>
             </section>
           )}
-          <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} />
+          <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} onFound={data.found ? null : openFound} />
           <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} plan={plan} onPlan={makePlan} onAssignPlan={assignPlan} onClearPlan={() => setPlan(null)} />
           {data.scorecard && <Scorecard score={data.scorecard} onSelect={setSelId} />}
         </div>

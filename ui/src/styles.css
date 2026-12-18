@@ -1827,3 +1827,16 @@ abbr[title] {
   color: var(--danger);
   font-weight: 600;
 }
+.found-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--ok-bg);
+  color: var(--text);
+  font-size: 13px;
+  animation: rise 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}

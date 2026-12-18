@@ -586,3 +586,36 @@ test("training score: a label stays hidden until someone decides, then the revie
   const report = await mission.createAfterActionReport(P, ME);
   assert.match(site.text(report.issueKey, "description"), /Training score/);
 });
+
+test("an assignment issue carries the team briefing fields", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const a = await mission.createAssignment(P, "B2", ME);
+  const text = site.text(a.issueKey, "description");
+  assert.match(text, /Team briefing \(ICS 204 fields\)/);
+  assert.match(text, /Division \/ sector/);
+  assert.match(text, /of the last known point/);
+  assert.match(text, /Report back/);
+  assert.doesNotMatch(text, /\bclear(ed)?\b/i);
+});
+
+test("Rovo brief-team gives a radio briefing by sector or from the assignment issue", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  const ctx = { accountId: ME };
+  await mission.startLive(P, ME, LIVE);
+  const a = await mission.createAssignment(P, "C3", ME);
+  let r = await rovo.briefTeam({ projectKey: P, sector: "B2" }, ctx);
+  assert.equal(r.error, undefined);
+  assert.equal(r.sector, "B2");
+  assert.match(r.radioBriefing, /^Sector B2\. Centre /);
+  assert.match(r.radioBriefing, /Report back your POD/);
+  assert.match(r.fromLastKnownPoint, / m /);
+  r = await rovo.briefTeam({ projectKey: P, context: { jira: { issueKey: a.issueKey } } }, ctx);
+  assert.equal(r.sector, "C3");
+  assert.equal(r.assignment.issueKey, a.issueKey);
+  r = await rovo.briefTeam({ projectKey: P, sector: "Z9" }, ctx);
+  assert.match(r.error, /No sector/);
+  assert.doesNotMatch(JSON.stringify(await rovo.briefTeam({ projectKey: P }, ctx)), /\bclear(ed)?\b/i);
+});

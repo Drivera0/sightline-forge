@@ -50,6 +50,12 @@ function strategies(scn) {
     sightline: (state, missed) => rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPod: TEAM_POD })[0].sector,
     static: (_s, _m, n) => staticOrder[n % staticOrder.length],
     sweep: (_s, _m, n) => labels[n % labels.length],
+    // What a manager would do by hand with an up-to-date map: send the team to the sector with the
+    // highest current probability.
+    rerankPoa: (state) => {
+      const poa = sectorProbabilities(state, grid, sectorsPerSide);
+      return [...labels].sort((a, b) => poa[b] - poa[a] || a.localeCompare(b))[0];
+    },
   };
 }
 
@@ -71,6 +77,10 @@ for (const s of scenarios) {
       assert.ok(res.sightline[n] >= res.static[n] - 1e-12, `behind static after ${n + 1} teams`);
       assert.ok(res.sightline[n] >= res.sweep[n] - 1e-12, `behind sweep after ${n + 1} teams`);
       assert.ok(res.sightline[n] <= 0.9 + 1e-12, "cannot find a person who is outside the map");
+      // With equal sectors and one team POD, POS is POA times POD, so ranking by POS is the same as
+      // re-ranking by the updated POA. The gain over the fixed plans comes from keeping the map
+      // updated after every search, which is the bookkeeping Sightline does, not from the formula.
+      assert.ok(Math.abs(res.sightline[n] - res.rerankPoa[n]) < 1e-12, `differs from POA re-ranking after ${n + 1} teams`);
     }
     const pct = (x) => `${(x * 100).toFixed(1)}%`;
     const toHalf = (r) => {

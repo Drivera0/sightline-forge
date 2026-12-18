@@ -7,6 +7,7 @@ export {
   createAssignment,
   recordDecision,
   recordSearchResult,
+  briefTeam,
   reportSighting,
   planTeams,
   markPersonFound,

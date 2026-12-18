@@ -11,7 +11,8 @@
 import * as mission from './backend/mission.js';
 import { checkAccess } from './backend/access.js';
 
-const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,9}$/;
+// Jira project keys: a capital letter, then capitals, digits or underscores (admins can allow long keys).
+const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,254}$/;
 
 function projectFrom(payload) {
   const fromContext = payload?.context?.jira?.projectKey;
@@ -20,7 +21,7 @@ function projectFrom(payload) {
   // A project the user named wins over the page they happen to be on. Access is checked either way.
   const key = fromInput ?? fromIssue ?? fromContext;
   if (!key || !PROJECT_RE.test(key)) {
-    throw new Error('Which Jira project is the mission in? Give its project key, for example MOBL, or ask from an issue in that project.');
+    throw new Error('Which Jira project is the mission in? Give its project key (the letters before the dash in its issue keys), or ask from an issue in that project.');
   }
   return key;
 }
@@ -105,6 +106,11 @@ export const recordSearchResult = action(
     };
   },
   { write: true },
+);
+
+/** A radio-ready briefing for a team: by sector, by assignment issue, or the issue the user is on. */
+export const briefTeam = action(({ payload, projectKey }) =>
+  mission.teamBriefing(projectKey, payload.sector ?? payload?.context?.jira?.issueKey ?? null),
 );
 
 /** Where to send several teams at once. Read-only: the user approves each assignment separately. */

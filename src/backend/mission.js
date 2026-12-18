@@ -323,8 +323,8 @@ function scorecardOf(scn, detections) {
     recall: found + missed ? found / (found + missed) : null,
     // Ids of decided detections whose label differs from the decision, to go back and look.
     mistakes: decided.filter((d) => (d.decision === 'confirmed') !== truth(d)).map((d) => ({ id: d.id, issueKey: d.issueKey, decision: d.decision, person: truth(d) })),
-    // Published HERIDAL human baseline: people searching the same test photos by eye.
-    baseline: { precision: 0.59, recall: 0.68, secondsPerPhoto: 33, source: 'HERIDAL paper (Bozic-Stulic et al., IJCV 2019)' },
+    // A published human reference (not measured on these exact photos): an average person searching by eye.
+    baseline: { precision: 0.59, recall: 0.68, secondsPerPhoto: 33, source: 'Pyrrö, Naseri and Jung 2021 (arXiv:2111.09406), quoting an average human on photos like these' },
   };
 }
 
@@ -501,7 +501,7 @@ export async function situation(projectKey) {
         falseAlarms: sc.falseAlarms,
         precision: sc.precision == null ? null : pct(sc.precision),
         recall: sc.recall == null ? null : pct(sc.recall),
-        humanBaseline: 'HERIDAL paper: 59% precision, 68% recall searching whole photos by eye',
+        humanBaseline: 'About 59% precision and 68% recall for an average human searching whole photos by eye (Pyrrö, Naseri and Jung 2021 (arXiv:2111.09406), quoting an average human on photos like these); a reference point, not a like-for-like test',
         note: 'Training only. Labels of detections nobody has decided on are not shown.',
       };
     })(),
@@ -654,13 +654,18 @@ export async function releaseNextWave(projectKey) {
   // Once the person is found the sweep stops: no more waves, no more detection issues.
   if (mission.found || mission.wavesReleased >= scn.waves.length) return { done: true, wavesReleased: mission.wavesReleased };
   const wave = scn.waves[mission.wavesReleased];
-  // Every open mission page runs the sweep. A page claims the wave before creating its issues, and
-  // another page that finds a fresh claim waits instead of creating the same issues again.
-  const claim = mission.releasing;
-  if (claim && claim.wave === wave.wave && Date.now() - Date.parse(claim.at) < WAVE_CLAIM_MS) {
+  // Every open mission page runs the sweep. A page claims the wave in a record of its own (never by
+  // rewriting the mission record, which other writes share), reads the claim back, and another page
+  // that finds a fresh claim waits instead of creating the same issues again.
+  const claimKey = `${missionKey(projectKey)}:waveclaim`;
+  const held = await kvs.get(claimKey);
+  if (held && held.wave === wave.wave && Date.now() - Date.parse(held.at) < WAVE_CLAIM_MS) {
     return { done: false, wavesReleased: mission.wavesReleased, waiting: true };
   }
-  await kvs.set(missionKey(projectKey), { ...mission, releasing: { wave: wave.wave, at: new Date().toISOString() } });
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  await kvs.set(claimKey, { wave: wave.wave, token, at: new Date().toISOString() });
+  await settle();
+  if ((await kvs.get(claimKey))?.token !== token) return { done: false, wavesReleased: mission.wavesReleased, waiting: true };
   const created = [];
   // Three at a time keeps well inside the resolver time limit and Jira's rate limits.
   for (let i = 0; i < wave.detections.length; i += 3) {
@@ -871,6 +876,13 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
   const poa = s.poa[sec];
   const coverage = s.coverage[sec];
   const centre = sectorCentre(scn.grid, scn.sectorsPerSide, sec);
+  // What the team should look at: this sector's detections and reports that nobody has decided yet.
+  const toReview = s.detections
+    .filter((d) => d.sector === sec && d.issueKey && (d.decision === 'pending' || d.decision === 'unsure'))
+    .sort((a, b) => Number(a.decision !== 'pending') - Number(b.decision !== 'pending') || (b.confidence ?? 1.01) - (a.confidence ?? 1.01))
+    .slice(0, MAX_LINKS);
+  const confirmedHere = s.detections.filter((d) => d.sector === sec && d.decision === 'confirmed');
+  const fromLkp = { distanceM: distanceM(scn.lkp, centre), bearing: bearing(scn.lkp, centre).word };
   const issueKey = await jira.createIssue({
     projectKey,
     issueTypeId: mission.issueTypeId,
@@ -885,6 +897,20 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
         jira.adf.p(jira.adf.strong(`Search sector ${sec}. `), jira.adf.text(`Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}; about ${sectorAreaKm2(scn.grid, scn.sectorsPerSide).toFixed(2)} km².`)),
         jira.adf.p(jira.adf.text(r ? reasonFor(r) : `When assigned: ${pct(poa)} chance the person is in sector ${sec}; searched so far to ${pct(coverage)} POD.`)),
         jira.adf.p(jira.adf.text('When the team is back, open the Sightline panel on this issue and record how thoroughly they searched (POD). If they found the person, call it in and mark the person found on the Sightline mission page.')),
+        // The fields of a field team's assignment briefing (as on an ICS 204 assignment list), so the
+        // issue can be read out over the radio or printed for the team.
+        ADF.heading(3, 'Team briefing (ICS 204 fields)'),
+        ADF.table(
+          ['Field', 'Value'],
+          [
+            ['Division / sector', `${sec}: centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, about ${Math.round(fromLkp.distanceM)} m ${fromLkp.bearing} of the last known point`],
+            ['Area', `about ${sectorAreaKm2(scn.grid, scn.sectorsPerSide).toFixed(2)} km²`],
+            ['Work assignment', `Search sector ${sec} for the missing person${toReview.length ? `. Check the ${toReview.length} undecided detection${toReview.length > 1 ? 's' : ''} and report${toReview.length > 1 ? 's' : ''} linked to this issue first` : ''}.`],
+            ['Probability when assigned', `${pct(poa)} chance the person is here; searched so far to ${pct(coverage)} POD${r ? `; a team at ${pct(r.teamPod)} POD has a ${pct(r.pos)} chance of a find` : ''}`],
+            ['Special instructions', confirmedHere.length ? `A confirmed sighting or credible lead is in this sector (${confirmedHere.map((d) => d.id).join(', ')}). Search it first.` : 'None from Sightline. Add the search manager\'s own instructions in a comment.'],
+            ['Report back', 'Record how thoroughly the team searched (30, 50, 70 or 90% POD) in the Sightline panel on this issue, or tell the Search Coordinator in Rovo. Do not report a sector as empty: report the POD.'],
+          ],
+        ),
       ],
     },
   });
@@ -906,11 +932,6 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
     ...(via ? { via } : {}),
     ...(earlier.length ? { earlier } : {}),
   });
-  // What the team should look at: this sector's detections and reports that nobody has decided yet.
-  const toReview = s.detections
-    .filter((d) => d.sector === sec && d.issueKey && (d.decision === 'pending' || d.decision === 'unsure'))
-    .sort((a, b) => Number(a.decision !== 'pending') - Number(b.decision !== 'pending') || (b.confidence ?? 1.01) - (a.confidence ?? 1.01))
-    .slice(0, MAX_LINKS);
   const [, , , ...linked] = await Promise.all([
     jira.addComment(issueKey, [
       jira.adf.p(
@@ -1020,12 +1041,58 @@ export async function missionKind(projectKey) {
   return mission ? (mission.kind === 'live' ? 'live' : 'training') : null;
 }
 
+/**
+ * A field team's briefing for one sector, ready to read out over the radio: where it is, why it was
+ * chosen, what to check first and how to report back. Read-only.
+ */
+export async function teamBriefing(projectKey, ref) {
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  const r0 = String(ref ?? '').trim().toUpperCase();
+  let sector = /^[A-Z]\d{1,2}$/.test(r0) ? r0 : null;
+  if (!sector && r0.startsWith(`${projectKey}-`)) {
+    const prop = await jira.getIssueProperty(r0, PROPERTY);
+    if (prop?.sector) sector = prop.sector;
+  }
+  if (!sector) sector = s.ranked[0]?.sector ?? null;
+  if (!sector || !sectorLabels(s.map.sectorsPerSide).includes(sector)) throw new Error(`No sector "${ref}". Sectors are A1 to D4.`);
+  const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, sector);
+  const r = s.ranked.find((x) => x.sector === sector);
+  const a = s.assignments[sector];
+  const toCheck = s.detections
+    .filter((d) => d.sector === sector && (d.decision === 'pending' || d.decision === 'unsure' || d.decision === 'confirmed'))
+    .sort((x, y) => Number(y.decision === 'confirmed') - Number(x.decision === 'confirmed') || (y.confidence ?? 1.01) - (x.confidence ?? 1.01))
+    .slice(0, 8)
+    .map((d) => ({ id: d.id, issueKey: d.issueKey, status: d.decision === 'confirmed' ? 'confirmed sighting or credible lead' : d.decision === 'unsure' ? 'unsure' : 'not reviewed yet', lat: d.lat, lon: d.lon, note: d.note ?? undefined }));
+  const dist = Math.round(distanceM(s.scn.lkp, centre));
+  const dir = bearing(s.scn.lkp, centre).word;
+  return {
+    sector,
+    assignment: a ? { issueKey: a.issueKey, status: a.status, pod: a.pod == null ? null : pct(a.pod) } : null,
+    centre: { lat: Number(centre.lat.toFixed(5)), lon: Number(centre.lon.toFixed(5)) },
+    fromLastKnownPoint: `${dist} m ${dir}`,
+    areaKm2: Number(sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(2)),
+    chancePersonIsHere: pct(s.poa[sector]),
+    searchedSoFarPod: pct(s.coverage[sector]),
+    chanceATeamAt60PercentFindsThem: r ? pct(r.pos) : null,
+    checkFirst: toCheck,
+    reportBack: 'Report how thoroughly the sector was searched as a POD of 30, 50, 70 or 90 percent. Never report it as empty.',
+    radioBriefing:
+      `Sector ${sector}. Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, ${dist} metres ${dir} of the last known point, about ${sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(2)} square kilometres. ` +
+      `${pct(s.poa[sector])} chance the subject is here, searched so far to ${pct(s.coverage[sector])}. ` +
+      (toCheck.length ? `Check first: ${toCheck.map((d) => `${d.id} (${d.status})`).join(', ')}. ` : '') +
+      'Report back your POD: 30, 50, 70 or 90 percent.',
+    note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
+  };
+}
+
 /** The open assignment for a sector label ("B2") or an assignment issue key ("MOBL-130"). */
 export async function resolveAssignment(projectKey, ref) {
   const r = String(ref ?? '').trim().toUpperCase();
   let sector = /^[A-Z]\d{1,2}$/.test(r) ? r : null;
   if (!sector) {
-    const prop = /^[A-Z][A-Z0-9_]+-\d+$/.test(r) ? await jira.getIssueProperty(r, PROPERTY) : null;
+    // Only an issue of this project: the property is read as the app, so never look outside it.
+    const prop = /^[A-Z][A-Z0-9_]+-\d+$/.test(r) && r.startsWith(`${projectKey}-`) ? await jira.getIssueProperty(r, PROPERTY) : null;
     if (prop?.kind !== 'assignment') throw new Error(`"${ref}" is not a sector label or a Sightline assignment issue.`);
     sector = prop.sector;
   }
@@ -1156,7 +1223,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
       ? [
           ADF.heading(2, 'Training score: the review against the dataset labels'),
           ADF.table(
-            ['Measure', 'This team', 'Published human baseline'],
+            ['Measure', 'This team', 'Published human reference'],
             [
               ['Detections decided', String(score.decided), '-'],
               ['Correct decisions', `${score.correct} of ${score.decided}`, '-'],
@@ -1168,7 +1235,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
             ],
           ),
           jira.adf.p(
-            jira.adf.text(`Baseline: ${score.baseline.source}, people searching the full test photos by eye at about ${score.baseline.secondsPerPhoto} s a photo. Here the team reviews only the detector's candidates, so the numbers are a guide, not a like-for-like comparison.`),
+            jira.adf.text(`Reference: ${score.baseline.source}, searching whole photos by eye at about ${score.baseline.secondsPerPhoto} s a photo. Here the team reviews only the detector's candidates, so the numbers are a guide, not a like-for-like comparison.`),
           ),
         ]
       : []),

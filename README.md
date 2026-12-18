@@ -70,12 +70,15 @@ button. The panel on an issue from an ended mission says so instead of showing s
 
 When someone is lost in the backcountry, a volunteer search team's manager has to decide where to send
 the next team with whatever they know: drone photos someone has to look at, field reports arriving by radio,
-and which sectors have already been walked and how carefully. Teams usually track this on whiteboards,
-paper ICS forms and spreadsheets. The probability math that says where to look next has been standard in
-search theory since Koopman's work in the 1940s, but it rarely makes it onto the whiteboard.
+and which sectors have already been walked and how carefully. That record is often spread across map
+tools, paper ICS forms, radio logs and spreadsheets. The probability math that says where to look next has
+been standard in search theory since Koopman's work in the 1940s; Sightline keeps it up to date from the
+record as results come in.
 
-Most volunteer search groups are nonprofits. Atlassian gives eligible nonprofits Jira and Rovo for free, so
-mission control can live in the tool the team may already use for its other work. North Shore Rescue in
+**Why not CalTopo, SARTopo or D4H?** Search teams already plan on maps in tools like CalTopo and SARTopo, and many track people and equipment in D4H. Sightline is not a replacement map. It adds the record behind the map: a review queue for drone detections, each decision and each team's POD tied to a Jira issue with an owner and a time, and a probability map recomputed from that record after every result, so "where next" always reflects what the team has actually reported. A team can keep its own map tool and use Sightline as mission control for the decisions.
+
+Most volunteer search groups are nonprofits, and Atlassian runs a programme for eligible nonprofits, so
+mission control can live in a tool the team may already use for its other work. North Shore Rescue in
 British Columbia is the motivating example; it is not a partner and has not used this app.
 
 ## What it does
@@ -85,15 +88,15 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Detections | Each drone detection is a Jira task with the photo crop attached, its id, sector and mission kind in an issue property, and the labels `sightline` and `sightline-detection`. |
 | Review | Person / Not a person / Unsure from the page's **Review** card (buttons or the P, N, U keys), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue in the project's workflow: confirmed and dismissed go to a done status, unsure to an in-progress status. A decision made through the agent says so in the comment. |
 | Field reports | Sightings and clues become issues, placed by clicking the map or typing coordinates. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
-| Assignments | "Search sector B2" is an ordinary Jira task with the sector's centre, area and the reason it was chosen. It is assigned to the person who created it, moved to in progress, and linked to the undecided detections and reports in its sector (up to 10). Recording the team's POD (30%, 50%, 70% or 90%) from the sector panel under the map, or from the issue panel, updates the map and moves the issue to done. If someone moves the assignment to done in Jira itself, Sightline comments on it, marks the team as back and asks for the POD; the map does not change until the POD is recorded. A sector can be searched again; its earlier searches stay on the map and in the log. |
+| Assignments | "Search sector B2" is an ordinary Jira task with the sector's centre, area and the reason it was chosen. It is assigned to the person who created it, moved to in progress, and linked to the undecided detections and reports in its sector (up to 10). Its description carries a team briefing in the fields of an ICS 204 assignment list: sector and location, area, work assignment, probability when assigned, special instructions and how to report back. Recording the team's POD (30%, 50%, 70% or 90%) from the sector panel under the map, or from the issue panel, updates the map and moves the issue to done. If someone moves the assignment to done in Jira itself, Sightline comments on it, marks the team as back and asks for the POD; the map does not change until the POD is recorded. A sector can be searched again; its earlier searches stay on the map and in the log. |
 | Plan for several teams | **Plan N teams** (2, 3 or 4 on the page) picks the best sector, assumes that team finds nobody, re-ranks and picks again. It shows each team's chance of a find and the running chance for the plan. **Assign all N** creates the assignments. Sectors with a team out are skipped and a sector with a confirmed lead goes first. |
 | Probability map | A pre-rendered basemap image (training mission) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, and an overlay with sector lines, detections (dots), reports (diamonds) and the last known point. Two layers: where the person may be, and what was searched. |
 | Recommendations | **Where to search next** ranks sectors by probability of success (POS = POA × team POD, with team POD 60%) and shows the top sector with its numbers and two alternatives. Confirmed people and credible leads come first until a team has searched that sector. |
 | Person found | **Person found** ends the search. It records who marked it, the sector, the detection or report that led there, the time from mission start, the number of teams sent and the search effort so far. After that no assignments or reports can be created and the drone sweep stops. |
-| Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to the published human baseline (59% precision, 68% recall). The after-action report includes the score. |
+| Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to a published human reference (about 59% precision and 68% recall for an average person searching whole photos by eye, as quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). The after-action report includes the score. |
 | After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the training score (training only), the last 60 log entries with who and when, and the method and its limits. |
 | Live page | While the page is open and idle it checks the mission every 10 seconds, so a change made elsewhere (a Rovo approval, an assignment moved to done on the board, a teammate's review) shows up with the map moving and a note saying what changed. |
-| Search Coordinator | A Rovo agent with eleven actions on the same backend as the buttons. |
+| Search Coordinator | A Rovo agent with twelve actions on the same backend as the buttons. |
 
 Every action on the page and on the issue panel first checks the signed-in user's own permissions in the
 project, as that user: viewing needs Browse projects, changing the mission needs Create issues, and
@@ -113,6 +116,7 @@ are best effort: on a project where one of them is not possible, it is skipped a
 | `create-assignment` | Yes | Creates the assignment issue for one sector. |
 | `record-decision` | Yes | Records confirmed, dismissed or unsure on a detection or report, by id or issue key. |
 | `record-search-result` | Yes | Records a returned team's POD (30, 50, 70 or 90%) for a sector or assignment issue, closes the assignment and reports how the sector's probability moved. |
+| `brief-team` | No | A radio-ready briefing for one sector: location and distance from the last known point, area, POA, POD so far, detections and reports to check first, and how to report back. Uses the assignment issue the user is viewing when no sector is given. |
 | `report-sighting` | Yes | Files a field report (sighting or clue) at a latitude and longitude. |
 | `write-after-action-report` | Yes | Writes the after-action report issue. |
 
@@ -183,7 +187,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 51 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 53 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 

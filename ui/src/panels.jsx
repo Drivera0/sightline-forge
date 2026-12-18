@@ -199,7 +199,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
 }
 
 /** One detection or report at a time, with the decision buttons. P / N / U answer, J / K move. */
-export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp }) {
+export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp, onFound }) {
   const [img, setImg] = useState(null);
   useEffect(() => {
     let live = true;
@@ -269,6 +269,14 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
                 </Btn>
               ))}
             </div>
+            {current.decision === 'confirmed' && onFound && (
+              <div className="found-offer">
+                <span>A ground team reached this spot and found the person?</span>
+                <Btn kind="success" onClick={() => onFound(current.id)}>
+                  Mark the person found here
+                </Btn>
+              </div>
+            )}
             <p className="hint" style={{ marginTop: 8 }}>
               {report
                 ? 'A credible lead puts its sector first. Dismissing a report gives no search credit.'
@@ -405,7 +413,7 @@ export function Scorecard({ score, onSelect }) {
             {bar('Precision: confirmed that were people', score.precision, score.baseline.precision)}
             {bar('Recall: people you confirmed', score.recall, score.baseline.recall)}
             <p className="hint">
-              The tick on each bar is the published human baseline: people searching whole HERIDAL photos by eye, about {score.baseline.secondsPerPhoto} s a photo. You review only the detector's candidates, so this is a guide, not a like-for-like test.
+              The tick on each bar is a published human reference: an average person searching whole photos by eye, about {score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021). You review only the detector's candidates, so this is a guide, not a like-for-like test.
             </p>
             {score.mistakes.length > 0 && (
               <div className="score-miss">
