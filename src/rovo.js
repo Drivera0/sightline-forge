@@ -73,8 +73,9 @@ export const recordDecision = action(
 /** A team is back: record how thoroughly it searched its sector. Rovo asks the user to approve it. */
 export const recordSearchResult = action(
   async ({ payload, projectKey, accountId }) => {
-    const raw = Number(payload.pod);
-    const pod = raw > 1 ? raw / 100 : raw;
+    const raw = parseFloat(String(payload.pod ?? '')); // accepts 70, "70%", 0.7
+    const pod = raw > 1 ? Math.round(raw) / 100 : raw;
+    if (![0.3, 0.5, 0.7, 0.9].includes(pod)) throw new Error('POD must be 30, 50, 70 or 90 percent. Ask the user which is closest.');
     const before = await mission.getMission(projectKey);
     const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector);
     await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'rovo');

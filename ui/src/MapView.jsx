@@ -137,23 +137,25 @@ export default function MapView({
 
   // When a sector's chance changes, float the change over it for a moment ("−5.2 pts").
   const lastPoa = useRef(null);
+  const deltaTimer = useRef(null);
   const [deltas, setDeltas] = useState({});
   useEffect(() => {
     const now = Object.fromEntries(data.sectors.map((s) => [s.sector, s.poa]));
     const before = lastPoa.current;
     lastPoa.current = now;
-    if (!before) return undefined;
+    if (!before) return;
     const moved = {};
     const stamp = Date.now();
     for (const [sec, v] of Object.entries(now)) {
       const d = (v - (before[sec] ?? v)) * 100;
       if (Math.abs(d) >= 0.1) moved[sec] = { d, id: stamp };
     }
-    if (!Object.keys(moved).length) return undefined;
+    if (!Object.keys(moved).length) return; // the timer from the last change keeps running
     setDeltas(moved);
-    const t = setTimeout(() => setDeltas({}), 2600);
-    return () => clearTimeout(t);
+    clearTimeout(deltaTimer.current);
+    deltaTimer.current = setTimeout(() => setDeltas({}), 2600);
   }, [data.sectors]);
+  useEffect(() => () => clearTimeout(deltaTimer.current), []);
 
   const planRank = useMemo(() => Object.fromEntries((plan ?? []).map((x, i) => [x.sector, i + 1])), [plan]);
   const found = data.found;

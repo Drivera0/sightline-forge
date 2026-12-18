@@ -470,7 +470,7 @@ export function Detections({ data, selectedId, onSelect }) {
                     <span className={`badge ${decisionInfo(d).cls}`}>{decisionInfo(d).text}</span>
                   </td>
                   {data.kind === 'training' && (
-                    <td className={d.labelledPerson === undefined ? 'muted' : (d.decision === 'confirmed') === d.labelledPerson || d.decision === 'unsure' ? '' : 'label-wrong'}>
+                    <td className={d.labelledPerson === undefined ? 'muted' : (d.decision === 'confirmed') === d.labelledPerson ? '' : 'label-wrong'}>
                       {d.labelledPerson === undefined ? (d.source === 'drone' ? 'hidden' : '') : d.labelledPerson ? 'Person' : 'Not labelled'}
                     </td>
                   )}

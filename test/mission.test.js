@@ -505,9 +505,11 @@ test("Rovo record-search-result closes the sector's assignment at the given POD 
   const a = await rovo.createAssignment({ projectKey: P, sector: "B2" }, ctx);
   assert.equal(a.created, true);
   r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod: 65 }, ctx);
-  assert.match(r.error, /POD must be one of/);
+  assert.match(r.error, /POD must be 30, 50, 70 or 90 percent/);
+  r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod: "abc" }, ctx);
+  assert.match(r.error, /POD must be/);
 
-  r = await rovo.recordSearchResult({ projectKey: P, sector: a.issueKey, pod: 70 }, ctx);
+  r = await rovo.recordSearchResult({ projectKey: P, sector: a.issueKey, pod: "70%" }, ctx);
   assert.equal(r.error, undefined);
   assert.equal(r.recorded, true);
   assert.equal(r.sector, "B2");
@@ -574,7 +576,7 @@ test("training score: a label stays hidden until someone decides, then the revie
   const after = Object.fromEntries(m.detections.map((d) => [d.id, d]));
   assert.equal(after["D-22"].labelledPerson, true);
   assert.equal(after["D-05"].labelledPerson, false);
-  assert.equal(after["D-13"].labelledPerson, false, "unsure is a decision: the label shows");
+  assert.equal(after["D-13"].labelledPerson, undefined, "unsure does not reveal the label");
   assert.equal(after["D-11"].labelledPerson, undefined, "still pending: hidden");
 
   const sit = await mission.situation(P);

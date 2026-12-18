@@ -373,7 +373,7 @@ export async function getMission(projectKey) {
     })),
     detections: detections.map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
-      scn.kind === 'training' && d.source === 'drone' && d.decision !== 'pending' && trainingDetections.get(d.id)?.truePerson !== undefined
+      scn.kind === 'training' && d.source === 'drone' && (d.decision === 'confirmed' || d.decision === 'dismissed') && trainingDetections.get(d.id)?.truePerson !== undefined
         ? { ...d, labelledPerson: trainingDetections.get(d.id).truePerson }
         : d,
     ),
@@ -850,7 +850,8 @@ export async function createAssignment(projectKey, sector, accountId, via) {
   try {
     return await createAssignmentClaimed(projectKey, sector, accountId, via);
   } finally {
-    await kvs.delete(claimKey);
+    // The claim expires on its own; a failed cleanup must not turn a created assignment into an error.
+    await kvs.delete(claimKey).catch((e) => console.warn(`claim cleanup failed: ${e.message}`));
   }
 }
 
@@ -1030,6 +1031,7 @@ export async function resolveAssignment(projectKey, ref) {
   }
   const a = await kvs.get(asgKey(projectKey, sector));
   if (!a) throw new Error(`Sector ${sector} has no team assignment in this mission. Create one first.`);
+  if (r !== sector && a.issueKey !== r) throw new Error(`${r} is an earlier assignment for sector ${sector}; the open one is ${a.issueKey}.`);
   if (a.status === 'searched') throw new Error(`Sector ${sector} was already recorded as searched (${a.issueKey}). Assign a new team to search it again.`);
   return { sector, issueKey: a.issueKey };
 }

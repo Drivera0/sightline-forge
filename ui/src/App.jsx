@@ -96,8 +96,9 @@ export default function App() {
   // Stay live: while the page is visible and idle, fetch the mission every 10 seconds, so a change
   // made elsewhere (an approval in Rovo chat, an assignment moved to Done on the board, a teammate's
   // review) shows up here on its own, with the map morphing and a note saying what happened.
-  const idle = useRef(true);
-  idle.current = !busy && !deciding && !releasing.current;
+  const acting = useRef(false);
+  acting.current = !!busy || !!deciding;
+  const idle = { get current() { return !acting.current && !releasing.current; } };
   useEffect(() => {
     if (!data?.started) return undefined;
     const t = setInterval(async () => {
