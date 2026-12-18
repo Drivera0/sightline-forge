@@ -225,7 +225,7 @@ const EndMission = ({ data, busy, run }) => {
           <Text>
             {training
               ? 'Delete every issue this training mission created, and its map?'
-              : 'End this mission? Its issues stay in Jira as the record; the map and recommendations are cleared. Write the after-action report first.'}
+              : 'End this mission? Its issues stay in Jira as the record; the map and recommendations are removed. Write the after-action report first.'}
           </Text>
           <Button
             appearance={training ? 'danger' : 'warning'}

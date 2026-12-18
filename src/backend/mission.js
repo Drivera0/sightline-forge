@@ -71,15 +71,24 @@ async function listByPrefix(prefix) {
   return out;
 }
 
+/**
+ * Read a mission and all its records. Records are fetched by key, not by a storage query: queries
+ * can lag a few seconds behind writes, and a decision must show on the map the moment it is made.
+ * The keys are known: released drone detections, the report ids the mission record lists, and the
+ * 16 sectors.
+ */
 async function load(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) return { mission: null, decisions: {}, assignments: {} };
+  const scn = scenarioOf(mission);
+  const detIds = [...scn.waves.slice(0, mission.wavesReleased).flatMap((w) => w.detections), ...(mission.reportIds ?? [])];
+  const sectors = sectorLabels(scn.sectorsPerSide);
   const [dets, asgs] = await Promise.all([
-    listByPrefix(`${missionKey(projectKey)}:det:`),
-    listByPrefix(`${missionKey(projectKey)}:asg:`),
+    Promise.all(detIds.map((id) => kvs.get(detKey(projectKey, id)))),
+    Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec)))),
   ]);
-  const decisions = Object.fromEntries(dets.map((r) => [r.key.split(':det:')[1], r.value]));
-  const assignments = Object.fromEntries(asgs.map((r) => [r.key.split(':asg:')[1], r.value]));
+  const decisions = Object.fromEntries(detIds.map((id, i) => [id, dets[i]]).filter(([, v]) => v));
+  const assignments = Object.fromEntries(sectors.map((sec, i) => [sec, asgs[i]]).filter(([, v]) => v));
   return { mission, decisions, assignments };
 }
 
@@ -505,8 +514,8 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   if (text.length < 3 || text.length > 500) throw new Error('Describe what was seen or found in 3 to 500 characters.');
   const sector = sectorOfCell(scn.grid, scn.sectorsPerSide, cell);
 
-  const existing = await listByPrefix(`${missionKey(projectKey)}:det:R-`);
-  let n = existing.length + 1;
+  // Allocate the next report id and list it on the mission record, which is how reads find it.
+  let n = (mission.reportIds?.length ?? 0) + 1;
   let id;
   for (;;) {
     id = `R-${String(n).padStart(2, '0')}`;
@@ -516,6 +525,8 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   const at = new Date().toISOString();
   const report = { kind: k, lat: la, lon: lo, sector, note: text, reportedBy: accountId, reportedAt: at };
   await kvs.set(detKey(projectKey, id), { report });
+  const latest = await kvs.get(missionKey(projectKey));
+  await kvs.set(missionKey(projectKey), { ...latest, reportIds: [...new Set([...(latest.reportIds ?? []), id])] });
   const fromLkp = `${km(distanceM(scn.lkp, report))} ${bearing(scn.lkp, report).word} of the last known point`;
   const issueKey = await jira.createIssue({
     projectKey,
@@ -760,7 +771,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
 
 /**
  * Training: delete every issue the training mission created and all its stored data.
- * Live: keep every issue (they are the mission's record) and clear only the stored mission state.
+ * Live: keep every issue (they are the mission's record) and delete only the stored mission state.
  */
 export async function resetMission(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
