@@ -121,6 +121,69 @@ export async function deleteIssue(issueKey) {
   await call(route`/rest/api/3/issue/${issueKey}?deleteSubtasks=true`, { method: 'DELETE' });
 }
 
+// --- Jira workflow, best effort ---
+// Workflows, assignable users and issue linking differ from site to site, and none of these steps
+// is needed for the mission to work. So each helper returns true or false and never throws.
+
+const softly = (what, fn) =>
+  fn().catch((e) => {
+    console.warn(`${what} skipped: ${e.message ?? e}`);
+    return false;
+  });
+
+/**
+ * Move an issue to a status in the given category: 'indeterminate' (in progress) or 'done'.
+ * Does nothing if it is already there or the workflow has no such transition from here.
+ */
+export function transitionToCategory(issueKey, category) {
+  return softly(`transition of ${issueKey} to ${category}`, async () => {
+    const [issue, list] = await Promise.all([
+      call(route`/rest/api/3/issue/${issueKey}?fields=status`),
+      call(route`/rest/api/3/issue/${issueKey}/transitions`),
+    ]);
+    if (issue?.fields?.status?.statusCategory?.key === category) return true;
+    const t = (list?.transitions ?? []).find((x) => x.to?.statusCategory?.key === category && x.isAvailable !== false);
+    if (!t) {
+      console.warn(`${issueKey} has no transition to a "${category}" status from here`);
+      return false;
+    }
+    await call(route`/rest/api/3/issue/${issueKey}/transitions`, json({ transition: { id: t.id } }));
+    return true;
+  });
+}
+
+/** Assign an issue to a user. */
+export function assign(issueKey, accountId) {
+  if (!accountId) return Promise.resolve(false);
+  return softly(`assigning ${issueKey}`, async () => {
+    await call(route`/rest/api/3/issue/${issueKey}/assignee`, json({ accountId }, 'PUT'));
+    return true;
+  });
+}
+
+let linkTypeName; // found once per running instance; undefined until then
+async function relatesLinkType() {
+  if (linkTypeName === undefined) {
+    const res = await call(route`/rest/api/3/issueLinkType`);
+    const types = res?.issueLinkTypes ?? [];
+    linkTypeName = (types.find((t) => t.name?.toLowerCase() === 'relates') ?? types[0])?.name ?? null;
+  }
+  return linkTypeName;
+}
+
+/** Link two issues with the site's "Relates" link type (or its first link type if it has no such type). */
+export function link(inwardKey, outwardKey) {
+  return softly(`link ${inwardKey} - ${outwardKey}`, async () => {
+    const name = await relatesLinkType();
+    if (!name) {
+      console.warn('this site has no issue link types');
+      return false;
+    }
+    await call(route`/rest/api/3/issueLink`, json({ type: { name }, inwardIssue: { key: inwardKey }, outwardIssue: { key: outwardKey } }));
+    return true;
+  });
+}
+
 // --- Atlassian Document Format helpers ---
 export const adf = {
   text: (t, marks) => ({ type: 'text', text: t, ...(marks ? { marks } : {}) }),

@@ -121,6 +121,85 @@ export function rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPo
     .sort((a, b) => b.pos - a.pos || a.sector.localeCompare(b.sector));
 }
 
+/**
+ * Limit a search so that no cell's cumulative POD passes `podCap`.
+ *
+ * Independent looks at a cell combine as products of their miss probabilities: after looks with
+ * pod_1..pod_n the cumulative POD is 1 - (1-pod_1)(1-pod_2)...(1-pod_n). That is the standard
+ * treatment and it is what `recordMissed` and `applyNegativeSearch` do. On top of it the app holds a
+ * ceiling: however many times a cell is searched, it never counts as searched beyond `podCap`.
+ *
+ * Returns the same cells with the POD each one can still be credited, given `missed` so far. Pass the
+ * result to both `applyNegativeSearch` and `recordMissed`. Pure.
+ */
+export function capLook(missed, cells, podCap = 1) {
+  const floor = 1 - podCap;
+  return cells.map(([idx, pod]) => {
+    const before = missed[idx];
+    const after = Math.min(before, Math.max(before * (1 - pod), floor));
+    return [idx, before > 0 ? 1 - after / before : 0];
+  });
+}
+
+/**
+ * Search credit from drone detections that a reviewer dismissed as "not a person".
+ *
+ * One photo of a cell is one look, however many detections in that photo touch the cell. So the
+ * credit is counted once per photo (frame) and cell: two dismissed detections from the same photo
+ * that share a cell credit it once, while dismissed detections from different photos are separate
+ * looks and combine as a product of misses.
+ *
+ * @param {Array<{id?: string, frame?: string, cells: number[]}>} dismissed dismissed drone detections
+ * @param {number} reviewPod POD of a person reviewing the photo
+ * @returns {Array<Array<[number, number]>>} one search per photo, each cell at most once
+ */
+export function reviewLooks(dismissed, reviewPod) {
+  const byFrame = new Map();
+  for (const d of dismissed) {
+    const key = d.frame ?? d.id;
+    if (!byFrame.has(key)) byFrame.set(key, new Set());
+    for (const c of d.cells ?? []) byFrame.get(key).add(c);
+  }
+  return [...byFrame.values()]
+    .filter((cells) => cells.size > 0)
+    .map((cells) => [...cells].sort((a, b) => a - b).map((c) => [c, reviewPod]));
+}
+
+/**
+ * Plan for several teams at once. Picks the sector with the best probability of success, then
+ * assumes that team finds nobody (the same Bayes update the map uses), re-ranks, and picks again,
+ * so the teams are spread over the sectors most worth searching together.
+ *
+ * Each item has the numbers at the time it was chosen: `poa` and `coverage` of the sector, `pos` =
+ * poa x teamPod given that the teams before it found nobody, and `cumulativePos`: the chance, on the
+ * map as it is now, that the person is found by the plan up to and including this team.
+ *
+ * `first` lists sectors to take first, in that order (for example a sector holding a confirmed lead);
+ * the rest are chosen greedily. `exclude` lists sectors never to choose. Pure.
+ */
+export function planTeams(state, missed, prior, grid, sectorsPerSide, { teams = 1, teamPod = 0.6, exclude = [], first = [] } = {}) {
+  const skip = new Set(exclude);
+  const forced = [...new Set(first)].filter((s) => !skip.has(s));
+  const plan = [];
+  let s = state;
+  let m = missed;
+  let allMiss = 1; // chance that every team in the plan so far finds nobody
+  while (plan.length < teams) {
+    const ranked = rankSectors(s, m, prior, grid, sectorsPerSide, { teamPod, exclude: [...skip] });
+    if (ranked.length === 0) break; // no sectors left
+    const wanted = forced.shift();
+    const pick = wanted ? ranked.find((r) => r.sector === wanted) : ranked[0];
+    if (!pick) continue; // `wanted` is not a sector on this map: ignore it
+    allMiss *= 1 - pick.pos;
+    plan.push({ ...pick, cumulativePos: 1 - allMiss });
+    const cells = cellsInSector(grid, sectorsPerSide, pick.sector).map((i) => [i, teamPod]);
+    s = applyNegativeSearch(s, cells);
+    m = recordMissed(m, cells);
+    skip.add(pick.sector);
+  }
+  return plan;
+}
+
 /** Sum of the map (should be 1, up to float error). */
 export function total(state) {
   return state.p.reduce((a, b) => a + b, state.outside);

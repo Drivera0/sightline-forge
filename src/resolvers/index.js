@@ -1,14 +1,24 @@
 /**
  * One resolver for both UI modules. Each function reads the project (and issue) from the Forge
  * context, never from the caller, so a page can only act on the project it is shown in.
+ *
+ * Resolvers run as the app, which can do more than the person looking at the page. So every one
+ * first checks, as that person, what they may do in the project: viewing needs Browse projects,
+ * changing the mission needs Create issues, and resetting a training mission (which deletes its
+ * practice issues) needs Delete issues.
  */
-import Resolver from '@forge/resolver';
+import ForgeResolver from '@forge/resolver';
 import * as mission from '../backend/mission.js';
+import { checkAccess, isConsentNeeded } from '../backend/access.js';
 
+// The Forge bundler hands over the Resolver class itself; plain Node (the unit tests) hands over the
+// package's exports object, with the class under `default`.
+const Resolver = ForgeResolver.default ?? ForgeResolver;
 const resolver = new Resolver();
 
 const projectOf = (context) => {
-  const key = context.extension?.project?.key;
+  // The project page and the issue panel both carry the project; the issue key is the fallback.
+  const key = context.extension?.project?.key ?? context.extension?.issue?.key?.split('-')[0];
   if (!key) throw new Error('Open this from a Jira project.');
   return key;
 };
@@ -23,41 +33,81 @@ const safe = (fn) => async (req) => {
   try {
     return { ok: true, data: await fn(req) };
   } catch (e) {
+    // Forge shows its own "Allow access" prompt when this error leaves the function.
+    if (isConsentNeeded(e)) throw e;
     console.error(e);
     return { ok: false, error: e.message ?? String(e) };
   }
 };
 
-resolver.define('getMission', safe(({ context }) => mission.getMission(projectOf(context))));
-resolver.define('getCrop', safe(({ payload }) => mission.getCrop(payload?.id)));
-resolver.define('startTraining', safe(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
+const check = (context, level) =>
+  checkAccess(projectOf(context), { write: level !== 'read', del: level === 'delete', accountId: context.accountId, passConsent: true });
+/** A resolver that only reads. */
+const read = (fn) =>
+  safe(async (req) => {
+    await check(req.context, 'read');
+    return fn(req);
+  });
+/** A resolver that changes the mission or creates issues. */
+const write = (fn) =>
+  safe(async (req) => {
+    await check(req.context, 'write');
+    return fn(req);
+  });
+
+const issueInProject = (payload, projectKey) => {
+  const issueKey = String(payload?.issueKey ?? '').trim().toUpperCase();
+  if (!issueKey.startsWith(`${projectKey}-`)) throw new Error('That issue is not in this project.');
+  return issueKey;
+};
+
+// ---------- mission page: reads ----------
+
+resolver.define('getMission', read(({ context }) => mission.getMission(projectOf(context))));
+resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
+// Where to send several teams at once. Creates nothing.
+resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(projectOf(context), payload?.teams)));
+
+// ---------- mission page: writes ----------
+
+resolver.define('startTraining', write(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
+resolver.define('startLive', write(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})));
+resolver.define('reportSighting', write(({ payload, context }) => mission.reportSighting(projectOf(context), context.accountId, payload ?? {})));
+resolver.define('createAfterActionReport', write(({ context }) => mission.createAfterActionReport(projectOf(context), context.accountId)));
+resolver.define('releaseNextWave', write(({ context }) => mission.releaseNextWave(projectOf(context))));
 resolver.define(
-  'startLive',
-  safe(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})),
+  'resetMission',
+  safe(async ({ context }) => {
+    const projectKey = projectOf(context);
+    // Ending a real mission keeps its issues. Resetting a training mission deletes them.
+    const kind = await mission.missionKind(projectKey);
+    await check(context, kind === 'live' ? 'write' : 'delete');
+    return mission.resetMission(projectKey, context.accountId);
+  }),
 );
-resolver.define(
-  'reportSighting',
-  safe(({ payload, context }) => mission.reportSighting(projectOf(context), context.accountId, payload ?? {})),
-);
-resolver.define(
-  'createAfterActionReport',
-  safe(({ context }) => mission.createAfterActionReport(projectOf(context), context.accountId)),
-);
-resolver.define('releaseNextWave', safe(({ context }) => mission.releaseNextWave(projectOf(context))));
-resolver.define('resetMission', safe(({ context }) => mission.resetMission(projectOf(context), context.accountId)));
 resolver.define(
   'createAssignment',
-  safe(({ payload, context }) => mission.createAssignment(projectOf(context), String(payload.sector), context.accountId)),
+  write(({ payload, context }) => mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId)),
+);
+// Create the assignments of a plan in one go: { created: [{ sector, issueKey }], skipped: [{ sector, reason }] }.
+resolver.define('assignPlan', write(({ payload, context }) => mission.assignPlan(projectOf(context), payload?.sectors, context.accountId)));
+
+// The person has been found: end the search and show the outcome.
+resolver.define(
+  'markFound',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    await mission.markFound(projectKey, { detectionId: payload?.detectionId, sector: payload?.sector, note: payload?.note }, context.accountId);
+    return mission.getMission(projectKey);
+  }),
 );
 
 // Decide from the mission page's review queue. The issue must belong to this page's project.
 resolver.define(
   'decideFromPage',
-  safe(async ({ payload, context }) => {
+  write(async ({ payload, context }) => {
     const projectKey = projectOf(context);
-    const issueKey = String(payload.issueKey);
-    if (!issueKey.startsWith(`${projectKey}-`)) throw new Error('That issue is not in this project.');
-    await mission.decide(projectKey, issueKey, String(payload.decision), context.accountId);
+    await mission.decide(projectKey, issueInProject(payload, projectKey), String(payload.decision), context.accountId);
     return mission.getMission(projectKey);
   }),
 );
@@ -65,24 +115,22 @@ resolver.define(
 // Record a team's result from the mission page. The issue must belong to this page's project.
 resolver.define(
   'completeFromPage',
-  safe(({ payload, context }) => {
+  write(({ payload, context }) => {
     const projectKey = projectOf(context);
-    const issueKey = String(payload.issueKey);
-    if (!issueKey.startsWith(`${projectKey}-`)) throw new Error('That issue is not in this project.');
-    return mission.completeAssignment(projectKey, issueKey, Number(payload.pod), context.accountId);
+    return mission.completeAssignment(projectKey, issueInProject(payload, projectKey), Number(payload.pod), context.accountId);
   }),
 );
 
-resolver.define('getIssueView', safe(({ context }) => mission.getIssueView(projectOf(context), issueOf(context))));
+// ---------- issue panel ----------
+
+resolver.define('getIssueView', read(({ context }) => mission.getIssueView(projectOf(context), issueOf(context))));
 resolver.define(
   'decide',
-  safe(({ payload, context }) => mission.decide(projectOf(context), issueOf(context), String(payload.decision), context.accountId)),
+  write(({ payload, context }) => mission.decide(projectOf(context), issueOf(context), String(payload.decision), context.accountId)),
 );
 resolver.define(
   'completeAssignment',
-  safe(({ payload, context }) =>
-    mission.completeAssignment(projectOf(context), issueOf(context), Number(payload.pod), context.accountId),
-  ),
+  write(({ payload, context }) => mission.completeAssignment(projectOf(context), issueOf(context), Number(payload.pod), context.accountId)),
 );
 
 export const handler = resolver.getDefinitions();

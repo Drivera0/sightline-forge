@@ -1,0 +1,50 @@
+/**
+ * Is the signed-in user allowed to do this in the project?
+ *
+ * The app itself (asApp) can read and write any project it is installed on, so every entry point,
+ * the page, the issue panel and the Rovo agent, first asks Jira what the calling user may do, as that
+ * user (asUser). Reading needs Browse projects; anything that changes the mission needs Create
+ * issues; resetting a training mission deletes its practice issues, so it also needs Delete issues.
+ */
+import api, { route } from '@forge/api';
+
+const TTL_MS = 60 * 1000;
+const allowed = new Map(); // "account|project|permissions" -> time the check last passed
+
+/** Forge's "this user has not allowed the app to act for them yet" error. */
+export const isConsentNeeded = (e) => e?.name === 'NEEDS_AUTHENTICATION_ERR';
+
+/**
+ * Throws a plain-language error when the user may not act in the project.
+ * @param {string} projectKey
+ * @param {{write?: boolean, del?: boolean, accountId?: string|null, passConsent?: boolean}} [opts]
+ *   `accountId` lets a passed check be reused for a minute, which keeps a polling page cheap.
+ *   `passConsent` rethrows Forge's consent error untouched, so a UI resolver can let it through and
+ *   Forge shows its own "Allow access" prompt.
+ */
+export async function checkAccess(projectKey, { write = false, del = false, accountId = null, passConsent = false } = {}) {
+  const perms = ['BROWSE_PROJECTS', ...(write || del ? ['CREATE_ISSUES'] : []), ...(del ? ['DELETE_ISSUES'] : [])].join(',');
+  const cacheKey = accountId ? `${accountId}|${projectKey}|${perms}` : null;
+  if (cacheKey && Date.now() - (allowed.get(cacheKey) ?? 0) < TTL_MS) return;
+  let res;
+  try {
+    res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${perms}`, {
+      headers: { Accept: 'application/json' },
+    });
+  } catch (e) {
+    if (passConsent && isConsentNeeded(e)) throw e;
+    throw new Error(`Sightline could not check your access to ${projectKey}: ${e.message}`);
+  }
+  if (res.status === 404) throw new Error(`There is no project ${projectKey} that you can see.`);
+  if (!res.ok) throw new Error(`Sightline could not check your access to ${projectKey} (Jira ${res.status}).`);
+  const body = await res.json();
+  const p = body.permissions ?? {};
+  if (!p.BROWSE_PROJECTS?.havePermission) throw new Error(`You do not have access to project ${projectKey}.`);
+  if ((write || del) && !p.CREATE_ISSUES?.havePermission) {
+    throw new Error(`You cannot create issues in project ${projectKey}, so you can view this mission but not change it. Ask a project admin for the Create issues permission.`);
+  }
+  if (del && !p.DELETE_ISSUES?.havePermission) {
+    throw new Error(`You cannot delete issues in project ${projectKey}. Resetting a training mission deletes its practice issues, so ask someone with the Delete issues permission to reset it.`);
+  }
+  if (cacheKey) allowed.set(cacheKey, Date.now());
+}

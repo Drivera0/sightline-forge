@@ -32,7 +32,15 @@ export async function userNames(ids) {
 const crops = new Map();
 /** Photo crop for a drone detection (data URI), cached. */
 export function crop(id) {
-  if (!crops.has(id)) crops.set(id, call('getCrop', { id }).catch(() => null));
+  if (!crops.has(id)) {
+    crops.set(
+      id,
+      call('getCrop', { id }).then(
+        (uri) => uri ?? (crops.delete(id), null),
+        () => (crops.delete(id), null), // a failed load is not remembered, so the next look retries
+      ),
+    );
+  }
   return crops.get(id);
 }
 export const seedCrop = (id, uri) => {

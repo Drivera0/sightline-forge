@@ -130,7 +130,7 @@ export default function MapView({
       onMouseMove={onMove}
       onMouseLeave={() => setTip(null)}
       onClick={onClick}
-      role="application"
+      role="group"
       aria-label="Search probability map. Click a sector for its numbers and actions."
     >
       {src ? <img className="base" src={src} alt="" draggable="false" /> : <div className="plain" />}
@@ -151,7 +151,7 @@ export default function MapView({
           return (
             <g key={s.sector}>
               <rect className={cls} x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />
-              {flash === s.sector && <rect key={`f-${data.stamp}`} className="flash" x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />}
+              {flash?.sector === s.sector && <rect key={`f-${flash.id}`} className="flash" x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />}
               <text x={b.x * 1000 + 14} y={b.y * 1000 + 38} fontSize="27" fontWeight="700">
                 {s.sector}
               </text>
@@ -185,7 +185,7 @@ export default function MapView({
             setTip({ kind: 'det', d, left: Math.min(e.clientX - r.left + 14, r.width - 220), top: Math.min(e.clientY - r.top + 14, r.height - 90) });
           };
           const props = {
-            className: `pin${sel ? ' sel' : ''}`,
+            className: `pin${sel ? ' sel' : ''}${picking ? ' inert' : ''}`,
             fill,
             onMouseMove: enter,
             onClick: (e) => {

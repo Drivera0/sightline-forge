@@ -9,7 +9,8 @@
  * Storage layout (Forge Key-Value Store), one mission per Jira project:
  *   m:<PROJECT>                 mission record: kind, name, geometry input, start, waves released
  *   m:<PROJECT>:det:<ID>        one detection or field report: issue key, decision, who, when
- *   m:<PROJECT>:asg:<SECTOR>    one sector assignment: issue key, status, POD when searched
+ *   m:<PROJECT>:asg:<SECTOR>    one sector assignment: issue key, status, POD when searched, and the
+ *                               earlier searches of the same sector (`earlier`)
  * Each decision has its own key, so two people deciding at once never overwrite each other.
  * The probability map is not stored: it is recomputed from these records on every read, so it always
  * matches what the team has actually decided.
@@ -26,6 +27,9 @@ import {
   rankSectors,
   sectorProbabilities,
   sectorCoverage,
+  capLook,
+  reviewLooks,
+  planTeams as planSectors,
 } from '../lib/searchmap.js';
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
@@ -46,6 +50,9 @@ export const DECISIONS = Object.keys(DECISION_LABELS);
 export const PROPERTY = 'sightline';
 export const TEAM_POD_DEFAULT = 0.6;
 export const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
+export const MAX_PLAN_TEAMS = 6;
+const MAX_LINKS = 10;
+const FOUND_MESSAGE = 'The person has been found. Start a new mission to search again.';
 
 const missionKey = (p) => `m:${p}`;
 const detKey = (p, id) => `m:${p}:det:${id}`;
@@ -120,27 +127,50 @@ function detailOf(id, rec) {
   return { source: 'report', id, ...r, cells: [] };
 }
 
+/** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
+function searchesOf(a) {
+  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, searchedBy: a.searchedBy, searchedAt: a.searchedAt }] : [];
+  return [...(a.earlier ?? []), ...current].filter((x) => x.pod > 0);
+}
+/** Every team sent to a sector, oldest first: who assigned it, when, and through what. */
+function dispatchesOf(a) {
+  return [...(a.earlier ?? []), a].map((x) => ({ issueKey: x.issueKey, createdBy: x.createdBy, createdAt: x.createdAt, via: x.via }));
+}
+const lastSearchedAt = (a) => searchesOf(a ?? {}).reduce((m, x) => (x.searchedAt > m ? x.searchedAt : m), '');
+/** Chance that the searching so far would have found the person, wherever the starting map put them. */
+const overallPodOf = (prior, missed) => prior.reduce((sum, v, i) => sum + v * (1 - missed[i]), 0);
+
 /** Rebuild the probability map from the mission's records. */
 function computeMap(mission, scn, decisions, assignments) {
   const { grid, sectorsPerSide, params } = scn;
   let state = initialState(scn);
   let missed = Array(state.p.length).fill(1);
+  // Every look is independent of the others, so they combine as products of miss probabilities:
+  // a cell looked at with pod_1..pod_n has cumulative POD 1 - (1-pod_1)...(1-pod_n). capLook then
+  // holds each cell at the mission's POD ceiling, so repeated searches never push a cell past it.
   const apply = (cells) => {
     if (cells.length === 0) return;
-    state = applyNegativeSearch(state, cells);
-    missed = recordMissed(missed, cells);
+    const credited = capLook(missed, cells, params.podCap ?? 1);
+    state = applyNegativeSearch(state, credited);
+    missed = recordMissed(missed, credited);
   };
   for (const wave of scn.waves.slice(0, mission.wavesReleased)) apply(wave.cells);
   // A dismissed drone detection means a reviewer looked at the photo of those cells and saw nobody,
-  // so they count as searched at the review POD. A dismissed field report gives no search credit:
-  // nobody searched the ground because of it.
+  // so they count as searched at the review POD. The sweep gave those cells no credit from that
+  // photo (they were held for review), so this is not a second count of the flight. It is counted
+  // once per photo and cell: several dismissed detections in one photo that share a cell are one
+  // look at it, not several. A dismissed field report gives no search credit: nobody searched the
+  // ground because of it.
   const reviewPod = Math.min(params.reviewPod, params.podCap);
-  for (const [id, d] of Object.entries(decisions)) {
-    const det = detailOf(id, d);
-    if (d.decision === 'dismissed' && det?.source === 'drone') apply(det.cells.map((c) => [c, reviewPod]));
-  }
+  const dismissedDrone = Object.entries(decisions)
+    .filter(([, d]) => d.decision === 'dismissed')
+    .map(([id, d]) => detailOf(id, d))
+    .filter((det) => det?.source === 'drone');
+  for (const look of reviewLooks(dismissedDrone, reviewPod)) apply(look);
+  // Every recorded team search of a sector counts, including earlier rounds of a sector that has
+  // since been assigned again.
   for (const [sector, a] of Object.entries(assignments)) {
-    if (a.status === 'searched') apply(cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, a.pod]));
+    for (const done of searchesOf(a)) apply(cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, done.pod]));
   }
   return { state, missed, grid, sectorsPerSide };
 }
@@ -192,7 +222,7 @@ async function snapshot(projectKey) {
   const confirmedSectors = new Set(
     detections
       .filter((d) => d.decision === 'confirmed')
-      .filter((d) => !(assignments[d.sector]?.status === 'searched' && assignments[d.sector].searchedAt > (d.decidedAt ?? '')))
+      .filter((d) => !(lastSearchedAt(assignments[d.sector]) > (d.decidedAt ?? '')))
       .map((d) => d.sector),
   );
   const openSectors = Object.entries(assignments)
@@ -219,12 +249,38 @@ async function snapshot(projectKey) {
       .map((d) => ({ at: d.reportedAt, by: d.reportedBy, what: `${d.id} reported (${d.kind}) in sector ${d.sector}`, issueKey: d.issueKey })),
     ...detections.filter((d) => d.decidedAt).map((d) => ({ at: d.decidedAt, by: d.decidedBy, what: `${d.id} ${d.decision}`, issueKey: d.issueKey })),
     ...Object.entries(assignments).flatMap(([s, a]) => [
-      { at: a.createdAt, by: a.createdBy, what: `Sector ${s} assigned${a.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : ''}`, issueKey: a.issueKey },
-      ...(a.searchedAt ? [{ at: a.searchedAt, by: a.searchedBy, what: `Sector ${s} searched at ${pct(a.pod)} POD, nobody found`, issueKey: a.issueKey }] : []),
+      ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : ''}`, issueKey: x.issueKey })),
+      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD, nobody found`, issueKey: x.issueKey })),
     ]),
+    ...(mission.found
+      ? [
+          {
+            at: mission.found.at,
+            by: mission.found.by,
+            what: `Person found in sector ${mission.found.sector}${mission.found.detectionId ? ` (${mission.found.detectionId})` : ''}${mission.found.note ? `: ${mission.found.note}` : ''}`,
+            issueKey: mission.found.issueKey ?? null,
+          },
+        ]
+      : []),
     ...(mission.startedAt ? [{ at: mission.startedAt, by: mission.startedBy, what: `Mission started: ${mission.name ?? scn.name}`, issueKey: null }] : []),
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
-  return { projectKey, mission, scn, decisions, assignments, map, poa, coverage, detections, ranked, events, openSectors };
+  const overallPod = overallPodOf(scn.prior, map.missed);
+  const teamsSent = Object.values(assignments).reduce((sum, a) => sum + dispatchesOf(a).length, 0);
+  const f = mission.found;
+  const found = f
+    ? {
+        at: f.at,
+        by: f.by ?? null,
+        sector: f.sector,
+        detectionId: f.detectionId ?? null,
+        issueKey: f.issueKey ?? null,
+        note: f.note ?? null,
+        minutesFromStart: Math.max(0, Math.round((Date.parse(f.at) - Date.parse(mission.startedAt)) / 60000)),
+        teamsSent,
+        overallPod,
+      }
+    : null;
+  return { projectKey, mission, scn, decisions, assignments, map, poa, coverage, detections, ranked, events, openSectors, confirmedSectors, overallPod, teamsSent, found };
 }
 
 function reasonFor(r) {
@@ -269,6 +325,8 @@ export async function getMission(projectKey) {
     lkp: scn.lkp,
     areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2,
     startedAt: mission.startedAt,
+    // Set once someone marks the person found; null while the search is still on.
+    found: s.found,
     wavesReleased: mission.wavesReleased,
     totalWaves: scn.waves.length,
     outside: map.state.outside,
@@ -290,7 +348,7 @@ export async function getMission(projectKey) {
     },
     // Chance that the searching done so far would have found the person, wherever the starting map
     // put them. It can never reach 100%: some probability is outside the map.
-    overallPod: scn.prior.reduce((a, v, i) => a + v * (1 - map.missed[i]), 0),
+    overallPod: s.overallPod,
     queueIds: pendingList.map((d) => d.id),
     recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, reason: reasonFor(r) })),
     events: s.events.slice(0, 40),
@@ -348,6 +406,17 @@ const notStarted = (projectKey) => ({
   message: `No Sightline mission is running in project ${projectKey}. Start one from the project's Sightline mission page (a training mission, or a real mission from a last known point).`,
 });
 
+const foundForAgent = (f) => ({
+  sector: f.sector,
+  at: f.at,
+  detection: f.detectionId,
+  issueKey: f.issueKey,
+  note: f.note,
+  minutesAfterMissionStart: f.minutesFromStart,
+  teamsSent: f.teamsSent,
+  searchedSoFarOverallPod: pct(f.overallPod),
+});
+
 export async function situation(projectKey) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
@@ -372,7 +441,12 @@ export async function situation(projectKey) {
       .map((d) => ({ id: d.id, issueKey: d.issueKey, sector: d.sector, confidence: d.confidence })),
     assignments: Object.entries(s.assignments).map(([sector, a]) => ({ sector, issueKey: a.issueKey, status: a.status, pod: a.pod ?? null })),
     probabilityOutsideMappedArea: pct(s.map.state.outside),
-    recommendedNextSector: top ? { sector: top.sector, reason: reasonFor(top) } : null,
+    teamsSent: s.teamsSent,
+    searchedSoFarOverallPod: pct(s.overallPod),
+    personFound: s.found
+      ? { ...foundForAgent(s.found), message: 'The person has been marked found. The search is over; no new assignments or reports can be created in this mission.' }
+      : null,
+    recommendedNextSector: top && !s.found ? { sector: top.sector, reason: reasonFor(top) } : null,
     rule: 'Sightline never declares an area empty. It reports how thoroughly each sector has been searched (POD).',
   };
 }
@@ -425,6 +499,7 @@ export async function probabilityMap(projectKey) {
 export async function proposal(projectKey, teamPod) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
+  if (s.found) return { message: FOUND_MESSAGE, personFound: foundForAgent(s.found) };
   const tp = Number.isFinite(teamPod) && teamPod > 0 && teamPod <= 0.95 ? teamPod : TEAM_POD_DEFAULT;
   const ranked = s.ranked.map((r) => ({ ...r, teamPod: tp, pos: r.poa * tp }));
   ranked.sort((a, b) => Number(b.confirmedSighting) - Number(a.confirmedSighting) || b.pos - a.pos);
@@ -438,6 +513,48 @@ export async function proposal(projectKey, teamPod) {
     alternatives: rest.slice(0, 2).map((r) => ({ sector: r.sector, reason: reasonFor(r) })),
     sectorsWithOpenAssignments: s.openSectors,
     nextStep: `To dispatch a team, ask to create the assignment for sector ${first.sector}. A person must approve it.`,
+  };
+}
+
+/**
+ * Where to send several teams at once. Sectors with a team already out are left alone; a sector
+ * holding an active confirmed lead goes first; the rest are chosen one by one, each time assuming
+ * the teams already in the plan find nobody. Creates nothing.
+ */
+export async function planTeams(projectKey, teams) {
+  const s = await snapshot(projectKey);
+  if (!s) throw new Error('No mission is running in this project.');
+  const teamPod = TEAM_POD_DEFAULT;
+  if (s.found) return { teamPod, plan: [], message: FOUND_MESSAGE };
+  const want = Number(teams);
+  const count = Math.min(MAX_PLAN_TEAMS, Math.max(1, Number.isFinite(want) ? Math.round(want) : 1));
+  const leads = s.ranked.filter((r) => r.confirmedSighting).map((r) => r.sector);
+  const picks = planSectors(s.map.state, s.map.missed, s.scn.prior, s.map.grid, s.map.sectorsPerSide, {
+    teams: count,
+    teamPod,
+    exclude: s.openSectors,
+    first: leads,
+  });
+  const plan = picks.map((p, i) => {
+    const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, p.sector);
+    const where = `${km(distanceM(s.scn.lkp, centre))} ${bearing(s.scn.lkp, centre).word} of the last known point`;
+    const lead = leads.includes(p.sector);
+    const opening = lead
+      ? `${p.sector} holds a confirmed sighting or credible lead, so it goes first`
+      : i === 0
+        ? `${p.sector} is the sector where a team is most likely to find the person right now`
+        : `If the ${i === 1 ? 'team' : 'teams'} before it find nobody, ${p.sector} is the next most likely place for a team to find the person`;
+    const reason =
+      `${opening}: ${pct(p.poa)} chance the person is there (${where}), searched so far to ${pct(p.coverage)} POD, ` +
+      `so a team at ${pct(teamPod)} POD has a ${pct(p.pos)} chance of finding them, which brings the plan to ${pct(p.cumulativePos)} overall.`;
+    return { sector: p.sector, poa: p.poa, coverage: p.coverage, pos: p.pos, cumulativePos: p.cumulativePos, reason };
+  });
+  return {
+    teamPod,
+    plan,
+    ...(plan.length < count
+      ? { message: plan.length ? `Only ${plan.length} sector${plan.length === 1 ? ' is' : 's are'} free: every other sector already has a team out.` : 'Every sector already has a team out. Record the results of those searches first.' }
+      : {}),
   };
 }
 
@@ -473,7 +590,8 @@ export async function releaseNextWave(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error('No mission is running in this project.');
   const scn = scenarioOf(mission);
-  if (mission.wavesReleased >= scn.waves.length) return { done: true, wavesReleased: mission.wavesReleased };
+  // Once the person is found the sweep stops: no more waves, no more detection issues.
+  if (mission.found || mission.wavesReleased >= scn.waves.length) return { done: true, wavesReleased: mission.wavesReleased };
   const wave = scn.waves[mission.wavesReleased];
   const created = [];
   // Three at a time keeps well inside the resolver time limit and Jira's rate limits.
@@ -484,7 +602,9 @@ export async function releaseNextWave(projectKey) {
   // Advance the counter only once the issues exist, on the latest copy of the record (a field report
   // may have been filed meanwhile). If a batch failed above, the same wave is retried next time and
   // detections that already have an issue are skipped.
-  const latest = (await kvs.get(missionKey(projectKey))) ?? mission;
+  const latest = await kvs.get(missionKey(projectKey));
+  // The mission was reset or ended while this wave was being created: do not bring it back.
+  if (!latest || latest.startedAt !== mission.startedAt) return { done: true, wavesReleased: mission.wavesReleased, created };
   const wavesReleased = Math.max(latest.wavesReleased, mission.wavesReleased + 1);
   await kvs.set(missionKey(projectKey), { ...latest, wavesReleased });
   return { done: wavesReleased >= scn.waves.length, wavesReleased, created };
@@ -514,7 +634,7 @@ async function createDetectionIssue(projectKey, issueTypeId, id, waveNumber) {
               `at ${d.lat.toFixed(5)}, ${d.lon.toFixed(5)} (sector ${d.sector}), with ${conf}% confidence.`,
           ),
         ),
-        jira.adf.p(jira.adf.text('Open the Sightline detection panel on this issue (View app actions → Sightline detection) to confirm, dismiss, or mark it unsure.')),
+        jira.adf.p(jira.adf.text('Open the Sightline panel on this issue (View app actions → Sightline) to confirm, dismiss, or mark it unsure.')),
       ],
     },
   });
@@ -532,6 +652,7 @@ async function createDetectionIssue(projectKey, issueTypeId, id, waveNumber) {
 export async function reportSighting(projectKey, accountId, { kind, lat, lon, note }) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.found) throw new Error(FOUND_MESSAGE);
   const scn = scenarioOf(mission);
   const k = kind === 'clue' ? 'clue' : 'sighting';
   const la = Number(lat);
@@ -623,6 +744,9 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
       jira.adf.p(jira.adf.text(effect)),
       ...(prev.decision ? [jira.adf.p(jira.adf.text(`Previous decision: ${prev.decision}.`))] : []),
     ]),
+    // The issue follows the decision through the project's own workflow where it can: decided
+    // issues are done, an unsure one is still being worked on.
+    jira.transitionToCategory(issueKey, decision === 'unsure' ? 'indeterminate' : 'done'),
   ]);
   return getIssueView(projectKey, issueKey);
 }
@@ -639,6 +763,7 @@ export async function resolveDetectionIssue(projectKey, ref) {
 export async function createAssignment(projectKey, sector, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.found) throw new Error(FOUND_MESSAGE);
   const scn = scenarioOf(mission);
   const sec = String(sector ?? '').trim().toUpperCase();
   if (!sectorLabels(scn.sectorsPerSide).includes(sec)) throw new Error(`No sector "${sector}". Sectors are A1 to D4.`);
@@ -664,20 +789,140 @@ export async function createAssignment(projectKey, sector, accountId, via) {
         ...(mission.kind === 'training' ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Practice assignment, no real search.'))] : []),
         jira.adf.p(jira.adf.strong(`Search sector ${sec}. `), jira.adf.text(`Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}; about ${sectorAreaKm2(scn.grid, scn.sectorsPerSide).toFixed(2)} km².`)),
         jira.adf.p(jira.adf.text(r ? reasonFor(r) : `When assigned: ${pct(poa)} chance the person is in sector ${sec}; searched so far to ${pct(coverage)} POD.`)),
-        jira.adf.p(jira.adf.text('When the team is back, open the Sightline panel on this issue and record how thoroughly they searched (POD). If they found the person, say so in a comment and call it in.')),
+        jira.adf.p(jira.adf.text('When the team is back, open the Sightline panel on this issue and record how thoroughly they searched (POD). If they found the person, call it in and mark the person found on the Sightline mission page.')),
       ],
     },
   });
   const at = new Date().toISOString();
-  await kvs.set(asgKey(projectKey, sec), { issueKey, status: 'open', createdBy: accountId, createdAt: at, poaAtAssign: poa, ...(via ? { via } : {}) });
-  await jira.addComment(issueKey, [
-    jira.adf.p(
-      jira.adf.strong('Sightline: '),
-      ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-      jira.adf.text(via === 'rovo' ? ` approved the Rovo agent's proposal and assigned sector ${sec}.` : ` assigned sector ${sec}.`),
-    ),
+  // A sector that is searched again keeps its earlier searches on the record: they still count on
+  // the map and stay in the decision log.
+  const earlier = existing
+    ? [
+        ...(existing.earlier ?? []),
+        { issueKey: existing.issueKey, pod: existing.pod, searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}) },
+      ]
+    : [];
+  await kvs.set(asgKey(projectKey, sec), {
+    issueKey,
+    status: 'open',
+    createdBy: accountId,
+    createdAt: at,
+    poaAtAssign: poa,
+    ...(via ? { via } : {}),
+    ...(earlier.length ? { earlier } : {}),
+  });
+  // What the team should look at: this sector's detections and reports that nobody has decided yet.
+  const toReview = s.detections
+    .filter((d) => d.sector === sec && d.issueKey && (d.decision === 'pending' || d.decision === 'unsure'))
+    .sort((a, b) => Number(a.decision !== 'pending') - Number(b.decision !== 'pending') || (b.confidence ?? 1.01) - (a.confidence ?? 1.01))
+    .slice(0, MAX_LINKS);
+  const [, , , ...linked] = await Promise.all([
+    jira.addComment(issueKey, [
+      jira.adf.p(
+        jira.adf.strong('Sightline: '),
+        ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
+        jira.adf.text(via === 'rovo' ? ` approved the Rovo agent's proposal and assigned sector ${sec}.` : ` assigned sector ${sec}.`),
+      ),
+    ]),
+    // Best effort, in the project's own workflow: the issue belongs to whoever sent the team, is in
+    // progress while the team is out, and is linked to what is waiting for review in its sector.
+    jira.assign(issueKey, accountId),
+    jira.transitionToCategory(issueKey, 'indeterminate'),
+    ...toReview.map((d) => jira.link(issueKey, d.issueKey)),
   ]);
-  return { issueKey, sector: sec };
+  return { issueKey, sector: sec, linked: toReview.filter((_, i) => linked[i]).map((d) => d.issueKey) };
+}
+
+/**
+ * Create the assignments of a plan, one sector after another. A sector that cannot be assigned (it
+ * already has a team out, or it is not a sector) is skipped with the reason; the rest still go ahead.
+ */
+export async function assignPlan(projectKey, sectors, accountId, via) {
+  if (!Array.isArray(sectors) || sectors.length === 0) throw new Error('Choose at least one sector to assign.');
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.found) throw new Error(FOUND_MESSAGE);
+  const wanted = [...new Set(sectors.map((x) => String(x ?? '').trim().toUpperCase()).filter(Boolean))];
+  if (wanted.length > MAX_PLAN_TEAMS) throw new Error(`A plan can assign at most ${MAX_PLAN_TEAMS} sectors at once.`);
+  const started = Date.now();
+  const created = [];
+  const skipped = [];
+  for (const sector of wanted) {
+    // Each assignment makes several Jira calls. Stop starting new ones in good time before the
+    // function's time limit, so the ones already made are always reported back.
+    if (Date.now() - started > 17000) {
+      skipped.push({ sector, reason: 'Sightline ran out of time before creating this one. Assign it again.' });
+      continue;
+    }
+    try {
+      const r = await createAssignment(projectKey, sector, accountId, via);
+      created.push({ sector: r.sector, issueKey: r.issueKey });
+    } catch (e) {
+      skipped.push({ sector, reason: e.message ?? String(e) });
+    }
+  }
+  return { created, skipped };
+}
+
+/**
+ * Record that the person has been found, which ends the search. Give the detection or field report
+ * that led to them (its id, or its issue key), or the sector they were found in.
+ * The first call wins: calling it again returns what was recorded and changes nothing.
+ */
+export async function markFound(projectKey, { detectionId, sector, note } = {}, accountId, via) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.found) return mission.found;
+  const scn = scenarioOf(mission);
+  const text = String(note ?? '').trim();
+  if (text.length > 500) throw new Error('Keep the note to 500 characters or fewer.');
+  const ref = String(detectionId ?? '').trim().toUpperCase();
+  const secIn = String(sector ?? '').trim().toUpperCase();
+  let found;
+  if (ref) {
+    let id = ref;
+    if (new RegExp(`^${projectKey}-\\d+$`).test(ref)) {
+      const prop = await jira.getIssueProperty(ref, PROPERTY);
+      if (prop?.kind !== 'detection' && prop?.kind !== 'report') throw new Error(`${ref} is not a Sightline detection or report.`);
+      id = prop.id;
+    }
+    const rec = await kvs.get(detKey(projectKey, id));
+    const det = rec ? detailOf(id, rec) : null;
+    if (!det) throw new Error(`No detection or report "${detectionId}" in this mission.`);
+    found = { sector: det.sector, detectionId: id, issueKey: rec.issueKey ?? null };
+  } else if (secIn) {
+    if (!sectorLabels(scn.sectorsPerSide).includes(secIn)) throw new Error(`No sector "${sector}". Sectors are A1 to D4.`);
+    found = { sector: secIn, detectionId: null, issueKey: null };
+  } else {
+    throw new Error('Say where the person was found: pick the detection or report that led to them, or the sector.');
+  }
+  found = { at: new Date().toISOString(), by: accountId ?? null, ...found, note: text || null, ...(via ? { via } : {}) };
+  // Write onto the latest copy of the record: a field report or a sweep wave may have updated it.
+  const latest = (await kvs.get(missionKey(projectKey))) ?? mission;
+  if (latest.found) return latest.found;
+  await kvs.set(missionKey(projectKey), { ...latest, found });
+  if (found.issueKey) {
+    // The mission record is the source of truth; the comment is the trace on the issue.
+    await jira
+      .addComment(found.issueKey, [
+        jira.adf.p(
+          jira.adf.strong('Sightline: person found. '),
+          ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
+          jira.adf.text(
+            ` marked the person as found in sector ${found.sector} from ${found.detectionId}${via === 'rovo' ? ' through the Rovo agent' : ''} at ${new Date(found.at).toUTCString()}. The search has ended.`,
+          ),
+        ),
+        ...(found.note ? [jira.adf.p(jira.adf.text(found.note))] : []),
+      ])
+      .catch((e) => console.warn(`found comment on ${found.issueKey} failed: ${e.message}`));
+  }
+  return found;
+}
+
+/** 'training', 'live', or null when no mission is running. */
+export async function missionKind(projectKey) {
+  const mission = await kvs.get(missionKey(projectKey));
+  return mission ? (mission.kind === 'live' ? 'live' : 'training') : null;
 }
 
 export async function completeAssignment(projectKey, issueKey, pod, accountId) {
@@ -690,12 +935,15 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId) {
   if (a.status === 'searched') throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
   const at = new Date().toISOString();
   await kvs.set(key, { ...a, status: 'searched', pod, searchedBy: accountId, searchedAt: at });
-  await jira.addComment(issueKey, [
-    jira.adf.p(
-      jira.adf.strong('Sightline: '),
-      jira.adf.mention(accountId),
-      jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
-    ),
+  await Promise.all([
+    jira.addComment(issueKey, [
+      jira.adf.p(
+        jira.adf.strong('Sightline: '),
+        ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
+        jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
+      ),
+    ]),
+    jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished
   ]);
   return getIssueView(projectKey, issueKey);
 }
@@ -723,7 +971,8 @@ export async function createAfterActionReport(projectKey, accountId, via) {
   const name = mission.name ?? scn.name;
   const now = new Date().toISOString();
   const count = (dec) => detections.filter((d) => d.decision === dec).length;
-  const searched = Object.values(assignments).filter((a) => a.status === 'searched');
+  const searchCount = Object.values(assignments).reduce((sum, a) => sum + searchesOf(a).length, 0);
+  const found = s.found;
   const decidedTimes = detections.filter((d) => d.decidedAt && d.decision === 'confirmed').map((d) => d.decidedAt).sort();
   const mention = (id) => (id ? jira.adf.mention(id) : jira.adf.text('unknown'));
   const issueLink = (k) => (k ? jira.adf.text(k, [{ type: 'link', attrs: { href: `/browse/${k}` } }]) : jira.adf.text('-'));
@@ -741,15 +990,33 @@ export async function createAfterActionReport(projectKey, accountId, via) {
       mention(accountId),
       jira.adf.text(via === 'rovo' ? ' through the Rovo agent.' : '.'),
     ),
+    ADF.heading(2, 'Outcome'),
+    found
+      ? jira.adf.p(
+          jira.adf.strong('Person found. '),
+          jira.adf.text(
+            `Found in sector ${found.sector} at ${new Date(found.at).toUTCString()}, ${found.minutesFromStart} minute${found.minutesFromStart === 1 ? '' : 's'} after the mission started and after ${found.teamsSent} team${found.teamsSent === 1 ? '' : 's'} had been sent. `,
+          ),
+          ...(found.detectionId ? [jira.adf.text(`Led by ${found.detectionId} `), issueLink(found.issueKey), jira.adf.text('. ')] : []),
+          jira.adf.text('Marked found by '),
+          mention(found.by),
+          jira.adf.text(`. By then the searching recorded had a ${pct(found.overallPod)} chance of having found the person, wherever the starting map put them.${found.note ? ` Note: ${found.note}` : ''}`),
+        )
+      : jira.adf.p(
+          jira.adf.strong('Search still open. '),
+          jira.adf.text(
+            `Nobody has marked the person found. ${Math.max(0, Math.round((Date.parse(now) - Date.parse(mission.startedAt)) / 60000))} minutes into the mission, ${s.teamsSent} team${s.teamsSent === 1 ? ' has' : 's have'} been sent and the searching recorded has a ${pct(s.overallPod)} chance of having found the person, wherever the starting map put them.`,
+          ),
+        ),
     ADF.heading(2, 'Summary'),
     ADF.bullets([
       [jira.adf.text(`Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; mapped area ${(sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2).toFixed(2)} km² in ${map.sectorsPerSide ** 2} sectors.`)],
       ...(scn.waves.length ? [[jira.adf.text(`Drone sweep: ${mission.wavesReleased} of ${scn.waves.length} waves flown.`)]] : []),
       [jira.adf.text(`${detections.length} detections and reports: ${count('confirmed')} confirmed, ${count('dismissed')} dismissed, ${count('unsure')} unsure, ${count('pending')} still need review.`)],
-      [jira.adf.text(`${Object.keys(assignments).length} sector assignments, ${searched.length} searched with results recorded.`)],
+      [jira.adf.text(`${s.teamsSent} sector assignment${s.teamsSent === 1 ? '' : 's'}, ${searchCount} searched with results recorded.`)],
       ...(decidedTimes.length ? [[jira.adf.text(`First confirmed sighting decided ${new Date(decidedTimes[0]).toUTCString()}, ${Math.round((Date.parse(decidedTimes[0]) - Date.parse(mission.startedAt)) / 60000)} minutes after the mission started.`)]] : []),
       [jira.adf.text(`Probability the person is outside the mapped area: ${pct(map.state.outside)}${map.state.outside > 0.2 ? ' — consider widening the search area.' : '.'}`)],
-      ...(top ? [[jira.adf.strong('Next recommended sector: '), jira.adf.text(`${top.sector}. ${reasonFor(top)}`)]] : []),
+      ...(top && !found ? [[jira.adf.strong('Next recommended sector: '), jira.adf.text(`${top.sector}. ${reasonFor(top)}`)]] : []),
     ]),
     ADF.heading(2, 'Sectors'),
     ADF.table(

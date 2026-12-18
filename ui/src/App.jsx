@@ -7,7 +7,7 @@ import { call, seedCrop, crop } from './api.js';
 import { pct, coord } from './format.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
-import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink } from './panels.jsx';
+import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner } from './panels.jsx';
 
 const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 let toastId = 0;
@@ -36,6 +36,9 @@ export default function App() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [help, setHelp] = useState(false);
   const [wroteReport, setWroteReport] = useState(false);
+  const [sweepStalled, setSweepStalled] = useState(null);
+  const [plan, setPlan] = useState(null);
+  const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
   const releasing = useRef(false);
   const prev = useRef(null);
   const seq = useRef(0);
@@ -48,8 +51,12 @@ export default function App() {
   }, []);
 
   /** Take a fresh mission from the server. With `explain`, say how the map moved. */
+  const asked = useRef(0);
+  const applied = useRef(0);
   const apply = useCallback(
-    (fresh, explain) => {
+    (fresh, explain, order = ++asked.current) => {
+      if (order < applied.current) return; // an older answer arrived late: a newer one is already shown
+      applied.current = order;
       if (fresh?.queue) seedCrop(fresh.queue.id, fresh.queue.crop);
       if (explain && fresh?.started && prev.current?.started) {
         const before = Object.fromEntries(prev.current.sectors.map((s) => [s.sector, s.poa]));
@@ -57,7 +64,9 @@ export default function App() {
           .map((s) => ({ sector: s.sector, from: before[s.sector] ?? s.poa, to: s.poa }))
           .sort((a, b) => Math.abs(b.to - b.from) - Math.abs(a.to - a.from))[0];
         if (moved && Math.abs(moved.to - moved.from) >= 0.0005) {
-          setFlash(moved.sector);
+          const id = Date.now();
+          setFlash({ sector: moved.sector, id });
+          setTimeout(() => setFlash((f) => (f?.id === id ? null : f)), 1800);
           toast(`Map updated: chance the person is in ${moved.sector} went from ${pct(moved.from)} to ${pct(moved.to)}.`);
         }
       }
@@ -69,8 +78,9 @@ export default function App() {
 
   const refresh = useCallback(
     async (explain) => {
+      const order = ++asked.current;
       try {
-        apply(await call('getMission'), explain);
+        apply(await call('getMission'), explain, order);
         setLoadError(null);
       } catch (e) {
         setLoadError(e.message);
@@ -84,24 +94,37 @@ export default function App() {
   }, [refresh]);
 
   // Release the remaining drone sweep waves one by one, so detections arrive as a live flight's would.
+  // It stops when the mission is reset or ended, retries a failed wave, and can be resumed by hand.
+  const sweepStop = useRef(false);
   useEffect(() => {
-    if (!data?.started || data.wavesReleased >= data.totalWaves || releasing.current) return;
+    if (!data?.started || data.found || data.wavesReleased >= data.totalWaves || releasing.current || sweepStalled) return;
     releasing.current = true;
+    sweepStop.current = false;
     (async () => {
+      let failures = 0;
       try {
         let done = false;
-        while (!done) {
-          await new Promise((r) => setTimeout(r, 2200));
-          done = (await call('releaseNextWave')).done;
-          await refresh();
+        while (!done && !sweepStop.current) {
+          await new Promise((r) => setTimeout(r, 2200 * (failures + 1)));
+          if (sweepStop.current) break;
+          try {
+            done = (await call('releaseNextWave')).done;
+            failures = 0;
+          } catch (e) {
+            if (sweepStop.current) break;
+            if (++failures >= 3) {
+              setSweepStalled(e.message);
+              break;
+            }
+            continue;
+          }
+          if (!sweepStop.current) await refresh();
         }
-      } catch (e) {
-        toast(e.message, { error: true });
       } finally {
         releasing.current = false;
       }
     })();
-  }, [data?.started, data?.wavesReleased, data?.totalWaves, refresh, toast]);
+  }, [data?.started, data?.found, data?.wavesReleased, data?.totalWaves, refresh, sweepStalled]);
 
   /** Run an action, then refresh. Returns the action's result, or undefined if it failed. */
   const run = async (label, fn, explain = true) => {
@@ -144,6 +167,7 @@ export default function App() {
     const i = queueIds.indexOf(d.id);
     const nextId = i >= 0 ? queueIds[i + 1] ?? queueIds[i - 1] ?? null : d.id;
     setDeciding(`${d.id}:${decision}`);
+    setPlan(null);
     setData((cur) => ({
       ...cur,
       detections: cur.detections.map((x) => (x.id === d.id ? { ...x, decision } : x)),
@@ -163,18 +187,21 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, typing: !!report };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || confirmEnd || help), found: !!data?.found };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
       if (!s.started || e.metaKey || e.ctrlKey || e.altKey) return;
       if (/^(input|textarea|select)$/i.test(e.target.tagName)) return;
       const k = e.key.toLowerCase();
+      if (e.repeat) return; // a held key must not answer several items
       if (k === '?') return setHelp((h) => !h);
+      if (s.modal) return; // a dialog is open: keys belong to it
       if (k === 'j') return s.step(1);
       if (k === 'k') return s.step(-1);
       const decision = { p: 'confirmed', n: 'dismissed', u: 'unsure' }[k];
-      if (decision && s.current) s.decide(s.current, decision);
+      // Keys answer only items still waiting; changing an earlier answer takes a deliberate click.
+      if (decision && s.current?.decision === 'pending') s.decide(s.current, decision);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -182,6 +209,7 @@ export default function App() {
 
   const assign = (sector) =>
     run(`assign-${sector}`, async () => {
+      setPlan(null);
       const a = await call('createAssignment', { sector });
       setSelSector(sector);
       toast(`Team assigned to sector ${a.sector}. Record how thoroughly they searched when they are back:`, { issueKey: a.issueKey });
@@ -189,8 +217,47 @@ export default function App() {
 
   const recordPod = (s, pod) =>
     run(`pod-${s.sector}`, async () => {
+      setPlan(null);
       await call('completeFromPage', { issueKey: s.assignment.issueKey, pod });
     });
+
+  const makePlan = async (teams) => {
+    setBusy('plan');
+    try {
+      const made = await call('planTeams', { teams });
+      if (made.plan.length) setPlan(made);
+      if (made.message) toast(made.message, { error: !made.plan.length });
+    } catch (e) {
+      toast(e.message, { error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const assignPlan = async () => {
+    const r = await run('assign-plan', () => call('assignPlan', { sectors: plan.plan.map((x) => x.sector) }), false);
+    if (r) {
+      setPlan(null);
+      const skipped = r.skipped?.length ? ` ${r.skipped.length} skipped: ${r.skipped.map((x) => `${x.sector} (${x.reason})`).join('; ')}.` : '';
+      toast(`${r.created.length} teams assigned: sectors ${r.created.map((x) => x.sector).join(', ')}.${skipped}`, { error: !r.created.length });
+    }
+  };
+
+  const openFound = () => {
+    const leads = (data?.detections ?? []).filter((d) => d.decision === 'confirmed');
+    setFoundDlg({ choice: leads[0]?.id ?? 'sector', sector: selSector ?? data.recommendations[0]?.sector ?? data.sectors[0].sector, note: '' });
+  };
+
+  const markFound = async () => {
+    const f = foundDlg;
+    setFoundDlg(null);
+    const payload = f.choice === 'sector' ? { sector: f.sector, note: f.note.trim() || undefined } : { detectionId: f.choice, note: f.note.trim() || undefined };
+    const r = await run('found', () => call('markFound', payload), false);
+    if (r) {
+      setReport(null);
+      setPlan(null);
+    }
+  };
 
   const fileReport = async () => {
     const r = await run('report', () => call('reportSighting', report), false);
@@ -212,6 +279,7 @@ export default function App() {
   const endMission = async () => {
     const training = data.kind === 'training';
     setConfirmEnd(false);
+    sweepStop.current = true;
     const r = await run('reset', () => call('resetMission'), false);
     if (r) {
       setSelId(null);
@@ -270,7 +338,9 @@ export default function App() {
   const sweeping = data.totalWaves > 0 && data.wavesReleased < data.totalWaves;
   const free = !busy;
   const sel = selSector ? data.sectors.find((s) => s.sector === selSector) : null;
-  const best = data.recommendations[0]?.sector ?? null;
+  const found = data.found ?? null;
+  const best = found ? null : data.recommendations[0]?.sector ?? null;
+  const leads = detections.filter((d) => d.decision === 'confirmed');
 
   return (
     <div className="page">
@@ -291,18 +361,34 @@ export default function App() {
           </div>
         </div>
         <span className="spacer" />
-        <Btn onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>{report ? 'Cancel report' : 'Report a sighting or clue'}</Btn>
+        {!found && (
+          <>
+            <Btn onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>{report ? 'Cancel report' : 'Report a sighting or clue'}</Btn>
+            <Btn kind="success" busy={busy === 'found'} disabled={!free} onClick={openFound}>
+              Person found
+            </Btn>
+          </>
+        )}
         <Btn busy={busy === 'aar'} disabled={!free} onClick={writeReport}>
           Write after-action report
         </Btn>
-        <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)}>
+        <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
           {training ? 'Reset mission' : 'End mission'}
         </Btn>
       </div>
 
       <Toasts items={toasts} dismiss={dismiss} />
 
-      {sweeping && (
+      {found && <FoundBanner found={found} busy={busy} onReport={writeReport} />}
+      {sweeping && !found && sweepStalled && (
+        <div className="sweep" role="alert">
+          <div className="grow">
+            <b>The drone sweep paused at wave {data.wavesReleased} of {data.totalWaves}.</b> {sweepStalled}
+          </div>
+          <Btn onClick={() => setSweepStalled(null)}>Resume sweep</Btn>
+        </div>
+      )}
+      {sweeping && !found && !sweepStalled && (
         <div className="sweep" role="status">
           <span className="spin" aria-hidden="true" />
           <div className="grow">
@@ -382,7 +468,7 @@ export default function App() {
                   </span>
                 </div>
                 <div className="act">
-                  {!sel.assignment || sel.assignment.status === 'searched' ? (
+                  {found ? null : !sel.assignment || sel.assignment.status === 'searched' ? (
                     <Btn kind="primary" busy={busy === `assign-${sel.sector}`} disabled={!free} onClick={() => assign(sel.sector)}>
                       {sel.assignment ? 'Search again' : 'Assign a team'}
                     </Btn>
@@ -390,7 +476,7 @@ export default function App() {
                     <IssueLink k={sel.assignment.issueKey} />
                   )}
                 </div>
-                {sel.assignment && sel.assignment.status !== 'searched' ? (
+                {!found && sel.assignment && sel.assignment.status !== 'searched' ? (
                   <div className="podrow">
                     <span>Team back? How thoroughly did they search:</span>
                     {POD_CHOICES.map((pod) => (
@@ -421,7 +507,7 @@ export default function App() {
               <header>
                 <h2>Report a sighting or clue</h2>
                 <span className="spacer" />
-                <div className="seg">
+                <div className="seg" role="group" aria-label="Kind of report">
                   {['sighting', 'clue'].map((k) => (
                     <button key={k} aria-pressed={report.kind === k} onClick={() => setReport({ ...report, kind: k })}>
                       {k === 'sighting' ? 'Sighting' : 'Clue'}
@@ -430,7 +516,7 @@ export default function App() {
                 </div>
               </header>
               <div className="body" style={{ display: 'grid', gap: 12 }}>
-                <p className="hint">Click the map where it was seen or found, or type the coordinates.</p>
+                <p className="hint">Click the map to place it, or type the coordinates.</p>
                 <div className="row2">
                   <label>
                     Latitude
@@ -457,7 +543,7 @@ export default function App() {
             </section>
           )}
           <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} />
-          <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} />
+          <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} plan={plan} onPlan={makePlan} onAssignPlan={assignPlan} onClearPlan={() => setPlan(null)} />
         </div>
       </div>
 
@@ -486,6 +572,42 @@ export default function App() {
             </Btn>
             <Btn kind={training ? 'danger' : 'primary'} onClick={endMission}>
               {training ? 'Delete and reset' : 'End mission'}
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {foundDlg && (
+        <Dialog title="Mark the person found" onClose={() => setFoundDlg(null)}>
+          <p>This ends the search: no more teams can be assigned. The time to find and the search effort are recorded for the after-action report.</p>
+          <div className="choice">
+            {leads.map((d) => (
+              <label key={d.id}>
+                <input type="radio" name="found" checked={foundDlg.choice === d.id} onChange={() => setFoundDlg({ ...foundDlg, choice: d.id })} />
+                <span>
+                  At <b>{d.id}</b>, sector {d.sector} ({d.source === 'report' ? 'credible field report' : 'detection reviewed as a person'})
+                </span>
+              </label>
+            ))}
+            <label>
+              <input type="radio" name="found" checked={foundDlg.choice === 'sector'} onChange={() => setFoundDlg({ ...foundDlg, choice: 'sector' })} />
+              <span>{leads.length ? 'Somewhere else, in sector' : 'In sector'}</span>
+              <select value={foundDlg.sector} onChange={(e) => setFoundDlg({ ...foundDlg, choice: 'sector', sector: e.target.value })} aria-label="Sector">
+                {data.sectors.map((x) => x.sector).sort().map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label>
+            Note (optional)
+            <textarea value={foundDlg.note} onChange={(e) => setFoundDlg({ ...foundDlg, note: e.target.value })} placeholder="Found by Team 2 near the creek, cold but walking" />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setFoundDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="success" onClick={markFound}>
+              Mark person found
             </Btn>
           </footer>
         </Dialog>

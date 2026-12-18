@@ -8,7 +8,7 @@ import seymourDark from './assets/seymour-dark.png';
 const STEPS = [
   ['Detections become issues', 'Each drone detection and field report is a Jira issue with its photo, position and sector. A person decides what it is; the decision is logged with their name.'],
   ['The map answers “where next?”', 'Every search that finds nobody moves probability elsewhere. Sightline ranks sectors by the chance a team would find the person there, and shows its numbers.'],
-  ['Teams and the record stay in Jira', 'Assignments are issues. Teams record how thoroughly they searched, and the after-action report is written from the log. The Rovo agent can do all of it, with your approval.'],
+  ['Teams and the record stay in Jira', 'Assignments are issues. Teams record how thoroughly they searched, and the after-action report is written from the log. The Rovo agent can brief you, plan teams and create assignments, with your approval.'],
 ];
 
 export default function Start({ busy, totalWaves, onTraining, onLive }) {
@@ -35,8 +35,8 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
             </Btn>
           </div>
           <p className="hint">
-            The training mission takes about a minute. It replays a drone sweep over Mount Seymour, British Columbia: 36 detections from real aerial test
-            photos arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled <span className="mono">sightline-training</span>, and Reset
+            The training mission takes about a minute. It replays a simulated drone sweep placed on a map of Mount Seymour, British Columbia: 36 detections from real aerial test
+            photos (taken elsewhere, for research) arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled <span className="mono">sightline-training</span>, and Reset
             mission deletes it. No real person is missing.
           </p>
         </div>

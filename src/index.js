@@ -7,5 +7,7 @@ export {
   createAssignment,
   recordDecision,
   reportSighting,
+  planTeams,
+  markPersonFound,
   writeAfterActionReport,
 } from './rovo.js';

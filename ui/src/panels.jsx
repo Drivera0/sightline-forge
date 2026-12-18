@@ -1,10 +1,22 @@
 /** The cards around the map: stats, next move, review, sectors, detections, decision log. */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames } from './api.js';
 import { pct, ago, decisionInfo, avatarColor, initials } from './format.js';
 
+/** Makes a table row act as a button for keyboard users. */
+const rowKeys = (fn) => ({
+  tabIndex: 0,
+  role: 'button',
+  onKeyDown: (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      fn();
+    }
+  },
+});
+
 export const Btn = ({ kind = '', busy, children, keyHint, ...rest }) => (
-  <button className={`btn ${kind}`} disabled={rest.disabled || busy} {...rest}>
+  <button {...rest} className={`btn ${kind}`} disabled={rest.disabled || busy}>
     {busy && <span className="spin" aria-hidden="true" />}
     {children}
     {keyHint && <span className="kbd">{keyHint}</span>}
@@ -42,7 +54,7 @@ export function Stats({ data }) {
         <div className="d">detections and field reports</div>
       </div>
       <div className="card stat">
-        <div className="k">Confirmed leads</div>
+        <div className="k">Leads to verify</div>
         <div className="v">{count('confirmed')}</div>
         <div className="d">{count('unsure')} marked unsure</div>
       </div>
@@ -59,15 +71,17 @@ export function Stats({ data }) {
         <div className="meter" title="Chance the searching so far would have found the person">
           <i style={{ width: `${Math.min(100, data.overallPod * 100)}%` }} />
         </div>
-        <div className="d">chance the person would have been found by now</div>
+        <div className="d">chance the person would have been found by now, if the starting map is right</div>
       </div>
     </div>
   );
 }
 
 /** The top recommendation, with the numbers behind it, and two alternatives. */
-export function NextMove({ data, busy, free, onAssign, onHover, onSelect }) {
+export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan }) {
   const [top, ...rest] = data.recommendations;
+  const [teams, setTeams] = useState(3);
+  if (data.found) return null;
   if (!top) {
     return (
       <section className="card">
@@ -88,7 +102,9 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect }) {
       <div className="body move" onMouseEnter={() => onHover(top.sector)} onMouseLeave={() => onHover(null)}>
         <div className="lead-line">
           <span className="big">Sector {top.sector}</span>
-          <a onClick={() => onSelect(top.sector)}>Show on map</a>
+          <button className="linklike" onClick={() => onSelect(top.sector)}>
+            Show on map
+          </button>
         </div>
         <div className="trio">
           <div>
@@ -120,7 +136,52 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect }) {
             </Btn>
           </div>
         ))}
-        <p className="note-line">Or ask the Search Coordinator agent in Rovo chat: “Where should we send the next team?”</p>
+        <div className="plan">
+          <div className="plan-head">
+            <b>Several teams ready?</b>
+            <div className="seg" role="group" aria-label="Number of teams">
+              {[2, 3, 4].map((n) => (
+                <button key={n} aria-pressed={teams === n} onClick={() => setTeams(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            <Btn busy={busy === 'plan'} disabled={!free} onClick={() => onPlan(teams)}>
+              Plan {teams} teams
+            </Btn>
+          </div>
+          {plan && (
+            <>
+              <ol className="plan-list">
+                {plan.plan.map((r, i) => (
+                  <li key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
+                    <span className="n">{i + 1}</span>
+                    <div className="grow">
+                      <b>Sector {r.sector}</b> · {pct(r.pos)} chance this team finds them
+                      {r.reason && <div className="note-line">{r.reason}</div>}
+                    </div>
+                    <span className="cum" title="Chance the person is found by the plan up to this team">
+                      {pct(r.cumulativePos)}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              <p className="hint">
+                Each pick assumes the teams before it find nobody, at {pct(plan.teamPod)} POD. Together these {plan.plan.length} teams have a{' '}
+                <b>{pct(plan.plan[plan.plan.length - 1]?.cumulativePos ?? 0)}</b> chance of finding the person.
+              </p>
+              <div className="plan-actions">
+                <Btn kind="primary" busy={busy === 'assign-plan'} disabled={!free} onClick={onAssignPlan}>
+                  Assign all {plan.plan.length}
+                </Btn>
+                <Btn kind="ghost" onClick={onClearPlan}>
+                  Discard plan
+                </Btn>
+              </div>
+            </>
+          )}
+        </div>
+        <p className="note-line">Or ask the Search Coordinator agent in Rovo chat: “I have three teams. Where should they go?”</p>
       </div>
     </section>
   );
@@ -145,7 +206,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
           <h2>Review</h2>
         </header>
         <div className="body empty">
-          {data.detections.length ? 'Every detection and report has a decision. Click a marker on the map to change one.' : 'Nothing to review yet. Detections and field reports will show here.'}
+          {data.detections.length ? 'Every detection and report has a decision. Click a marker on the map to change one.' : data.kind === 'training' ? 'Nothing to review yet. Detections and field reports will show here.' : 'Nothing to review yet. Field reports will show here: use “Report a sighting or clue”.'}
         </div>
       </section>
     );
@@ -233,13 +294,15 @@ export function Sectors({ data, selected, onSelect, onHover }) {
             <tr>
               <th>Sector</th>
               <th>Chance person is here</th>
-              <th>Searched so far (POD)</th>
+              <th>
+                Searched so far (<abbr title="Probability of detection: the chance the searches so far would have found the person if they were in this sector">POD</abbr>)
+              </th>
               <th>Team</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
+              <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
                 <td>
                   <b>{s.sector}</b>
                 </td>
@@ -324,7 +387,7 @@ export function Detections({ data, selectedId, onSelect }) {
             </thead>
             <tbody>
               {rows.map((d) => (
-                <tr key={d.id} className={selectedId === d.id ? 'sel' : ''} onClick={() => onSelect(d.id)}>
+                <tr key={d.id} className={selectedId === d.id ? 'sel' : ''} onClick={() => onSelect(d.id)} {...rowKeys(() => onSelect(d.id))}>
                   <td className="mono">{d.id}</td>
                   <td>{d.source === 'report' ? `Report (${d.kind})` : 'Drone'}</td>
                   <td>{d.sector}</td>
@@ -393,6 +456,7 @@ export function Goals({ data, wroteReport }) {
     ['Review a detection', data.detections.some((d) => d.decision !== 'pending')],
     ['Assign a team', data.sectors.some((s) => s.assignment)],
     ['Record a search result', data.sectors.some((s) => s.assignment?.status === 'searched')],
+    ['Mark the person found', !!data.found],
     ['Write the after-action report', wroteReport || data.events.some((e) => /after-action/i.test(e.what))],
   ];
   const next = goals.findIndex(([, done]) => !done);
@@ -412,9 +476,9 @@ export function Goals({ data, wroteReport }) {
 
 export function Toasts({ items, dismiss }) {
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div className="toasts">
       {items.map((t) => (
-        <div key={t.id} className={`toast${t.error ? ' error' : ''}`}>
+        <div key={t.id} className={`toast${t.error ? ' error' : ''}`} role={t.error ? 'alert' : 'status'}>
           <div className="grow">
             {t.text} {t.issueKey && <IssueLink k={t.issueKey} />}
           </div>
@@ -428,17 +492,77 @@ export function Toasts({ items, dismiss }) {
 }
 
 export function Dialog({ title, children, onClose }) {
+  const box = useRef(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // Focus moves into the dialog, stays inside it while it is open, and goes back where it was after.
   useEffect(() => {
-    const esc = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
+    const before = document.activeElement;
+    const items = () => [...box.current.querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter((el) => !el.disabled);
+    (items()[0] ?? box.current).focus();
+    const onKey = (e) => {
+      if (e.key === 'Escape') return close.current();
+      if (e.key !== 'Tab') return;
+      const all = items();
+      if (!all.length) return;
+      const first = all[0];
+      const last = all[all.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      before?.focus?.();
+    };
+  }, []);
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box}>
         <h2>{title}</h2>
         {children}
       </div>
     </div>
+  );
+}
+
+/** Shown once someone marks the person found: the outcome and how the search went. */
+export function FoundBanner({ found, busy, onReport }) {
+  const mins = Math.max(0, Math.round(found.minutesFromStart ?? 0));
+  const took = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+  return (
+    <section className="found" role="status">
+      <div className="mark" aria-hidden="true">
+        ✓
+      </div>
+      <div className="grow">
+        <h2>Person found in sector {found.sector}</h2>
+        <div className="meta">
+          <span>
+            Time from mission start <b>{took}</b>
+          </span>
+          <span>
+            Teams sent <b>{found.teamsSent ?? 0}</b>
+          </span>
+          <span>
+            Search effort at the time <b>{pct(found.overallPod ?? 0)}</b>
+          </span>
+          {found.issueKey && (
+            <span>
+              From <IssueLink k={found.issueKey} />
+            </span>
+          )}
+        </div>
+        {found.note && <p className="hint">“{found.note}”</p>}
+      </div>
+      <Btn kind="primary" busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
+        Write after-action report
+      </Btn>
+    </section>
   );
 }

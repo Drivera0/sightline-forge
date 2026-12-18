@@ -8,8 +8,8 @@
  * Inputs come from the language model and can be wrong, so the project is checked against what the
  * signed-in user is allowed to see before anything is read or written.
  */
-import api, { route } from '@forge/api';
 import * as mission from './backend/mission.js';
+import { checkAccess } from './backend/access.js';
 
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,9}$/;
 
@@ -25,32 +25,14 @@ function projectFrom(payload) {
   return key;
 }
 
-/** The signed-in user must be able to browse the project (and create issues, for writes). */
-async function checkAccess(projectKey, needCreate) {
-  const perms = needCreate ? 'BROWSE_PROJECTS,CREATE_ISSUES' : 'BROWSE_PROJECTS';
-  let res;
-  try {
-    res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?projectKey=${projectKey}&permissions=${perms}`, {
-      headers: { Accept: 'application/json' },
-    });
-  } catch (e) {
-    throw new Error(`Sightline could not check your access to ${projectKey}: ${e.message}`);
-  }
-  if (res.status === 404) throw new Error(`There is no project ${projectKey} that you can see.`);
-  if (!res.ok) throw new Error(`Sightline could not check your access to ${projectKey} (Jira ${res.status}).`);
-  const body = await res.json();
-  const p = body.permissions ?? {};
-  if (!p.BROWSE_PROJECTS?.havePermission) throw new Error(`You do not have access to project ${projectKey}.`);
-  if (needCreate && !p.CREATE_ISSUES?.havePermission) throw new Error(`You cannot create issues in project ${projectKey}.`);
-}
-
 /** Wrap an action: resolve the project, check access, and turn errors into a message the agent can relay. */
 const action =
   (fn, { write = false } = {}) =>
   async (payload, context) => {
     try {
       const projectKey = projectFrom(payload);
-      await checkAccess(projectKey, write);
+      // The same check the page and the issue panel use: browse to read, create issues to write.
+      await checkAccess(projectKey, { write });
       return await fn({ payload, projectKey, accountId: context?.accountId ?? payload?.context?.accountId ?? null });
     } catch (e) {
       console.error(e);
@@ -84,6 +66,55 @@ export const recordDecision = action(
     if (!mission.DECISIONS.includes(decision)) throw new Error('decision must be confirmed, dismissed or unsure.');
     const view = await mission.decide(projectKey, issueKey, decision, accountId, 'rovo');
     return { recorded: true, issueKey, detection: view.id, decision: view.decision, sector: view.sector };
+  },
+  { write: true },
+);
+
+/** Where to send several teams at once. Read-only: the user approves each assignment separately. */
+export const planTeams = action(async ({ payload, projectKey }) => {
+  const asked = Number(payload.teams);
+  const r = await mission.planTeams(projectKey, asked);
+  const pc = (x) => `${Math.round(x * 1000) / 10}%`;
+  return {
+    teamsAsked: Number.isFinite(asked) ? asked : null,
+    teamsPlanned: r.plan.length,
+    assumedTeamPod: pc(r.teamPod),
+    plan: r.plan.map((p, i) => ({
+      team: i + 1,
+      sector: p.sector,
+      chancePersonIsHere: pc(p.poa),
+      searchedSoFarPod: pc(p.coverage),
+      chanceThisTeamFindsThem: pc(p.pos),
+      chanceFoundByPlanSoFar: pc(p.cumulativePos),
+      reason: p.reason,
+    })),
+    ...(r.message ? { message: r.message } : {}),
+    howToRead:
+      'Teams are listed in order of priority. Each sector is chosen assuming the teams before it find nobody. chanceFoundByPlanSoFar is the running chance the person is found by the plan up to that team. Nothing has been created.',
+    nextStep: r.plan.length
+      ? `If the user agrees, create the assignments one sector at a time with create-assignment: ${r.plan.map((p) => p.sector).join(', ')}. The user approves each one.`
+      : null,
+  };
+});
+
+/** The person has been found: end the search. */
+export const markPersonFound = action(
+  async ({ payload, projectKey, accountId }) => {
+    const detectionId = typeof payload.detection === 'string' && payload.detection.trim() ? payload.detection : undefined;
+    const sector = typeof payload.sector === 'string' && payload.sector.trim() ? payload.sector : undefined;
+    if (!detectionId && !sector) throw new Error('Say where the person was found: the detection or report that led to them (for example D-07 or R-02), or the sector (for example B2).');
+    const f = await mission.markFound(projectKey, { detectionId, sector, note: payload.note }, accountId, 'rovo');
+    const m = await mission.getMission(projectKey);
+    return {
+      recorded: true,
+      sector: f.sector,
+      detection: f.detectionId,
+      issueKey: f.issueKey,
+      foundAt: f.at,
+      minutesAfterMissionStart: m.found?.minutesFromStart ?? null,
+      teamsSent: m.found?.teamsSent ?? null,
+      message: `Recorded: the person was found in sector ${f.sector}. The search has ended; no new assignments or reports can be created in this mission. Write the after-action report next if the user wants it.`,
+    };
   },
   { write: true },
 );
