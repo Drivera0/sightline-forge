@@ -2329,3 +2329,41 @@ button.linklike:disabled {
   color: var(--danger);
   font-weight: 600;
 }
+
+/* ---------- who can go (Teamwork Graph people, src/backend/twg.js) ---------- */
+.who-can-go-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.who-can-go-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.who-can-go-list li:last-child {
+  border-bottom: 0;
+}
+.who-can-go-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.who-can-go-teams {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.who-can-go-list .badge {
+  margin-left: auto;
+}
+.who-can-go-notes {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}

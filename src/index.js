@@ -17,6 +17,7 @@ export {
   writeAfterActionReport,
 } from './rovo.js';
 export { onNudgeSchedule } from './nudge-trigger.js';
+export { onIssueCommented } from './comment-trigger.js';
 
 import { onAssignmentStatus } from './backend/mission.js';
 

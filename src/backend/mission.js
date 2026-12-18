@@ -1061,7 +1061,7 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
       jira.adf.p(
         jira.adf.strong('Sightline decision: '),
         ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-        jira.adf.text(` set ${prop.id} to ${decision}${via === 'rovo' ? ' through the Rovo agent' : ''}.`),
+        jira.adf.text(` set ${prop.id} to ${decision}${via === 'rovo' ? ' through the Rovo agent' : via === 'comment' ? ' from a field team comment' : ''}.`),
       ),
       jira.adf.p(jira.adf.text(effect)),
       ...(prev.decision ? [jira.adf.p(jira.adf.text(`Previous decision: ${prev.decision}.`))] : []),
@@ -1273,7 +1273,7 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
           jira.adf.strong('Sightline: person found. '),
           ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
           jira.adf.text(
-            ` marked the person as found in sector ${found.sector} from ${found.detectionId}${via === 'rovo' ? ' through the Rovo agent' : ''} at ${new Date(found.at).toUTCString()}. The search has ended.`,
+            ` marked the person as found in sector ${found.sector} from ${found.detectionId}${via === 'rovo' ? ' through the Rovo agent' : via === 'comment' ? ' from a field team comment' : ''} at ${new Date(found.at).toUTCString()}. The search has ended.`,
           ),
         ),
         ...(found.note ? [jira.adf.p(jira.adf.text(found.note))] : []),
@@ -1505,7 +1505,7 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
       jira.adf.p(
         jira.adf.strong('Sightline: '),
         ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-        jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${via === 'rovo' ? ' through the Rovo agent' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
+        jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${via === 'rovo' ? ' through the Rovo agent' : via === 'comment' ? ' from a field team comment' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
       ),
     ]),
     jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished

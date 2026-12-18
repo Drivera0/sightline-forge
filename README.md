@@ -100,6 +100,8 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Sample real mission | One click on the start screen starts a real (not training) mission at a public trailhead and imports 8 sample detections from a CSV through the same import path a team would use. No real person is missing. |
 | Agent accountability | The after-action report counts how many recorded actions came through the Rovo agent, by kind, and names the person who approved each in Rovo. |
 | GeoJSON in as well as out | In **Import detections**, paste or choose a GeoJSON export from CalTopo, SARTopo or a GIS tool. Markers with a confidence become detections to review, other markers become clue reports, and tracks and areas stay in the map tool (up to 50 points at a time). |
+| Field reports from the Jira mobile app | Forge panels do not show in the Jira mobile app, but comments do. A team comments on its assignment issue with "POD 70" (or "searched 70%"), "spacing 20 sweep 25", "clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen"; on other issues the line starts with "sightline" or "#sl". Sightline records the search or files the report as that person and answers with one comment: how the sector's chance moved and the next recommended sector. A POD other than 30, 50, 70 or 90 gets help, never a rounded value. A comment delivered twice is recorded once, and the app ignores its own comments. |
+| Reusable search-theory skill and Automation actions | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows: POA, POD and POS, POD from track spacing and sweep width, and never calling an area clear. **What needs doing now** and **Situation** are also offered as Jira Automation actions. |
 | Handover | **Handover** shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map** gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
 | Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
@@ -206,7 +208,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 147 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 165 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 

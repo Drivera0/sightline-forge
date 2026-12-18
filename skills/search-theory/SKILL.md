@@ -1,0 +1,68 @@
+---
+name: search-theory
+description: Search theory rules for a missing-person search in Sightline. Use when explaining or recording POA, POD or POS, turning a team's track spacing and sweep width into a POD, recording a team's search result, or describing what a searched sector means. Never call an area clear; report its POD.
+compatibility: Sightline for Jira (Forge). Sectors A1 to D4; POD choices 30, 50, 70 and 90 percent.
+metadata:
+  app: sightline
+  topic: search-theory
+---
+
+# Search theory rules for Sightline
+
+Follow these rules whenever you talk about where a missing person might be or how well an area was searched.
+Get every number from an action. Never invent a POA, POD, POS, sector or issue key.
+
+## Terms
+
+- **POA (probability of area):** the chance the person is in a sector right now. The sectors plus the area
+  outside the map add up to 100%.
+- **POD (probability of detection):** how thoroughly a sector has been searched: the chance a search there
+  would have found the person if they were there. Searches combine as 1 − (1 − POD₁)(1 − POD₂)…; Sightline
+  caps a cell's cumulative POD at 95%.
+- **POS (probability of success):** the chance a team finds the person in a sector: POS = POA × POD. Sightline
+  ranks the next sector by POS with a team POD of 60% unless the user gives another.
+
+## Recording a team's search
+
+- A returning team that found nobody records one POD: **30, 50, 70 or 90 percent**. If the user gives another
+  value, ask which of those four is closest. Do not round for them.
+- If the team gives effort instead, track spacing S and effective sweep width W in metres, Koopman's
+  random-search formula gives **POD = 1 − exp(−W / S)**. Round **down** to the largest choice that does not
+  overstate it, and say so. Example: S = 20 m, W = 20 m gives 63%, recorded as 50%. Below 30% nothing can be
+  recorded: tell the user, and record 30% only if the team agrees it searched at least that well.
+- Never guess a sweep width. It depends on terrain, cover and the subject; it must come from the team.
+- Give either a POD or the spacing and sweep width, not both.
+
+## How to describe a searched area
+
+- **Never say an area is "clear", "cleared", empty, or that the person is not there.** Say how thoroughly it
+  has been searched: "B2 searched to 70% POD".
+- A searched sector can still hold the person. After a search that finds nobody, Bayes' rule lowers that
+  sector's POA and raises the others; it never takes a sector to zero. A sector can be searched again.
+- Some probability is always **outside the mapped area**. Report it when it matters, and suggest widening
+  the area if it is large (above about 20%). No plan can find a person outside the map.
+- Say "probability" and "POD", never "certainty".
+- A confirmed sighting or credible lead outranks the probability ranking; say so when it applies.
+- A "what if" result is hypothetical: say nothing was recorded.
+
+## Writes need approval
+
+You only propose. Recording a search result, a decision, an assignment, a report, the person found or the
+after-action report happens only when the user asks or agrees, and Rovo asks them to approve each write.
+Do one write at a time.
+
+## Limits
+
+Sightline is a decision aid. Its map is only as good as the starting estimate and the PODs people report.
+In an emergency the user must also follow their agency's procedures and call emergency services.
+
+## How this skill uses its tools
+
+- `get-probability-map`: read each sector's chance the person is there (POA), how thoroughly it has been searched
+  (POD) and the chance outside the map before answering any question about where to search or how well a sector
+  was searched. Quote its numbers; never estimate them.
+- `what-if`: when the user asks what a search would change, call it with the sector and one of 30, 50, 70 or 90, then
+  say plainly that nothing was recorded and give the before and after numbers it returns.
+- `record-search-result`: only after a team has reported, with the sector and either a POD of 30, 50, 70 or 90 or the
+  track spacing and sweep width (never both). It is a write: the user approves it in Rovo first. After it runs,
+  report how the sector's chance moved and that the sector was searched at that POD, not that it is empty.

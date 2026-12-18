@@ -44,6 +44,11 @@ export function install(projectKey = "SAR") {
     failWorkflow: false, // true: transitions, assignee and links all answer with an error
     consentNeeded: false, // true: asUser throws Forge's "user has not allowed the app" error
     nextIssue: 1,
+    // Teamwork Graph: (query, variables, operationName) => { status, body } for requestTeamworkGraph as
+    // the user, or throws. null: the call throws, as when the platform refuses it.
+    graph: null,
+    graphCalls: [], // [operationName, variables] of every Teamwork Graph call
+    assignableUsers: [], // what /user/assignable/search answers: [{ accountId, displayName, active, accountType }]
     text: (key) => JSON.stringify(site.issues.get(key)),
   };
 
@@ -93,6 +98,18 @@ export function install(projectKey = "SAR") {
       site.links.push([body.inwardIssue.key, body.outwardIssue.key, body.type.name]);
       return respond(201);
     }
+    if (path.startsWith("/rest/api/3/user/assignable/search?")) return respond(200, site.assignableUsers);
+    // A search that asks for assignees (open-assignment counts): label filter as below, plus each
+    // issue's assignee and status, and "statusCategory != Done" applied.
+    if (path === "/rest/api/3/search/jql" && body?.fields?.includes?.("assignee")) {
+      const label = /labels = "([^"]+)"/.exec(body.jql)?.[1];
+      const notDone = /statusCategory != Done/.test(body.jql);
+      return respond(200, {
+        issues: [...site.issues]
+          .filter(([, i]) => (!label || i.labels.includes(label)) && (!notDone || i.status !== "done"))
+          .map(([key, i]) => ({ key, fields: { assignee: i.assignee ? { accountId: i.assignee } : null, status: { statusCategory: { key: i.status } } } })),
+      });
+    }
     if (path === "/rest/api/3/search/jql") {
       const label = /labels = "([^"]+)"/.exec(body.jql)?.[1];
       return respond(200, { issues: [...site.issues].filter(([, i]) => !label || i.labels.includes(label)).map(([key]) => ({ key })) });
@@ -141,6 +158,17 @@ export function install(projectKey = "SAR") {
 
   // ---- Jira as the user: the permission check, and posting comments ----
   api.asUser = () => ({
+    requestTeamworkGraph: async (query, variables, operationName) => {
+      site.graphCalls.push([operationName, variables]);
+      if (site.consentNeeded) {
+        const e = new Error("Authentication Required");
+        e.name = "NEEDS_AUTHENTICATION_ERR";
+        throw e;
+      }
+      if (!site.graph) throw new Error("fake Teamwork Graph: not available");
+      const { status = 200, body } = await site.graph(query, variables, operationName);
+      return respond(status, body);
+    },
     requestJira: async (route, options = {}) => {
       const path = route.value ?? String(route);
       if (site.consentNeeded) {

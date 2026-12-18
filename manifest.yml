@@ -99,6 +99,22 @@ modules:
         - what-if
         - report-sighting
         - write-after-action-report
+      skills:
+        - search-theory
+  rovo:skill:
+    - key: search-theory
+      source:
+        dir: skills/search-theory
+      dependencies:
+        tools:
+          - get-probability-map
+          - what-if
+          - record-search-result
+  automation:actionProvider:
+    - key: sightline-automation
+      actions:
+        - get-next-steps
+        - get-situation
   action:
     - key: get-situation
       name: Get mission situation
@@ -387,6 +403,12 @@ modules:
         - avi:jira:updated:issue
       filter:
         ignoreSelf: true
+    - key: issue-commented
+      function: on-issue-commented
+      events:
+        - avi:jira:commented:issue
+      filter:
+        ignoreSelf: true
   scheduledTrigger:
     - key: overdue-team-reminder
       function: on-nudge-schedule
@@ -396,6 +418,8 @@ modules:
       handler: index.handler
     - key: on-issue-updated
       handler: index.onIssueUpdated
+    - key: on-issue-commented
+      handler: index.onIssueCommented
     - key: on-nudge-schedule
       handler: index.onNudgeSchedule
     - key: get-situation-fn
@@ -442,6 +466,13 @@ permissions:
     - read:jira-user
     - storage:app
 app:
+  rovo:
+    tag: sightln
+    description: Search theory for missing-person searches in Jira - POA, POD, POS and recording team results
+    keywords:
+      - search-and-rescue
+      - probability
+      - pod
   runtime:
     name: nodejs26.x
     memoryMB: 256

@@ -1,0 +1,202 @@
+/**
+ * The demo, replayed. Drives the steps of the demo video script and the Devpost "How to test it"
+ * section through the mission backend and the Rovo actions, against the in-memory Jira and Forge
+ * storage in test/helpers/fake-forge.js, and checks every number and label those steps say will
+ * appear on screen that the code decides (not the ones that depend on timing or on the UI layout).
+ * If a step's on-screen claim changes, this test fails before the video is recorded.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { install } from "./helpers/fake-forge.js";
+import training from "../src/data/training-mission.js";
+import * as mission from "../src/backend/mission.js";
+import * as rovo from "../src/rovo.js";
+import { buildScenario } from "../src/lib/scenario.js";
+import { compareStrategies } from "../src/lib/strategy.js";
+
+console.error = () => {};
+console.warn = () => {};
+
+const ME = "user-1";
+const CTX = { accountId: ME };
+const CLEAR = /\bclear(ed)?\b/i;
+const pctOf = (x) => Math.round(x * 100);
+
+/** Move the mission's start back in time, as if `ms` had passed: every sweep wave falls due. */
+function age(site, ms) {
+  const key = `m:${site.projectKey}`;
+  const rec = site.store.get(key);
+  site.store.set(key, { ...rec, startedAt: new Date(Date.parse(rec.startedAt) - ms).toISOString() });
+}
+const sectorOf = (m, sec) => m.sectors.find((s) => s.sector === sec);
+/** Every heading text in an ADF document. */
+const headings = (doc) => doc.content.filter((n) => n.type === "heading").map((n) => n.content.map((c) => c.text).join(""));
+const textOf = (node) => (node.text ?? "") + (node.content ?? []).map(textOf).join(" ");
+
+test("demo replay: the video script and the Devpost test steps, end to end", async (t) => {
+  const site = install("DEMO");
+  const P = site.projectKey;
+
+  // ---- Shot 2 / step 2: Start the training mission; 36 detections in six waves, labelled sightline-training.
+  await mission.startTraining(P, ME);
+  let m = await mission.getMission(P);
+  assert.equal(m.kind, "training");
+  assert.equal(m.totalWaves, 6);
+  assert.equal(m.wavesReleased, 1);
+  age(site, mission.WAVE_SPACING_MS * 10);
+  m = await mission.getMission(P);
+  assert.equal(m.wavesReleased, 6);
+  assert.equal(m.detections.length, 36);
+  assert.equal(m.sectors.length, 16);
+  const detectionIssues = [...site.issues.values()].filter((i) => i.labels.includes("sightline-detection"));
+  assert.equal(detectionIssues.length, 36);
+  assert.ok(detectionIssues.every((i) => i.labels.includes("sightline-training")));
+  // The training note the overlay and the agent repeat.
+  const sit0 = await rovo.getSituation({ projectKey: P }, CTX);
+  assert.equal(sit0.note, "Training mission: real aerial test photos on a simulated flight path. No real person is missing.");
+  assert.equal(sit0.droneSweep, "6 of 6 waves flown");
+  // Devpost "How we built it": 7 of the 36 detections are labelled people.
+  assert.equal(training.detections.filter((d) => d.truePerson).length, 7);
+
+  // ---- Shot 3 / step 3: the top detection is D-22 at 82%, a labelled person. Answer Person.
+  assert.equal(m.queue.id, "D-22");
+  assert.equal(pctOf(m.queue.confidence), 82);
+  assert.equal(m.queue.remaining, 36);
+  assert.equal(training.detections.find((d) => d.id === "D-22").truePerson, true);
+  const d22 = m.detections.find((d) => d.id === "D-22");
+  assert.equal(d22.labelledPerson, undefined, "no label is shown before the decision");
+  await mission.decide(P, d22.issueKey, "confirmed", ME);
+  m = await mission.getMission(P);
+  // The page's "Training check: D-22 is a labelled person in the dataset. Your call matches."
+  assert.equal(m.detections.find((d) => d.id === "D-22").labelledPerson, true);
+  // Training score card: "1 of 1 correct", with the published baseline marks.
+  assert.equal(m.scorecard.decided, 1);
+  assert.equal(m.scorecard.correct, 1);
+  assert.deepEqual([m.scorecard.baseline.precision, m.scorecard.baseline.recall], [0.59, 0.68]);
+  // The decision is a comment on the issue, posted as the reviewer, naming them.
+  assert.match(site.issues.get(d22.issueKey).comments.join("\n"), new RegExp(ME));
+  assert.deepEqual(site.commentsBy.filter(([k]) => k === d22.issueKey).at(-1), [d22.issueKey, "user"]);
+
+  // ---- Shot 4 / step 4: assign a team to the top sector, record 70%: it drops, the others rise, the pick moves.
+  const top = m.recommendations[0].sector;
+  assert.equal(top, d22.sector, "a confirmed sighting goes first");
+  const a1 = await mission.createAssignment(P, top, ME);
+  assert.match(a1.issueKey, new RegExp(`^${P}-\\d+$`));
+  const before = await mission.getMission(P);
+  await mission.completeAssignment(P, a1.issueKey, 0.7, ME);
+  m = await mission.getMission(P);
+  assert.ok(sectorOf(m, top).poa < sectorOf(before, top).poa, "the searched sector's probability drops");
+  for (const s of m.sectors.filter((x) => x.sector !== top)) assert.ok(s.poa > sectorOf(before, s.sector).poa, `${s.sector} rises`);
+  assert.ok(sectorOf(m, top).poa > 0, "the searched sector can still hold the person");
+  assert.notEqual(m.recommendations[0].sector, top, "the recommendation names a different sector");
+  assert.match(site.issues.get(a1.issueKey).comments.join("\n"), /not declared empty/);
+  t.diagnostic(`shot 4: ${top} ${(sectorOf(before, top).poa * 100).toFixed(1)}% -> ${(sectorOf(m, top).poa * 100).toFixed(1)}% (${((sectorOf(m, top).poa - sectorOf(before, top).poa) * 100).toFixed(1)} pts); next pick ${m.recommendations[0].sector}`);
+
+  // ---- Shot 5 / step 5: Plan 3 teams, Assign all 3; each pick assumes the teams before it find nobody.
+  const plan = await mission.planTeams(P, 3);
+  assert.equal(plan.teamPod, 0.6);
+  assert.equal(plan.plan.length, 3);
+  const planned = plan.plan.map((p) => p.sector);
+  assert.equal(new Set(planned).size, 3);
+  for (let i = 1; i < 3; i++) assert.ok(plan.plan[i].cumulativePos > plan.plan[i - 1].cumulativePos);
+  assert.match(plan.plan[1].reason, /^If the team before it find nobody/);
+  // Shot 7's prompt says "Team 2 is back from B3": the second sector of this plan.
+  assert.deepEqual(planned, ["B2", "B3", "C2"]);
+  const issues = [];
+  for (const sec of planned) issues.push((await mission.createAssignment(P, sec, ME)).issueKey);
+  for (const k of issues) {
+    assert.equal(site.issues.get(k).assignee, ME, "assigned to you");
+    assert.equal(site.issues.get(k).status, "indeterminate", "in progress");
+  }
+  // Drag the first one to Done on the board: the team is back, a POD is asked for, the map does not move.
+  const beforeDrag = await mission.getMission(P);
+  site.issues.get(issues[0]).status = "done";
+  const r = await mission.onAssignmentStatus(P, issues[0], "done");
+  assert.deepEqual(r, { handled: true, sector: planned[0] });
+  m = await mission.getMission(P);
+  assert.equal(sectorOf(m, planned[0]).assignment.returned, true);
+  assert.deepEqual(m.sectors.map((s) => s.poa), beforeDrag.sectors.map((s) => s.poa), "the map is left alone until a POD is recorded");
+  const steps = await mission.nextSteps(P);
+  assert.ok(JSON.stringify(steps).includes(`Team for ${planned[0]} is back (${issues[0]})`));
+
+  // ---- Shot 6: "What's the situation?" gives the backlog, open assignments and the pick with POA, POD and POS.
+  const sit = await rovo.getSituation({ projectKey: P }, CTX);
+  assert.equal(sit.detections.total, 36);
+  assert.equal(sit.detections.needsReview, 35);
+  assert.equal(sit.assignments.filter((a) => a.status !== "searched").length, 3);
+  assert.match(sit.recommendedNextSector.reason, /chance the person is in .*searched so far to .* POD\. A team searching it at 60% POD would find them with .* probability\./);
+  assert.ok(!CLEAR.test(JSON.stringify(sit)));
+
+  // ---- Shot 7: "Team 2 is back from <sector>, searched at 50%" through the agent; the issue closes.
+  const shot7 = planned[1];
+  const before7 = await mission.getMission(P);
+  const rec = await rovo.recordSearchResult({ projectKey: P, sector: shot7, pod: 50 }, CTX);
+  assert.equal(rec.error, undefined, rec.error);
+  assert.equal(rec.recorded, true);
+  assert.equal(rec.issueKey, issues[1]);
+  assert.equal(site.issues.get(issues[1]).status, "done");
+  m = await mission.getMission(P);
+  assert.ok(sectorOf(m, shot7).poa < sectorOf(before7, shot7).poa);
+  assert.ok(!CLEAR.test(JSON.stringify(rec)));
+
+  // ---- Shot 8 / step 6: Person found at the top detection, then the after-action report.
+  const found = await mission.markFound(P, { detectionId: "D-22", note: "Found by Team 2 near the creek, cold but walking" }, ME);
+  assert.equal(found.sector, d22.sector);
+  assert.equal(found.detectionId, "D-22");
+  m = await mission.getMission(P);
+  assert.ok(m.found && Number.isInteger(m.found.minutesFromStart), "the banner has a time to find");
+  assert.equal((await mission.planTeams(P, 3)).plan.length, 0, "no more teams once the person is found");
+  const { issueKey: aar } = await mission.createAfterActionReport(P, ME);
+  const report = site.issues.get(aar);
+  assert.ok(report.labels.includes("sightline-after-action"));
+  const doc = report.description;
+  // "outcome, sector table, training score, decision log with names and times, method and limits"
+  assert.deepEqual(headings(doc), [
+    "Outcome",
+    "Summary",
+    "Sectors",
+    "Confirmed sightings and credible leads",
+    "Training score: the review against the dataset labels",
+    "Decision log",
+    "Agent accountability",
+    "Method and limits",
+  ]);
+  const body = textOf(doc);
+  assert.match(body, /Training mission\..*No real person was missing\./);
+  assert.match(body, new RegExp(`Person found\\..*Found in sector ${d22.sector}`));
+  assert.match(body, /Correct decisions.*1 of 1/);
+  assert.match(body, /Drone sweep: 6 of 6 waves flown\./);
+  const sectorTable = doc.content[doc.content.findIndex((n) => n.type === "heading" && textOf(n) === "Sectors") + 1];
+  assert.equal(sectorTable.type, "table");
+  assert.equal(sectorTable.content.length, 17, "a header row and 16 sectors");
+  const log = doc.content[doc.content.findIndex((n) => n.type === "heading" && textOf(n) === "Decision log") + 1];
+  assert.ok(log.content.length >= 6, "every decision is in the log");
+  assert.ok(log.content.every((li) => JSON.stringify(li).includes('"mention"') && /GMT/.test(textOf(li))), "each with a name and a time");
+  assert.ok(JSON.stringify(doc).includes('"text":"Sightline never declares an area empty. A sector searched at high POD can still hold the person."'));
+  assert.ok(!CLEAR.test(body));
+
+  // ---- Step 8: Reset mission deletes every issue the training mission created.
+  await mission.resetMission(P, ME);
+  assert.equal([...site.issues.values()].filter((i) => i.labels.includes("sightline-training")).length, 0);
+  assert.equal((await mission.getMission(P)).started, false);
+});
+
+test("demo replay, shot 9: teams to reach a 50% chance of a find (simulation, 16 sectors, POD 60%)", () => {
+  const run = (priorScaleM, radiusM) =>
+    compareStrategies(buildScenario({ name: "sim", lat: 49.37, lon: -122.945, radiusM, priorScaleM }), { teams: 24, teamPod: 0.6 }).teamsToHalf;
+  // "Person stayed close: Sightline 5, rank once 7, grid sweep 11."
+  const close = run(150, 1000);
+  assert.deepEqual([close.sightline, close.static, close.sweep], [5, 7, 11]);
+  // "Flat starting map: 15, 15, 15."
+  const flat = run(1500, 2000);
+  assert.deepEqual([flat.sightline, flat.static, flat.sweep], [15, 15, 15]);
+});
+
+test("demo replay, shot 10: a Rovo agent with fifteen actions and no requests outside Atlassian", () => {
+  const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
+  const agentActions = [.../\n      actions:\n((?:        - [\w-]+\n)+)/.exec(text)[1].matchAll(/- ([\w-]+)/g)];
+  assert.equal(agentActions.length, 15);
+  for (const mod of ["jira:projectPage:", "jira:issuePanel:", "rovo:agent:", "trigger:", "scheduledTrigger:"]) assert.ok(text.includes(`\n  ${mod}\n`), mod);
+  assert.ok(!/\n\s+external:/.test(text), "no external addresses declared");
+});
