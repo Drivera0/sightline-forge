@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, seedCrop, crop } from './api.js';
 import { pct, coord } from './format.js';
+import { missionGeoJSON } from './geojson.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
 import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard } from './panels.jsx';
@@ -39,7 +40,8 @@ export default function App() {
   const [sweepStalled, setSweepStalled] = useState(null);
   const [plan, setPlan] = useState(null);
   const [briefing, setBriefing] = useState(null); // { sector, text } radio briefing for the selected sector
-  const [importDlg, setImportDlg] = useState(null); // { text, result }
+  const [importDlg, setImportDlg] = useState(null);
+  const [exportDlg, setExportDlg] = useState(null); // GeoJSON text of the mission for a map tool // { text, result }
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
   const releasing = useRef(false);
   const prev = useRef(null);
@@ -232,7 +234,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || confirmEnd || help), found: !!data?.found };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || confirmEnd || help), found: !!data?.found };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -411,6 +413,9 @@ export default function App() {
         <div className="actions">
           <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
             {training ? 'Reset mission' : 'End mission'}
+          </Btn>
+          <Btn onClick={() => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1))} title="Sectors, POA, POD, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool">
+            Export map
           </Btn>
           {!found && !training && (
             <Btn onClick={() => setImportDlg({ text: '', result: null })} title="Add detections from any detector's output">
@@ -662,6 +667,42 @@ export default function App() {
             </Btn>
             <Btn kind={training ? 'danger' : 'primary'} onClick={endMission}>
               {training ? 'Delete and reset' : 'End mission'}
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {exportDlg && (
+        <Dialog title="Export the map for a map tool" onClose={() => setExportDlg(null)}>
+          <p className="hint">
+            GeoJSON of the sectors (POA, POD so far, assignment and issue), the last known point, detections and reports. Import it into CalTopo, SARTopo or
+            any GIS tool to see the same numbers next to your team's own map. It is built in this page; nothing is sent anywhere.
+          </p>
+          <textarea className="import-box" readOnly value={exportDlg} aria-label="Mission GeoJSON" onFocus={(e) => e.target.select()} />
+          <footer>
+            <Btn kind="ghost" onClick={() => setExportDlg(null)}>
+              Close
+            </Btn>
+            <Btn
+              onClick={() => {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([exportDlg], { type: 'application/geo+json' }));
+                a.download = `sightline-${(data.name ?? 'mission').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.geojson`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+              }}
+            >
+              Download .geojson
+            </Btn>
+            <Btn
+              kind="primary"
+              onClick={() =>
+                navigator.clipboard?.writeText(exportDlg).then(
+                  () => toast('GeoJSON copied.'),
+                  () => toast('Copy is blocked here. Click in the box, select all and copy.'),
+                )
+              }
+            >
+              Copy
             </Btn>
           </footer>
         </Dialog>
