@@ -437,3 +437,47 @@ test("Rovo actions: plan-teams returns the plan with numbers, mark-person-found 
   assert.equal(r.teamsPlanned, 0);
   assert.equal(r.nextStep, null);
 });
+
+test("two pages releasing the same sweep wave create its issues once", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const before = (await mission.getMission(P)).detections.length;
+  // Both calls read the mission before either has finished: the second finds the first's claim.
+  const [a, b] = await Promise.all([mission.releaseNextWave(P), mission.releaseNextWave(P)]);
+  const waited = [a, b].filter((r) => r.waiting);
+  const released = [a, b].filter((r) => !r.waiting);
+  assert.ok(waited.length <= 1 && released.length >= 1);
+  const m = await mission.getMission(P);
+  const keys = m.detections.map((d) => d.issueKey);
+  assert.equal(new Set(keys).size, keys.length);
+  assert.ok(m.detections.length >= before);
+  // The claim is gone once the wave is out, so the next wave is not blocked.
+  const next = await mission.releaseNextWave(P);
+  assert.ok(!next.waiting);
+});
+
+test("moving an assignment to done in Jira marks the team back and asks for the POD, once", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const m = await mission.getMission(P);
+  const sector = m.recommendations[0].sector;
+  const { issueKey } = await mission.createAssignment(P, sector, ME);
+  const poaBefore = sectorOf(await mission.getMission(P), sector).poa;
+
+  assert.deepEqual(await mission.onAssignmentStatus(P, issueKey, "indeterminate"), { handled: false });
+  assert.deepEqual(await mission.onAssignmentStatus(P, issueKey, "done"), { handled: true, sector });
+  const after = sectorOf(await mission.getMission(P), sector);
+  assert.equal(after.assignment.returned, true);
+  assert.equal(after.assignment.status !== "searched", true);
+  close(after.poa, poaBefore); // the map waits for a real POD
+  assert.deepEqual(await mission.onAssignmentStatus(P, issueKey, "done"), { handled: false });
+
+  // A detection issue is not an assignment: nothing happens.
+  const det = (await mission.getMission(P)).detections[0];
+  assert.deepEqual(await mission.onAssignmentStatus(P, det.issueKey, "done"), { handled: false });
+
+  await mission.completeAssignment(P, issueKey, 0.7, ME);
+  assert.ok(sectorOf(await mission.getMission(P), sector).poa < poaBefore);
+});

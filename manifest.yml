@@ -248,9 +248,18 @@ modules:
           type: string
           required: false
           description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+  trigger:
+    - key: issue-updated
+      function: on-issue-updated
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
   function:
     - key: resolver
       handler: index.handler
+    - key: on-issue-updated
+      handler: index.onIssueUpdated
     - key: get-situation-fn
       handler: index.getSituation
     - key: get-detections-fn

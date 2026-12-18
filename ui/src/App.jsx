@@ -108,7 +108,9 @@ export default function App() {
           await new Promise((r) => setTimeout(r, 2200 * (failures + 1)));
           if (sweepStop.current) break;
           try {
-            done = (await call('releaseNextWave')).done;
+            const w = await call('releaseNextWave');
+            done = w.done;
+            if (w.waiting) continue; // another open page is creating this wave
             failures = 0;
           } catch (e) {
             if (sweepStop.current) break;
@@ -478,7 +480,7 @@ export default function App() {
                 </div>
                 {!found && sel.assignment && sel.assignment.status !== 'searched' ? (
                   <div className="podrow">
-                    <span>Team back? How thoroughly did they search:</span>
+                    <span>{sel.assignment.returned ? 'Marked done in Jira. How thoroughly did they search:' : 'Team back? How thoroughly did they search:'}</span>
                     {POD_CHOICES.map((pod) => (
                       <Btn key={pod} busy={busy === `pod-${sel.sector}`} disabled={!free} onClick={() => recordPod(sel, pod)}>
                         {pct(pod)}

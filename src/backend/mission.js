@@ -334,7 +334,7 @@ export async function getMission(projectKey) {
       sector: sec,
       poa: poa[sec],
       coverage: coverage[sec],
-      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null } : null,
+      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, returned: !!assignments[sec].returnedAt } : null,
     })),
     detections: detections.map(({ fromLkp, ...d }) => d),
     // Raw map for the interactive view: per-cell probability and the share of each cell's starting
@@ -586,6 +586,9 @@ export async function startLive(projectKey, accountId, input) {
 }
 
 /** Release the next drone sweep wave: its coverage goes on the map and its detections become issues. */
+/** How long a page's claim on a sweep wave lasts. Longer than creating one wave's issues takes. */
+const WAVE_CLAIM_MS = 40000;
+
 export async function releaseNextWave(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error('No mission is running in this project.');
@@ -593,6 +596,13 @@ export async function releaseNextWave(projectKey) {
   // Once the person is found the sweep stops: no more waves, no more detection issues.
   if (mission.found || mission.wavesReleased >= scn.waves.length) return { done: true, wavesReleased: mission.wavesReleased };
   const wave = scn.waves[mission.wavesReleased];
+  // Every open mission page runs the sweep. A page claims the wave before creating its issues, and
+  // another page that finds a fresh claim waits instead of creating the same issues again.
+  const claim = mission.releasing;
+  if (claim && claim.wave === wave.wave && Date.now() - Date.parse(claim.at) < WAVE_CLAIM_MS) {
+    return { done: false, wavesReleased: mission.wavesReleased, waiting: true };
+  }
+  await kvs.set(missionKey(projectKey), { ...mission, releasing: { wave: wave.wave, at: new Date().toISOString() } });
   const created = [];
   // Three at a time keeps well inside the resolver time limit and Jira's rate limits.
   for (let i = 0; i < wave.detections.length; i += 3) {
@@ -606,7 +616,8 @@ export async function releaseNextWave(projectKey) {
   // The mission was reset or ended while this wave was being created: do not bring it back.
   if (!latest || latest.startedAt !== mission.startedAt) return { done: true, wavesReleased: mission.wavesReleased, created };
   const wavesReleased = Math.max(latest.wavesReleased, mission.wavesReleased + 1);
-  await kvs.set(missionKey(projectKey), { ...latest, wavesReleased });
+  const { releasing, ...rest } = latest;
+  await kvs.set(missionKey(projectKey), { ...rest, wavesReleased });
   return { done: wavesReleased >= scn.waves.length, wavesReleased, created };
 }
 
@@ -1104,4 +1115,30 @@ export async function resetMission(projectKey, accountId) {
   }
   await Promise.all([...stored.map((r) => kvs.delete(r.key)), kvs.delete(missionKey(projectKey))]);
   return { kind: mission?.kind ?? null, deleted, failed };
+}
+
+/**
+ * Called when an issue changes status in Jira itself (for example, dragged to Done on the board).
+ * If it is an open sector assignment that someone has finished in Jira, Sightline notes that the
+ * team is back and asks for the one thing it cannot know: how thoroughly the sector was searched.
+ * The map does not change until that is recorded.
+ */
+export async function onAssignmentStatus(projectKey, issueKey, statusCategory) {
+  if (statusCategory !== 'done') return { handled: false };
+  const prop = await jira.getIssueProperty(issueKey, PROPERTY);
+  if (prop?.kind !== 'assignment') return { handled: false };
+  const key = asgKey(projectKey, prop.sector);
+  const a = await kvs.get(key);
+  if (!a || a.issueKey !== issueKey || a.status === 'searched' || a.returnedAt) return { handled: false };
+  await kvs.set(key, { ...a, returnedAt: new Date().toISOString() });
+  await jira.addComment(issueKey, [
+    jira.adf.p(
+      jira.adf.strong('Sightline: '),
+      jira.adf.text(
+        `this assignment was moved to done in Jira, so the team for sector ${prop.sector} is marked as back. ` +
+          'The map has not changed yet. Record how thoroughly they searched (30, 50, 70 or 90% POD) in the Sightline panel on this issue or on the mission page, and the map will update.',
+      ),
+    ),
+  ]);
+  return { handled: true, sector: prop.sector };
 }

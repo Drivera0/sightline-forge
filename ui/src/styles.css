@@ -1459,3 +1459,23 @@ abbr[title] {
   text-decoration: underline dotted;
   cursor: help;
 }
+
+.pin.d-dismissed {
+  fill: var(--map-halo);
+  stroke: var(--dismiss);
+  stroke-width: 3;
+}
+.glyph {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.map-wrap svg text.glyph-t {
+  fill: #fff;
+  stroke: none;
+  paint-order: normal;
+  pointer-events: none;
+}

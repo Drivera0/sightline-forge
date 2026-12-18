@@ -147,7 +147,7 @@ export default function MapView({
           const cls = ['sector-hit', hovered === s.sector && 'hover', bestSector === s.sector && 'best', selectedSector === s.sector && 'sel']
             .filter(Boolean)
             .join(' ');
-          const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : 'team out') : null;
+          const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.returned ? 'result needed' : 'team out') : null;
           return (
             <g key={s.sector}>
               <rect className={cls} x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />
@@ -185,7 +185,7 @@ export default function MapView({
             setTip({ kind: 'det', d, left: Math.min(e.clientX - r.left + 14, r.width - 220), top: Math.min(e.clientY - r.top + 14, r.height - 90) });
           };
           const props = {
-            className: `pin${sel ? ' sel' : ''}${picking ? ' inert' : ''}`,
+            className: `pin d-${d.decision}${sel ? ' sel' : ''}${picking ? ' inert' : ''}`,
             fill,
             onMouseMove: enter,
             onClick: (e) => {
@@ -199,7 +199,14 @@ export default function MapView({
               {d.source === 'report' ? (
                 <path {...props} d={`M${x} ${y - 15} l15 15 l-15 15 l-15 -15 Z`} />
               ) : (
-                <circle {...props} cx={x} cy={y} r={sel ? 13 : d.decision === 'pending' ? 10 : 8} />
+                <circle {...props} cx={x} cy={y} r={sel ? 13 : d.decision === 'pending' ? 10 : 9} />
+              )}
+              {/* State is shown by shape as well as colour: tick = lead, ? = unsure, hollow = dismissed. */}
+              {d.decision === 'confirmed' && <path className="glyph" d={`M${x - 5} ${y} l4 4 l6 -8`} />}
+              {d.decision === 'unsure' && (
+                <text className="glyph-t" x={x} y={y + 5} textAnchor="middle" fontSize="14" fontWeight="800">
+                  ?
+                </text>
               )}
             </g>
           );
