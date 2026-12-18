@@ -120,3 +120,13 @@ test("bundled training mission is consistent", () => {
     assert.ok(d.crop.length > 1000);
   }
 });
+
+test("POD from effort follows Koopman's 1 - exp(-W/S) and never records more than that", async () => {
+  const { podFromEffort } = await import("../src/lib/searchmap.js");
+  const a = podFromEffort({ spacingM: 20, sweepWidthM: 20 });
+  assert.ok(Math.abs(a.pod - (1 - Math.exp(-1))) < 1e-12);
+  assert.equal(a.recordAs, 0.5); // 63% rounds down to 50%
+  assert.equal(podFromEffort({ spacingM: 10, sweepWidthM: 30 }).recordAs, 0.9); // 95%
+  assert.equal(podFromEffort({ spacingM: 100, sweepWidthM: 20 }).recordAs, null); // 18%
+  assert.throws(() => podFromEffort({ spacingM: 0, sweepWidthM: 20 }), /positive/);
+});

@@ -88,6 +88,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Detections | Each drone detection is a Jira task with the photo crop attached, its id, sector and mission kind in an issue property, and the labels `sightline` and `sightline-detection`. |
 | Review | Person / Not a person / Unsure from the page's **Review** card (buttons or the P, N, U keys), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue in the project's workflow: confirmed and dismissed go to a done status, unsure to an in-progress status. A decision made through the agent says so in the comment. |
 | Map furniture and review impact | The map has distance rings from the last known point, a scale bar and a north arrow, so a real mission on a plain grid still reads as a map. The review card says what each call does before it is made: "Not a person moves B3 from 13% to 9.8%", computed with the same update the map applies. |
+| POD from effort | Next to the 30/50/70/90 buttons, **From spacing…** takes the track spacing and an effective sweep width in metres and gives POD = 1 − e^(−W/S) (Koopman's random-search formula). It records the largest preset that does not overstate the result: 20 m spacing with a 20 m sweep width is 63%, recorded as 50%. The agent accepts the same two numbers. The sweep width is the team's own estimate for the terrain and subject; Sightline never guesses it. |
 | Handover | **Handover** shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map** gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
 | Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
@@ -193,11 +194,11 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 62 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 64 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
-- **Search map (12):** the map always sums to 1; a known case matches Bayes' rule by hand; searches commute;
+- **Search map (13):** POD from effort follows 1 - exp(-W/S) and is never recorded higher than that; the map always sums to 1; a known case matches Bayes' rule by hand; searches commute;
   POD 0 changes nothing; a cell never reaches zero below POD 1; inputs are never changed; bad input is
   rejected; sector POA and cumulative POD; ranking skips open assignments; the bundled training mission
   is consistent.
@@ -208,7 +209,7 @@ needed.
   current top recommendation; the running chance equals the exact chance of a find and never falls;
   `exclude` and `first` are respected; planning never changes its inputs; repeated looks combine as a
   product of misses up to the POD cap; one photo credits a shared cell once.
-- **Mission, resolvers, agent and export (30):** an assignment is assigned to its creator, moved to in progress
+- **Mission, resolvers, agent and export (31):** an assignment is assigned to its creator, moved to in progress
   and linked to the sector's pending detections; decisions move the detection's issue; a site where
   transitions, assignees and links all fail still runs the mission; marking the person found, from a
   detection or from a sector, ends the search and shows in the page data, the agent's answers and the

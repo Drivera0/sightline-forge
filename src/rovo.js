@@ -10,6 +10,7 @@
  */
 import * as mission from './backend/mission.js';
 import { checkAccess } from './backend/access.js';
+import { podFromEffort } from './lib/searchmap.js';
 
 // Jira project keys: a capital letter, then capitals, digits or underscores (admins can allow long keys).
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,254}$/;
@@ -74,9 +75,18 @@ export const recordDecision = action(
 /** A team is back: record how thoroughly it searched its sector. Rovo asks the user to approve it. */
 export const recordSearchResult = action(
   async ({ payload, projectKey, accountId }) => {
-    const raw = parseFloat(String(payload.pod ?? '')); // accepts 70, "70%", 0.7
-    const pod = raw > 1 ? Math.round(raw) / 100 : raw;
-    if (![0.3, 0.5, 0.7, 0.9].includes(pod)) throw new Error('POD must be 30, 50, 70 or 90 percent. Ask the user which is closest.');
+    // Either a POD the team estimated, or the effort: track spacing and sweep width in metres.
+    let pod;
+    let effort = null;
+    if (payload.spacingM != null && payload.spacingM !== '' && payload.sweepWidthM != null && payload.sweepWidthM !== '') {
+      effort = podFromEffort({ spacingM: parseFloat(payload.spacingM), sweepWidthM: parseFloat(payload.sweepWidthM) });
+      if (!effort.recordAs) throw new Error(`That effort gives a POD of ${Math.round(effort.pod * 100)}%, below the lowest recordable value of 30%. Record 30% only if the team agrees it searched at least that well.`);
+      pod = effort.recordAs;
+    } else {
+      const raw = parseFloat(String(payload.pod ?? '')); // accepts 70, "70%", 0.7
+      pod = raw > 1 ? Math.round(raw) / 100 : raw;
+      if (![0.3, 0.5, 0.7, 0.9].includes(pod)) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
+    }
     const before = await mission.getMission(projectKey);
     const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector || payload?.context?.jira?.issueKey);
     await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'rovo');
@@ -85,6 +95,7 @@ export const recordSearchResult = action(
     const pc = (x) => (x == null ? null : `${Math.round(x * 1000) / 10}%`);
     return {
       recorded: true,
+      ...(effort ? { fromEffort: `Spacing ${payload.spacingM} m and sweep width ${payload.sweepWidthM} m give POD 1 - exp(-W/S) = ${Math.round(effort.pod * 100)}%, recorded as ${Math.round(pod * 100)}% (the nearest value that does not overstate it).` } : {}),
       issueKey,
       sector,
       pod: pc(pod),

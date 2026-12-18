@@ -43,6 +43,8 @@ modules:
           assignment issue), use brief-team and give its radioBriefing, then the items to check first.
         - When the user asks "what if" a sector is searched, or whether searching one sector would change
           the plan, use what-if. Say it is hypothetical and nothing was recorded, then give the numbers.
+        - If the team reports its track spacing and sweep width instead of a POD, pass them as spacingM and
+          sweepWidthM; record-search-result computes the POD and says how. Never guess a sweep width.
         - When a new search manager takes over or the user asks what changed ("handover", "what
           happened in the last 6 hours"), use get-handover. Lead with teams still out, then the map
           changes with their numbers, then what waits for review.
@@ -241,8 +243,18 @@ modules:
         pod:
           title: POD percent
           type: number
-          required: true
-          description: How thoroughly the team searched, in percent. One of 30, 50, 70, 90.
+          required: false
+          description: How thoroughly the team searched, in percent. One of 30, 50, 70, 90. Leave empty if the spacing and sweep width are given instead.
+        spacingM:
+          title: Track spacing (m)
+          type: number
+          required: false
+          description: Distance in metres between the team's search tracks, if the user gives the effort rather than a POD.
+        sweepWidthM:
+          title: Sweep width (m)
+          type: number
+          required: false
+          description: Effective sweep width in metres for this terrain and subject, given with the track spacing.
     - key: brief-team
       name: Brief a search team
       function: brief-team-fn

@@ -383,7 +383,7 @@ export function Scorecard({ score, onSelect }) {
         <span>{label}</span>
         <b>{value == null ? '–' : <Num value={value} format={pct} ms={900} />}</b>
       </div>
-      <div className="score-track" title={`Human baseline ${pct(base)}`}>
+      <div className="score-track" title={`Published human reference ${pct(base)}: whole-photo search, a different task from reviewing detector candidates`}>
         <i style={{ width: `${(value ?? 0) * 100}%` }} />
         <em style={{ left: `${base * 100}%` }} />
       </div>

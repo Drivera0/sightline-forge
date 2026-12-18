@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { call, seedCrop, crop } from './api.js';
 import { pct, coord, ago } from './format.js';
 import { missionGeoJSON } from './geojson.js';
+import { podFromEffort } from '../../src/lib/searchmap.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
 import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard } from './panels.jsx';
@@ -613,6 +614,7 @@ export default function App() {
                         {pct(pod)}
                       </Btn>
                     ))}
+                    <EffortPod onRecord={(pod) => recordPod(sel, pod)} disabled={!free} />
                   </div>
                 ) : (
                   <div className="hint">
@@ -942,5 +944,47 @@ function MissionClock({ startedAt, stoppedAt }) {
       <i aria-hidden="true" />
       <b className="mono">{h ? `${h}:${two(m)}:${two(s % 60)}` : `${two(m)}:${two(s % 60)}`}</b> {stoppedAt ? 'to find' : 'elapsed'}
     </span>
+  );
+}
+
+/** POD from effort: track spacing and sweep width, Koopman's 1 - exp(-W/S), rounded down to a recordable value. */
+function EffortPod({ onRecord, disabled }) {
+  const [open, setOpen] = useState(false);
+  const [s, setS] = useState('');
+  const [w, setW] = useState('');
+  if (!open)
+    return (
+      <Btn kind="ghost" onClick={() => setOpen(true)} title="Work out POD from track spacing and sweep width">
+        From spacing…
+      </Btn>
+    );
+  let r = null;
+  try {
+    if (s && w) r = podFromEffort({ spacingM: s, sweepWidthM: w });
+  } catch {
+    r = null;
+  }
+  return (
+    <div className="effort">
+      <label>
+        Track spacing <input type="number" min="1" value={s} onChange={(e) => setS(e.target.value)} aria-label="Track spacing in metres" /> m
+      </label>
+      <label>
+        Sweep width <input type="number" min="1" value={w} onChange={(e) => setW(e.target.value)} aria-label="Sweep width in metres" /> m
+      </label>
+      {r && (
+        <span>
+          POD ≈ {pct(r.pod)}
+          {r.recordAs ? (
+            <>
+              {' '}
+              → <Btn disabled={disabled} onClick={() => onRecord(r.recordAs)}>Record {pct(r.recordAs)}</Btn>
+            </>
+          ) : (
+            ' (below 30%)'
+          )}
+        </span>
+      )}
+    </div>
   );
 }

@@ -786,3 +786,16 @@ test("reset deletes the training mission's issues but keeps someone's own issue 
   assert.ok(site.issues.has(theirs), "an issue the app did not create is kept");
   assert.equal([...site.issues.values()].filter((i) => i.properties?.sightline).length, 0);
 });
+
+test("the agent records a search result from track spacing and sweep width", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const m = await mission.getMission(P);
+  const sec = m.recommendations[0].sector;
+  await mission.createAssignment(P, sec, ME);
+  const r = await rovo.recordSearchResult({ projectKey: P, sector: sec, spacingM: 20, sweepWidthM: 25 }, { accountId: ME });
+  assert.match(r.fromEffort, /= 71%, recorded as 70%/);
+  const after = await mission.getMission(P);
+  assert.equal(after.sectors.find((s) => s.sector === sec).assignment.pod, 0.7);
+});

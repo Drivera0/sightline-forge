@@ -204,3 +204,18 @@ export function planTeams(state, missed, prior, grid, sectorsPerSide, { teams = 
 export function total(state) {
   return state.p.reduce((a, b) => a + b, state.outside);
 }
+
+/**
+ * POD from search effort with Koopman's random-search formula: POD = 1 - exp(-W / S), for a team
+ * walking parallel tracks S metres apart with an effective sweep width W metres (how wide a strip
+ * they would reliably search; it depends on terrain, cover and the subject). Also gives the largest
+ * recordable POD choice that does not overstate it. Pure.
+ */
+export function podFromEffort({ spacingM, sweepWidthM }, choices = [0.3, 0.5, 0.7, 0.9]) {
+  const S = Number(spacingM);
+  const W = Number(sweepWidthM);
+  if (!(S > 0) || !(W > 0)) throw new Error('Give the track spacing and the sweep width as positive numbers of metres.');
+  const pod = 1 - Math.exp(-W / S);
+  const recordAs = [...choices].sort((a, b) => b - a).find((c) => c <= pod + 1e-9) ?? null;
+  return { pod, coverage: W / S, recordAs };
+}
