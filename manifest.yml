@@ -207,8 +207,8 @@ modules:
         detection:
           title: Detection
           type: string
-          required: true
-          description: Detection or report id such as D-07 or R-02, or its Jira issue key.
+          required: false
+          description: Detection or report id such as D-07 or R-02, or its Jira issue key. Leave empty to use the detection issue the user is viewing.
         decision:
           title: Decision
           type: string
@@ -228,8 +228,8 @@ modules:
         sector:
           title: Sector or assignment
           type: string
-          required: true
-          description: Sector label from A1 to D4, or the assignment's Jira issue key.
+          required: false
+          description: Sector label from A1 to D4, or the assignment's Jira issue key. Leave empty to use the assignment issue the user is viewing.
         pod:
           title: POD percent
           type: number

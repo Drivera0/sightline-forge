@@ -10,7 +10,7 @@ detection, POD), because a sector searched once at 60% still holds the person 40
 
 Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonus: Best Agents.
 
-## Judge quick start (about 2 minutes)
+## Judge quick start (about 10 minutes)
 
 **Needs:** a Jira site where you can install apps, and any project where you can create and delete
 issues. Rovo is needed only for step 10; every agent action also has a button on the page.
@@ -95,7 +95,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Probability map | A pre-rendered basemap image (training mission) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, and an overlay with sector lines, detections (dots), reports (diamonds) and the last known point. Two layers: where the person may be, and what was searched. |
 | Recommendations | **Where to search next** ranks sectors by probability of success (POS = POA × team POD, with team POD 60%) and shows the top sector with its numbers and two alternatives. Confirmed people and credible leads come first until a team has searched that sector. |
 | Person found | **Person found** ends the search. It records who marked it, the sector, the detection or report that led there, the time from mission start, the number of teams sent and the search effort so far. After that no assignments or reports can be created and the drone sweep stops. |
-| Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to a published human reference (about 59% precision and 68% recall for an average person searching whole photos by eye, as quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). The after-action report includes the score. | The score counts each detection's first Person or Not a person call; a call changed after the label shows stays on the record and is counted separately as changed, so it cannot raise the score.
+| Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to a published human reference (about 59% precision and 68% recall for an average person searching whole photos by eye, as quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). The after-action report includes the score. The score counts each detection's first Person or Not a person call; a call changed after the label shows stays on the record and is counted separately as changed, so it cannot raise the score. |
 | After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the training score (training only), the last 60 log entries with who and when, and the method and its limits. |
 | Live page | While the page is open and idle it checks the mission every 10 seconds, so a change made elsewhere (a Rovo approval, an assignment moved to done on the board, a teammate's review) shows up with the map moving and a note saying what changed. |
 | Search Coordinator | A Rovo agent with twelve actions on the same backend as the buttons. |
@@ -157,7 +157,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record. Detections, reports, assignments and the after-action report are standard Jira
   tasks with labels and issue properties: no custom fields, issue types or project setup.
 
-**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, ten `action` modules, one
+**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, twelve `action` modules, one
 `trigger` (`avi:jira:updated:issue`, which notices an assignment moved to done in Jira), `function`.
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user`, `storage:app`. `read:jira-user` is
@@ -189,7 +189,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 57 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 58 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
@@ -204,7 +204,7 @@ needed.
   current top recommendation; the running chance equals the exact chance of a find and never falls;
   `exclude` and `first` are respected; planning never changes its inputs; repeated looks combine as a
   product of misses up to the POD cap; one photo credits a shared cell once.
-- **Mission, resolvers and agent (15):** an assignment is assigned to its creator, moved to in progress
+- **Mission, resolvers, agent and export (26):** an assignment is assigned to its creator, moved to in progress
   and linked to the sector's pending detections; decisions move the detection's issue; a site where
   transitions, assignees and links all fail still runs the mission; marking the person found, from a
   detection or from a sector, ends the search and shows in the page data, the agent's answers and the
@@ -212,8 +212,11 @@ needed.
   earlier search and stays under the cap; two pages releasing the same sweep wave create its issues
   once; moving an assignment to done in Jira marks the team back and asks for the POD without changing
   the map; UI resolvers check the user's project permissions; a passed
-  check is reused for a short while; Forge's consent prompt is let through; the `plan-teams` and
-  `mark-person-found` agent actions.
+  check is reused for a short while; Forge's consent prompt is let through; the `plan-teams`,
+  `mark-person-found`, `record-search-result` and `brief-team` agent actions; concurrent assignment of one
+  sector; the training score hides labels until a decision and counts only the first call; ICS 204
+  briefings on assignments; importing detections from CSV or JSON; absolute links in the after-action
+  report; and the GeoJSON export.
 - **Does the recommendation help? (3):** an exact comparison of three ways to send teams at POD 0.6, one
   sector per team. *Sightline* re-ranks on the updated map before every team, as the app recommends;
   *static* ranks sectors once by starting probability; *sweep* goes A1, A2, … D4. The chance the person

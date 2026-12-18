@@ -699,3 +699,15 @@ test("after-action report links are absolute, so they open from anywhere", async
   const desc = site.text(typeof key === "string" ? key : [...site.issues.keys()].pop(), "description");
   assert.doesNotMatch(desc, /"href":"\/browse\//);
 });
+
+test("agent writes use the issue the user is viewing when no detection or sector is named", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const m = await mission.getMission(P);
+  const d = m.detections.find((x) => x.source === "drone" && x.issueKey);
+  const ctx = { jira: { issueKey: d.issueKey } };
+  const r = await rovo.recordDecision({ projectKey: P, decision: "unsure", context: ctx }, { principal: { accountId: ME } });
+  const after = (await mission.getMission(P)).detections.find((x) => x.id === d.id);
+  assert.equal(after.decision, "unsure", JSON.stringify(r).slice(0, 300));
+});

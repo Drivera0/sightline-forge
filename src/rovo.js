@@ -62,7 +62,7 @@ export const createAssignment = action(
 
 export const recordDecision = action(
   async ({ payload, projectKey, accountId }) => {
-    const issueKey = await mission.resolveDetectionIssue(projectKey, payload.detection);
+    const issueKey = await mission.resolveDetectionIssue(projectKey, payload.detection || payload?.context?.jira?.issueKey);
     const decision = String(payload.decision ?? '').toLowerCase();
     if (!mission.DECISIONS.includes(decision)) throw new Error('decision must be confirmed, dismissed or unsure.');
     const view = await mission.decide(projectKey, issueKey, decision, accountId, 'rovo');
@@ -78,7 +78,7 @@ export const recordSearchResult = action(
     const pod = raw > 1 ? Math.round(raw) / 100 : raw;
     if (![0.3, 0.5, 0.7, 0.9].includes(pod)) throw new Error('POD must be 30, 50, 70 or 90 percent. Ask the user which is closest.');
     const before = await mission.getMission(projectKey);
-    const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector);
+    const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector || payload?.context?.jira?.issueKey);
     await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'rovo');
     const after = await mission.getMission(projectKey);
     const poaOf = (m, sec) => m?.sectors?.find?.((x) => x.sector === sec)?.poa ?? null;
