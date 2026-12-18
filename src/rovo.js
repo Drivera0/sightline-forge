@@ -89,7 +89,18 @@ export const recordSearchResult = action(
       pod: pc(pod),
       chanceHereBefore: pc(poaOf(before, sector)),
       chanceHereAfter: pc(poaOf(after, sector)),
-      nextRecommendedSector: after?.found ? null : after?.recommendations?.[0]?.sector ?? null,
+      // The next sector with its numbers and reason, so the agent repeats figures instead of making them up.
+      nextRecommendation: after?.found
+        ? null
+        : (after?.recommendations ?? []).slice(0, 3).map((r) => ({
+            sector: r.sector,
+            chancePersonIsHere: pc(r.poa),
+            searchedSoFarPod: pc(r.coverage),
+            chanceATeamFindsThem: pc(r.pos),
+            confirmedSighting: !!r.confirmedSighting,
+            reason: r.reason,
+          })),
+      useOnlyTheseNumbers: 'Quote the figures above as given. Do not estimate distances or percentages that are not in this result.',
       message: `Recorded sector ${sector} as searched at ${pc(pod)} POD on ${issueKey}. Nobody was found there; the sector is not declared empty.`,
     };
   },

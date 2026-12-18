@@ -514,6 +514,8 @@ test("Rovo record-search-result closes the sector's assignment at the given POD 
   assert.equal(r.recorded, true);
   assert.equal(r.sector, "B2");
   assert.equal(r.pod, "70%");
+  assert.equal(r.nextRecommendation.length, 3);
+  assert.match(r.nextRecommendation[0].reason, /POD/);
   assert.ok(parseFloat(r.chanceHereAfter) < parseFloat(r.chanceHereBefore));
   const m = await mission.getMission(P);
   const b2 = m.sectors.find((s) => s.sector === "B2");
