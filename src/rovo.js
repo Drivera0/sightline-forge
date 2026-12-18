@@ -9,7 +9,7 @@
  * signed-in user is allowed to see before anything is read or written.
  */
 import * as mission from './backend/mission.js';
-import { checkAccess } from './backend/access.js';
+import { checkAccess, isConsentNeeded } from './backend/access.js';
 import { podFromEffort } from './lib/searchmap.js';
 
 // Jira project keys: a capital letter, then capitals, digits or underscores (admins can allow long keys).
@@ -34,7 +34,19 @@ const action =
     try {
       const projectKey = projectFrom(payload);
       // The same check the page and the issue panel use: browse to read, create issues to write.
-      await checkAccess(projectKey, { write });
+      try {
+        await checkAccess(projectKey, { write, passConsent: true });
+      } catch (e) {
+        // A user who has never opened Sightline has not yet allowed it to check their permissions.
+        // Forge asks for that on the page; say so plainly instead of a raw platform error.
+        if (isConsentNeeded(e)) {
+          return {
+            error: 'Sightline needs your one-time permission before the agent can act for you. Open the Sightline mission page in this project (under More in the project menu) and click Allow access when Jira asks, then try again.',
+            needsConsent: true,
+          };
+        }
+        throw e;
+      }
       return await fn({ payload, projectKey, accountId: context?.accountId ?? context?.principal?.accountId ?? payload?.context?.accountId ?? null });
     } catch (e) {
       console.error(e);
@@ -79,6 +91,7 @@ export const recordSearchResult = action(
     let pod;
     let effort = null;
     if (payload.spacingM != null && payload.spacingM !== '' && payload.sweepWidthM != null && payload.sweepWidthM !== '') {
+      if (payload.pod != null && payload.pod !== '') throw new Error('Give either a POD or the track spacing and sweep width, not both. Ask the user which one the team reported.');
       effort = podFromEffort({ spacingM: parseFloat(payload.spacingM), sweepWidthM: parseFloat(payload.sweepWidthM) });
       if (!effort.recordAs) throw new Error(`That effort gives a POD of ${Math.round(effort.pod * 100)}%, below the lowest recordable value of 30%. Record 30% only if the team agrees it searched at least that well.`);
       pod = effort.recordAs;
@@ -164,6 +177,18 @@ export const markPersonFound = action(
     const detectionId = typeof payload.detection === 'string' && payload.detection.trim() ? payload.detection : undefined;
     const sector = typeof payload.sector === 'string' && payload.sector.trim() ? payload.sector : undefined;
     if (!detectionId && !sector) throw new Error('Say where the person was found: the detection or report that led to them (for example D-07 or R-02), or the sector (for example B2).');
+    const already = (await mission.getMission(projectKey)).found;
+    if (already) {
+      return {
+        recorded: false,
+        alreadyFound: true,
+        sector: already.sector,
+        detection: already.detectionId,
+        issueKey: already.issueKey,
+        foundAt: already.at,
+        message: `Nothing was recorded: the person was already marked found in sector ${already.sector}${already.detectionId ? ` (${already.detectionId})` : ''}. A find cannot be moved or recorded twice.`,
+      };
+    }
     const f = await mission.markFound(projectKey, { detectionId, sector, note: payload.note }, accountId, 'rovo');
     const m = await mission.getMission(projectKey);
     return {

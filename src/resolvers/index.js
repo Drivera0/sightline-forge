@@ -67,6 +67,7 @@ resolver.define('getMission', read(({ context }) => mission.getMission(projectOf
 resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
 // Where to send several teams at once. Creates nothing.
 resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(projectOf(context), payload?.teams)));
+resolver.define('strategyCheck', read(({ context }) => mission.strategyCheck(projectOf(context))));
 
 // ---------- mission page: writes ----------
 

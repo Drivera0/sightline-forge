@@ -1,6 +1,6 @@
 /** The cards around the map: stats, next move, review, sectors, detections, decision log. */
 import React, { useEffect, useRef, useState } from 'react';
-import { openIssue, crop, userNames } from './api.js';
+import { openIssue, crop, userNames, call } from './api.js';
 import { pct, ago, decisionInfo, avatarColor, initials } from './format.js';
 import { Num } from './motion.js';
 
@@ -661,6 +661,115 @@ export function FoundBanner({ found, report, busy, onReport }) {
         <Btn kind={report ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
           {report ? 'Write it again' : 'Write after-action report'}
         </Btn>
+      </div>
+    </section>
+  );
+}
+
+const STRATEGY_LINES = [
+  { key: 'sightline', label: 'Sightline (re-rank each team)', cls: 'sl' },
+  { key: 'static', label: 'Static plan (rank once)', cls: 'st' },
+  { key: 'sweep', label: 'Sweep in grid order', cls: 'sw' },
+];
+
+/**
+ * "Does re-ranking help?": the exact chance the person is found after n teams under three ways of
+ * sending teams, computed on this mission's starting map. Fetches its own data, so the page needs
+ * only <StrategyCard />. Pass `data` to skip the fetch.
+ */
+export function StrategyCard({ data: given }) {
+  const [data, setData] = useState(given ?? null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (given) {
+      setData(given);
+      return undefined;
+    }
+    let live = true;
+    call('strategyCheck').then(
+      (d) => live && setData(d),
+      (e) => live && setError(e.message ?? String(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [given]);
+
+  const head = (
+    <header>
+      <h2>Does re-ranking help?</h2>
+      <span className="muted">chance found as teams go out</span>
+    </header>
+  );
+  if (error || !data || data.started === false || !data.curves) {
+    return (
+      <section className="card strategy">
+        {head}
+        <div className="body">
+          <div className="empty">{error ? `Could not run the comparison: ${error}` : data ? 'Start a mission to compare search plans.' : 'Running the comparison…'}</div>
+        </div>
+      </section>
+    );
+  }
+
+  const teams = data.teams ?? data.curves.sightline.length;
+  const yMax = 0.9;
+  const W = 300;
+  const H = 140;
+  const L = 34;
+  const R = 8;
+  const T = 8;
+  const B = 22;
+  const x = (n) => L + (n / teams) * (W - L - R);
+  const y = (v) => T + (1 - Math.min(v, yMax) / yMax) * (H - T - B);
+  const path = (curve) => [[0, 0], ...curve.map((v, i) => [i + 1, v])].map(([n, v], i) => `${i ? 'L' : 'M'}${x(n).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const xTicks = [1, ...[4, 8, 12, 16, 20, 24].filter((n) => n <= teams)];
+  const half = (k) => data.teamsToHalf?.[k];
+  const halfText = (k) => (half(k) == null ? `more than ${teams}` : String(half(k)));
+  const outside = Math.max(0, 1 - (data.ceiling ?? yMax));
+
+  return (
+    <section className="card strategy">
+      {head}
+      <div className="body">
+        <svg className="strategy-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Chance found after each team. Teams to reach 50%: ${STRATEGY_LINES.map((s) => `${s.label} ${halfText(s.key)}`).join(', ')}.`}>
+          {[0, 0.3, 0.6, 0.9].map((v) => (
+            <g key={v}>
+              <line className="grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
+              <text className="tick" x={L - 5} y={y(v) + 3.5} textAnchor="end">
+                {Math.round(v * 100)}%
+              </text>
+            </g>
+          ))}
+          <line className="half" x1={L} x2={W - R} y1={y(0.5)} y2={y(0.5)} />
+          <text className="tick half-label" x={W - R} y={y(0.5) - 3} textAnchor="end">
+            50%
+          </text>
+          {xTicks.map((n) => (
+            <text key={n} className="tick" x={x(n)} y={H - 6} textAnchor="middle">
+              {n}
+            </text>
+          ))}
+          {[...STRATEGY_LINES].reverse().map((s) => (
+            <path key={s.key} className={`line ${s.cls}`} d={path(data.curves[s.key])} />
+          ))}
+          {half('sightline') != null && <circle className="dot sl" cx={x(half('sightline'))} cy={y(data.curves.sightline[half('sightline') - 1])} r="3.5" />}
+        </svg>
+        <div className="strategy-axis">teams sent, POD {Math.round((data.teamPod ?? 0.6) * 100)}% each</div>
+        <div className="strategy-legend">
+          {STRATEGY_LINES.map((s) => (
+            <div key={s.key} className={`strategy-row ${s.cls}`}>
+              <i aria-hidden="true" />
+              <span>{s.label}</span>
+              <b title="Teams to reach a 50% chance the person is found">{halfText(s.key)}</b>
+            </div>
+          ))}
+          <div className="strategy-cap">teams to reach 50%</div>
+        </div>
+        <p className="hint">
+          With equal sectors and one POD, ranking by the updated map is textbook search theory; the gain comes from keeping the map updated after every search, which Sightline does for you. This is a simulation on this mission's starting map, not field evidence
+          {outside > 0.001 ? `, and the ${Math.round(outside * 100)}% chance the person is outside the map caps every line` : ''}.
+        </p>
       </div>
     </section>
   );

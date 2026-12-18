@@ -31,6 +31,7 @@ import {
   reviewLooks,
   planTeams as planSectors,
 } from '../lib/searchmap.js';
+import { compareStrategies } from '../lib/strategy.js';
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
 
@@ -196,8 +197,13 @@ function releasedIds(mission, scn, decisions) {
   return [...drone, ...imported, ...reports];
 }
 
-/** Everything about a mission at this moment, computed once and shared by the UI, agent and report. */
+/**
+ * Everything about a mission at this moment, computed once and shared by the UI, agent and report.
+ * Any drone sweep waves that are due by now are released first, so every reader (the mission page,
+ * the issue panel, Rovo, a second user) sees the sweep move on even when no mission page is open.
+ */
 async function snapshot(projectKey) {
+  await releaseDueWaves(projectKey);
   const { mission, decisions, assignments } = await load(projectKey);
   if (!mission) return null;
   const scn = scenarioOf(mission);
@@ -679,10 +685,50 @@ export async function startLive(projectKey, accountId, input) {
   return { started: true };
 }
 
-/** Release the next drone sweep wave: its coverage goes on the map and its detections become issues. */
-/** How long a page's claim on a sweep wave lasts. Longer than creating one wave's issues takes. */
+/** How long a claim on a sweep wave lasts. Longer than creating one wave's issues takes. */
 const WAVE_CLAIM_MS = 40000;
+/**
+ * The sweep runs on the server's clock: wave 1 is released when the mission starts and wave n+1 is
+ * due WAVE_SPACING_MS × n after the start (the same spacing the mission page used to pace it).
+ */
+export const WAVE_SPACING_MS = 2200;
+/**
+ * A read that finds several overdue waves releases them in order, but starts no new wave after this
+ * long, so the read itself finishes within about 15 seconds. The rest wait for the next read.
+ */
+const RELEASE_START_CUTOFF_MS = 10000;
 
+/** How many waves should have been released by `now`, from the mission's start time. */
+export function wavesDue(mission, totalWaves, now = Date.now()) {
+  const start = Date.parse(mission?.startedAt);
+  if (!totalWaves || !Number.isFinite(start)) return 0;
+  return Math.min(totalWaves, 1 + Math.max(0, Math.floor((now - start) / WAVE_SPACING_MS)));
+}
+
+/**
+ * Release every sweep wave that is due by now, oldest first. Called on every read; a no-op for live
+ * missions, finished sweeps, and once the person is found. Another reader already creating a wave
+ * holds its claim: this read then stops and shows what exists. Failures are logged, never thrown, so
+ * a Jira hiccup does not break the read (the wave is retried on the next one).
+ */
+async function releaseDueWaves(projectKey) {
+  const began = Date.now();
+  try {
+    for (;;) {
+      const mission = await kvs.get(missionKey(projectKey));
+      if (!mission || mission.found) return;
+      const total = scenarioOf(mission).waves.length;
+      if (mission.wavesReleased >= wavesDue(mission, total)) return;
+      if (Date.now() - began > RELEASE_START_CUTOFF_MS) return;
+      const r = await releaseNextWave(projectKey);
+      if (r.waiting || r.done) return;
+    }
+  } catch (e) {
+    console.warn(`sweep wave release failed for ${projectKey}: ${e.message}`);
+  }
+}
+
+/** Release the next drone sweep wave: its coverage goes on the map and its detections become issues. */
 export async function releaseNextWave(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
@@ -690,9 +736,10 @@ export async function releaseNextWave(projectKey) {
   // Once the person is found the sweep stops: no more waves, no more detection issues.
   if (mission.found || mission.wavesReleased >= scn.waves.length) return { done: true, wavesReleased: mission.wavesReleased };
   const wave = scn.waves[mission.wavesReleased];
-  // Every open mission page runs the sweep. A page claims the wave in a record of its own (never by
-  // rewriting the mission record, which other writes share), reads the claim back, and another page
-  // that finds a fresh claim waits instead of creating the same issues again.
+  // Every read can release a due wave (see releaseDueWaves), so several may try at once. A releaser
+  // claims the wave in a record of its own (never by rewriting the mission record, which other writes
+  // share), reads the claim back, and another releaser that finds a fresh claim waits instead of
+  // creating the same issues again.
   const claimKey = `${missionKey(projectKey)}:waveclaim`;
   const held = await kvs.get(claimKey);
   if (held && held.wave === wave.wave && Date.now() - Date.parse(held.at) < WAVE_CLAIM_MS) {
@@ -1210,6 +1257,7 @@ export async function missionKind(projectKey) {
 export async function teamBriefing(projectKey, ref) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
+  if (s.found) return { personFound: foundForAgent(s.found), message: 'The person has been found and the search is over, so there is no sector to search. Offer the after-action report instead.' };
   const r0 = String(ref ?? '').trim().toUpperCase();
   let sector = /^[A-Z]\d{1,2}$/.test(r0) ? r0 : null;
   if (!sector && r0.startsWith(`${projectKey}-`)) {
@@ -1248,6 +1296,17 @@ export async function teamBriefing(projectKey, ref) {
   };
 }
 
+/** Does re-ranking help? Sightline vs a static plan vs a grid sweep, computed exactly on this mission's starting map. Creates nothing. */
+export async function strategyCheck(projectKey) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission) return notStarted(projectKey);
+  return {
+    started: true,
+    ...compareStrategies(scenarioOf(mission), { teams: 16, teamPod: TEAM_POD_DEFAULT }),
+    note: 'With equal sectors and one POD, ranking by the updated map is textbook search theory; the gain comes from keeping the map updated after every search. This is a simulation on this mission\'s starting map, not field evidence.',
+  };
+}
+
 /**
  * What if a sector is searched at a POD and nobody is found? Runs the map's own update on a copy and
  * returns how every sector's chance moves and how the ranking changes. Nothing is stored.
@@ -1255,6 +1314,7 @@ export async function teamBriefing(projectKey, ref) {
 export async function whatIf(projectKey, sectorIn, podIn) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
+  if (s.found) return { personFound: foundForAgent(s.found), message: 'The person has been found and the search is over, so there is no sector to search. Offer the after-action report instead.' };
   const sector = String(sectorIn ?? s.ranked[0]?.sector ?? '').trim().toUpperCase();
   if (!(sector in s.poa)) throw new Error(`"${sectorIn}" is not a sector on this map.`);
   let pod = parseFloat(String(podIn ?? '0.6'));

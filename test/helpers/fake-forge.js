@@ -20,6 +20,8 @@ export function install(projectKey = "SAR") {
     links: [], // [inwardKey, outwardKey, typeName]
     calls: [], // "METHOD path" of every Jira call made as the app
     userCalls: [], // every permission check made as the user
+    commentsBy: [], // [issueKey, "user" | "app"] for every comment posted, in order
+    userCommentStatus: null, // a status (e.g. 403) that Jira answers to a comment posted as the user
     permissions: { BROWSE_PROJECTS: true, CREATE_ISSUES: true, DELETE_ISSUES: true },
     linkTypes: [{ name: "Blocks" }, { name: "Relates" }],
     transitions: [
@@ -51,11 +53,11 @@ export function install(projectKey = "SAR") {
   };
 
   // ---- Jira as the app ----
-  const requestJira = async (route, options = {}) => {
+  const requestJira = async (route, options = {}, as = "app") => {
     const path = route.value ?? String(route);
     const method = options.method ?? "GET";
     const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
-    site.calls.push(`${method} ${path}`);
+    if (as === "app") site.calls.push(`${method} ${path}`);
     let m;
     if (path === "/rest/api/3/serverInfo") return respond(200, { baseUrl: "https://example.atlassian.net" });
     if (path.includes("/createmeta/")) return respond(200, { issueTypes: [{ id: "10001", name: "Task", subtask: false }] });
@@ -93,6 +95,7 @@ export function install(projectKey = "SAR") {
       if (rest === "/attachments") return respond(200, []);
       if (rest === "/comment") {
         issue.comments.push(JSON.stringify(body.body));
+        site.commentsBy.push([key, as]);
         return respond(201, {});
       }
       if (rest === "/assignee") {
@@ -120,18 +123,23 @@ export function install(projectKey = "SAR") {
     }
     throw new Error(`fake Jira has no route for ${method} ${path}`);
   };
-  api.asApp = () => ({ requestJira });
+  api.asApp = () => ({ requestJira: (route, options) => requestJira(route, options, "app") });
 
-  // ---- Jira as the user: only the permission check ----
+  // ---- Jira as the user: the permission check, and posting comments ----
   api.asUser = () => ({
-    requestJira: async (route) => {
+    requestJira: async (route, options = {}) => {
       const path = route.value ?? String(route);
-      site.userCalls.push(path);
       if (site.consentNeeded) {
+        if (!path.endsWith("/comment")) site.userCalls.push(path);
         const e = new Error("Authentication Required");
         e.name = "NEEDS_AUTHENTICATION_ERR";
         throw e;
       }
+      if ((options.method ?? "GET") === "POST" && /^\/rest\/api\/3\/issue\/[A-Z]+-\d+\/comment$/.test(path)) {
+        if (site.userCommentStatus) return respond(site.userCommentStatus, { errorMessages: ["You do not have permission to comment"] });
+        return requestJira(route, options, "user");
+      }
+      site.userCalls.push(path);
       const asked = new URL(path, "https://x").searchParams.get("permissions").split(",");
       return respond(200, { permissions: Object.fromEntries(asked.map((p) => [p, { havePermission: !!site.permissions[p] }])) });
     },

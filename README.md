@@ -20,8 +20,9 @@ issues. Rovo is needed only for step 10; every agent action also has a button on
    is not visible, look under **More**. If Jira asks you to allow access, allow it: the app checks your
    own project permissions before every action.
 3. Click **Start the training mission**.
-   - Expect: a "Drone sweep in progress" bar, and 36 detections arriving as Jira issues in 6 waves over
-     about a minute. Each issue has its photo crop attached and the label `sightline-training`. You do
+   - Expect: a "Drone sweep in progress" bar, and 36 detections arriving as Jira issues in 6 waves within
+     about a minute. The sweep runs on the server clock, so it keeps going if you close the page, and
+     Rovo or a second person sees the same detections. Each issue has its photo crop attached and the label `sightline-training`. You do
      not have to wait for the sweep to finish. No real person is missing.
 4. **Review a detection.** The **Review** card shows the first item in the queue. Answer **Person**,
    **Not a person** or **Unsure**, or press **P**, **N** or **U** (click inside the page first so it has
@@ -89,6 +90,8 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Review | Person / Not a person / Unsure from the page's **Review** card (buttons or the P, N, U keys), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue in the project's workflow: confirmed and dismissed go to a done status, unsure to an in-progress status. A decision made through the agent says so in the comment. |
 | Map furniture and review impact | The map has distance rings from the last known point, a scale bar and a north arrow, so a real mission on a plain grid still reads as a map. The review card says what each call does before it is made: "Not a person moves B3 from 13% to 9.8%", computed with the same update the map applies. |
 | POD from effort | Next to the 30/50/70/90 buttons, **From spacing…** takes the track spacing and an effective sweep width in metres and gives POD = 1 − e^(−W/S) (Koopman's random-search formula). It records the largest preset that does not overstate the result: 20 m spacing with a 20 m sweep width is 63%, recorded as 50%. The agent accepts the same two numbers. The sweep width is the team's own estimate for the terrain and subject; Sightline never guesses it. |
+| Does re-ranking help? | A card on the mission page compares, exactly on this mission's own starting map, sending each team to the top sector of the updated map against a plan ranked once and a sweep in grid order: the chance of a find after each team and the teams needed to reach 50%. It says plainly that the ranking rule is textbook and that this is a simulation, not field evidence. |
+| Comments by the person | Review and search-result comments are posted as the person who made the call, so Jira's activity shows them as the author. Where Forge cannot act as them (no consent yet, or an automation trigger) the app posts the comment with their name in the text. |
 | Handover | **Handover** shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map** gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
 | Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
@@ -195,7 +198,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 65 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 99 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
@@ -223,6 +226,11 @@ needed.
   sector; the training score hides labels until a decision and counts only the first call; ICS 204
   briefings on assignments; importing detections from CSV or JSON; absolute links in the after-action
   report; and the GeoJSON export.
+- **Added in the last build round (34):** sweep waves released from the server clock, once each, even
+  with two readers at once (`test/waves.test.js`); comments posted as the person who acted, falling back
+  to the app without consent (`test/comments.test.js`); a plain consent message from the agent
+  (`test/consent.test.js`); the strategy card's numbers (`test/strategy-card.test.js`); and the agent
+  check table in [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md), one test per row (`test/agent-eval.test.js`).
 - **Does the recommendation help? (3):** an exact comparison of three ways to send teams at POD 0.6, one
   sector per team. *Sightline* re-ranks on the updated map before every team, as the app recommends;
   *static* ranks sectors once by starting probability; *sweep* goes A1, A2, … D4. The chance the person

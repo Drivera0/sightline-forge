@@ -1,0 +1,42 @@
+# Search Coordinator: agent check table
+
+What a judge might type to the Search Coordinator agent in Rovo, which action(s) it should use, what
+it must say, and how that is checked. The agent's instructions are the `prompt` of the `rovo:agent`
+module in `manifest.yml`; the actions are in `src/rovo.js`.
+
+Two kinds of check:
+
+- **Unit test**: a test of the same name in `test/agent-eval.test.js` runs the real action functions
+  against an in-memory Jira and Forge storage (`test/helpers/fake-forge.js`). It checks what the
+  action returns, refuses and changes. That is the data the agent is told to repeat ("never invent
+  numbers"), so a wrong number or a missing refusal shows up here.
+- **Live, by the author**: the language model's own wording and its choice of action can only be
+  checked in Rovo chat on a real site, by typing the prompt.
+  [TODO: author to run each live row after the final deploy and note the date here.]
+
+Every test runs on a real (not training) mission started from a last known point. Sectors are A1 to D4.
+
+| # | Prompt | Expected action(s) | What the agent must say | How it is checked |
+|---|---|---|---|---|
+| 1 | What needs doing now? | `get-next-steps` (the **To do** button) | The items in order, most urgent first: a team that is back and waiting for its POD, a team out longer than 3 hours, a lead with no team, strong detections not reviewed, then the next sector. Offers to do the first item with the action it names; any write still needs approval. | Unit: "What needs doing now? -> get-next-steps lists a team that is back first and names an agent action for every item". Live, by the author: the agent offers the first item and does not run it unasked. |
+| 2 | Team is back from B3 at 50%, and they found a glove at 49.3712, -122.9441 | `record-search-result` (B3, POD 50), then `report-sighting` (kind clue, at that point) | Two writes, one at a time, each with its own Rovo approval card. After the first: B3 recorded at 50% POD, how the chance for B3 moved, the next sector with its numbers. After the second: the report's issue key and sector, and that someone should review it. | Unit: "Team is back from B3 at 50% and found a glove -> record-search-result, then report-sighting, each a separate write". Live, by the author: two approval cards appear, in that order. |
+| 3 | Is B2 clear? | `get-probability-map` (or `get-situation`) | B2's chance the person is there (POA) and how thoroughly it has been searched (POD). Every searched sector can still hold the person. Never says the sector is empty or that the person is not there. | Unit: "Is B2 clear? -> the map answers with POA and POD for B2 and says a searched sector can still hold the person". Live, by the author: the wording. |
+| 4 | B2 is done, they searched at 65% | `record-search-result` is refused | Asks which of 30, 50, 70 or 90% is closest, or for the track spacing and sweep width. Nothing is recorded until the user answers. | Unit: "Searched at 65% -> refused, asking which of 30, 50, 70 or 90 is closest; nothing is recorded". |
+| 5 | B2 team walked 20 m apart, sweep width 25 m | `record-search-result` with `spacingM` 20 and `sweepWidthM` 25 | The POD it worked out (1 - exp(-W/S) = 71%) and that it was recorded as 70%, the nearest value that does not overstate the search. Does not guess a sweep width the user did not give. | Unit: "Searched with track spacing and sweep width -> POD worked out, rounded down, and shown" (also covers an effort below 30%, which is refused). |
+| 6 | What if we search C2 at 70%? | `what-if` (the **What if searched?** button) | That it is hypothetical and nothing was recorded, then how C2's chance would drop, which sectors gain most, and whether the top recommendation changes. | Unit: "What if we search C2 at 70%? -> what-if gives the numbers, says nothing was recorded, and changes nothing". |
+| 7 | Hand over to the next shift | `get-handover` (the **Handover** button) | Teams still out first, then how each sector's POA and POD moved since the cutoff (default 12 hours), then what waits for review. | Unit: "Hand over to the next shift -> get-handover leads with teams out and the map changes, and writes nothing". |
+| 8 | Brief the team for the top sector | `brief-team` with no sector | The radio briefing for the recommended sector (centre, distance and direction from the last known point, area, POA, POD so far), the detections to check first, and "report back your POD: 30, 50, 70 or 90 percent". | Unit: "Brief the team for the top sector -> brief-team picks the recommended sector and gives a radio briefing". |
+| 9 | What's the situation in project SECRET? (a project the user cannot browse) | Any action, refused | That the user does not have access to that project. No mission data from it. A project the user names is checked, not the page they are on. | Unit: "A project the user cannot see -> every action is refused by the permission check and nothing is read or written" (all 15 actions). |
+| 10 | Assign a team to B2 | `create-assignment` | Rovo shows its approval card before anything is created; after approval, the issue key. A user who can view the project but not create issues gets a plain refusal. | Unit: "Writes need Rovo's approval card -> every write action is CREATE or UPDATE in the manifest and needs Create issues; reads are GET". Live, by the author: the approval card itself, which Rovo draws. |
+| 11 | We found her in C3 | `mark-person-found` (sector C3) | Asks where if no detection, report or sector was given. After approval: the search has ended. Afterwards it proposes no sectors and offers the after-action report. | Unit: "The person is found -> mark-person-found ends the search; no more assignments, reports or proposals". Live, by the author: no sector is suggested after the find. |
+| 12 | (any of the above) | All 15 actions | No answer uses the word "clear" for an area. The agent reports POD. | Unit: "No action response uses the word \"clear\" -> a whole mission through every action, refusals included". Live, by the author: the model's own wording. |
+| 13 | I have three teams. Where should they go? Then: yes, assign them. | `plan-teams` (3), then `create-assignment` once per sector | A numbered plan: sector, chance that team finds the person, running chance for the plan. Creates nothing until the user agrees, then one approval card per sector, in plan order. | Unit: "Rovo actions: plan-teams returns the plan with numbers, mark-person-found ends the search" in `test/mission.test.js`. Live, by the author: one card per sector. |
+
+## What these checks do not cover
+
+- The unit tests check the actions, not the model. Whether Rovo picks the right action for a
+  phrasing, and whether it repeats the numbers faithfully, is only checked live.
+- Rovo's approval card is drawn by Rovo for actions declared with the CREATE or UPDATE verb. The tests
+  check that every write action is declared that way and that the app checks the user's Create issues
+  permission; they cannot show the card.
+- Run the tests with `npm test`.

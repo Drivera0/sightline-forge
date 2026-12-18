@@ -1,11 +1,12 @@
 /**
- * Small wrappers around the Jira Cloud REST API, called as the app (asApp).
+ * Small wrappers around the Jira Cloud REST API, called as the app (asApp). Comments are the one
+ * exception: they are posted as the person when Forge allows it (see addComment).
  * Every call checks the response and throws a readable error, so a resolver can show it.
  */
 import api, { route } from '@forge/api';
 
-async function call(path, options = {}) {
-  const res = await api.asApp().requestJira(path, options);
+async function call(path, options = {}, res = undefined) {
+  res ??= await api.asApp().requestJira(path, options);
   if (res.status === 204) return null;
   const text = await res.text();
   if (!res.ok) {
@@ -107,9 +108,27 @@ export async function updateLabels(issueKey, add = [], remove = []) {
   await call(route`/rest/api/3/issue/${issueKey}`, json({ update: { labels: ops } }, 'PUT'));
 }
 
-/** Add a comment given as Atlassian Document Format content nodes. */
+/**
+ * Add a comment given as Atlassian Document Format content nodes.
+ * Posted as the person who acted (asUser) so Jira shows them as the author. Where that is not
+ * possible (no user behind the call, as in a trigger; the user has not allowed the app yet; or
+ * Jira refuses the user with 401/403/404) it is posted as the app instead. The comment text names
+ * the person either way, so the fallback still says who acted.
+ */
 export async function addComment(issueKey, content) {
-  await call(route`/rest/api/3/issue/${issueKey}/comment`, json({ body: { type: 'doc', version: 1, content } }));
+  const path = route`/rest/api/3/issue/${issueKey}/comment`;
+  const options = json({ body: { type: 'doc', version: 1, content } });
+  let res;
+  try {
+    res = await api.asUser().requestJira(path, options);
+  } catch (e) {
+    console.warn(`comment on ${issueKey} posted as the app: ${e?.name ?? 'error'} ${e?.message ?? e}`);
+  }
+  if (res && [401, 403, 404].includes(res.status)) {
+    console.warn(`comment on ${issueKey} posted as the app: Jira answered ${res.status} for the user`);
+    res = undefined;
+  }
+  await call(path, options, res);
 }
 
 /** Keys of issues matching a JQL query (up to 200). */

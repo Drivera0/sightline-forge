@@ -10,54 +10,16 @@
  *   P(found by n) = sum over cells of prior[i] * (1 - missed[i])
  * where missed[i] is the product of (1 - pod) over every search that covered cell i.
  * The person may be outside the map (10% here); no plan can find them there.
+ *
+ * The runs themselves live in src/lib/strategy.js, which the app also uses for its
+ * "Does re-ranking help?" card.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildScenario } from "../src/lib/scenario.js";
-import {
-  initialState,
-  applyNegativeSearch,
-  cellsInSector,
-  sectorLabels,
-  sectorProbabilities,
-  rankSectors,
-  recordMissed,
-} from "../src/lib/searchmap.js";
+import { compareStrategies } from "../src/lib/strategy.js";
 
 const TEAM_POD = 0.6;
-
-function run(scn, chooseNext, teams) {
-  const { grid, sectorsPerSide, prior } = scn;
-  let state = initialState(scn);
-  let missed = prior.map(() => 1);
-  const foundBy = [];
-  for (let n = 0; n < teams; n++) {
-    const sector = chooseNext(state, missed, n);
-    const cells = cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, TEAM_POD]);
-    state = applyNegativeSearch(state, cells);
-    missed = recordMissed(missed, cells);
-    foundBy.push(prior.reduce((a, p, i) => a + p * (1 - missed[i]), 0));
-  }
-  return foundBy;
-}
-
-function strategies(scn) {
-  const { grid, sectorsPerSide, prior } = scn;
-  const labels = sectorLabels(sectorsPerSide);
-  const poa0 = sectorProbabilities(initialState(scn), grid, sectorsPerSide);
-  const staticOrder = [...labels].sort((a, b) => poa0[b] - poa0[a] || a.localeCompare(b));
-  return {
-    sightline: (state, missed) => rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPod: TEAM_POD })[0].sector,
-    static: (_s, _m, n) => staticOrder[n % staticOrder.length],
-    sweep: (_s, _m, n) => labels[n % labels.length],
-    // What a manager would do by hand with an up-to-date map: send the team to the sector with the
-    // highest current probability.
-    rerankPoa: (state) => {
-      const poa = sectorProbabilities(state, grid, sectorsPerSide);
-      return [...labels].sort((a, b) => poa[b] - poa[a] || a.localeCompare(b))[0];
-    },
-  };
-}
 
 const scenarios = [
   { name: "typical: 1 km radius, 400 m travel", radiusM: 1000, priorScaleM: 400 },
@@ -69,8 +31,7 @@ for (const s of scenarios) {
   test(`re-ranking finds the person sooner than a fixed plan (${s.name})`, (t) => {
     const scn = buildScenario({ name: s.name, lat: 49.37, lon: -122.945, radiusM: s.radiusM, priorScaleM: s.priorScaleM });
     const teams = 24;
-    const plans = strategies(scn);
-    const res = Object.fromEntries(Object.entries(plans).map(([k, f]) => [k, run(scn, f, teams)]));
+    const { curves: res } = compareStrategies(scn, { teams, teamPod: TEAM_POD });
     for (let n = 0; n < teams; n++) {
       // Greedy POS is optimal for equal-cost searches with this detection model (Stone, Theory of
       // Optimal Search), so it can never fall behind either fixed plan.

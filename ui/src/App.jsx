@@ -9,7 +9,7 @@ import { missionGeoJSON } from './geojson.js';
 import { podFromEffort } from '../../src/lib/searchmap.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
-import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard } from './panels.jsx';
+import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard, StrategyCard } from './panels.jsx';
 
 const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 let toastId = 0;
@@ -128,8 +128,10 @@ export default function App() {
     return () => clearInterval(t);
   }, [data?.started, apply, toast]);
 
-  // Release the remaining drone sweep waves one by one, so detections arrive as a live flight's would.
-  // It stops when the mission is reset or ended, retries a failed wave, and can be resumed by hand.
+  // The server releases drone sweep waves on its own clock: every read of the mission releases any
+  // wave that is due. While a sweep is in flight this page only reads a little more often than the
+  // 10-second poll, so detections appear as a live flight's would. Closing the page does not stall
+  // the sweep; Rovo or a teammate reading the mission moves it on too.
   const sweepStop = useRef(false);
   useEffect(() => {
     if (!data?.started || data.found || data.wavesReleased >= data.totalWaves || releasing.current || sweepStalled) return;
@@ -142,26 +144,26 @@ export default function App() {
         while (!done && !sweepStop.current) {
           await new Promise((r) => setTimeout(r, 2200 * (failures + 1)));
           if (sweepStop.current) break;
+          const order = ++asked.current;
           try {
-            const w = await call('releaseNextWave');
-            done = w.done;
-            if (w.waiting) continue; // another open page is creating this wave
+            const fresh = await call('getMission');
             failures = 0;
+            if (sweepStop.current) break;
+            apply(fresh, false, order);
+            done = !fresh?.started || !!fresh.found || fresh.wavesReleased >= fresh.totalWaves;
           } catch (e) {
             if (sweepStop.current) break;
             if (++failures >= 3) {
               setSweepStalled(e.message);
               break;
             }
-            continue;
           }
-          if (!sweepStop.current) await refresh();
         }
       } finally {
         releasing.current = false;
       }
     })();
-  }, [data?.started, data?.found, data?.wavesReleased, data?.totalWaves, refresh, sweepStalled]);
+  }, [data?.started, data?.found, data?.wavesReleased, data?.totalWaves, apply, sweepStalled]);
 
   /** Run an action, then refresh. Returns the action's result, or undefined if it failed. */
   const run = async (label, fn, explain = true) => {
@@ -688,6 +690,7 @@ export default function App() {
           <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} onFound={data.found ? null : openFound} />
           <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} plan={plan} onPlan={makePlan} onAssignPlan={assignPlan} onClearPlan={() => setPlan(null)} />
           {data.scorecard && <Scorecard score={data.scorecard} onSelect={setSelId} />}
+          <StrategyCard />
         </div>
       </div>
 
