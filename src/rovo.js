@@ -114,6 +114,8 @@ export const briefTeam = action(({ payload, projectKey }) =>
 );
 
 /** Where to send several teams at once. Read-only: the user approves each assignment separately. */
+export const getHandover = action(({ payload, projectKey }) => mission.handover(projectKey, payload.since ?? null));
+
 export const planTeams = action(async ({ payload, projectKey }) => {
   const asked = Number(payload.teams);
   const r = await mission.planTeams(projectKey, asked);

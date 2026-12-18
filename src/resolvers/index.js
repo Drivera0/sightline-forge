@@ -72,6 +72,7 @@ resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(pr
 
 resolver.define('startTraining', write(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
 resolver.define('startLive', write(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})));
+resolver.define('handover', read(({ payload, context }) => mission.handover(projectOf(context), payload?.since ?? null)));
 resolver.define('teamBriefing', read(({ payload, context }) => mission.teamBriefing(projectOf(context), payload?.sector)));
 resolver.define('importDetections', write(({ payload, context }) => mission.importDetections(projectOf(context), context.accountId, payload?.text)));
 resolver.define('reportSighting', write(({ payload, context }) => mission.reportSighting(projectOf(context), context.accountId, payload ?? {})));

@@ -711,3 +711,31 @@ test("agent writes use the issue the user is viewing when no detection or sector
   const after = (await mission.getMission(P)).detections.find((x) => x.id === d.id);
   assert.equal(after.decision, "unsure", JSON.stringify(r).slice(0, 300));
 });
+
+test("shift handover lists what happened since the cutoff and exactly how it moved the map", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  let m = await mission.getMission(P);
+  const sec = m.recommendations[0].sector;
+  const open = m.recommendations[1].sector;
+  const a = await mission.createAssignment(P, sec, ME);
+  await mission.completeAssignment(P, a.issueKey, 0.7, ME);
+  await mission.createAssignment(P, open, ME);
+  const h = await mission.handover(P, 6);
+  assert.ok(h.events.some((e) => e.what.includes(`Sector ${sec} searched at 70% POD`)));
+  assert.deepEqual(h.teamsOut.map((t) => t.sector), [open]);
+  const moved = h.mapChanges.find((x) => x.sector === sec);
+  assert.ok(moved, "the searched sector shows a change");
+  m = await mission.getMission(P);
+  const before = m.sectors.find((s) => s.sector === sec);
+  assert.match(moved.searchedPod, new RegExp(`^0% -> ${before.coverage >= 0.1 ? Math.round(before.coverage * 100) : ""}`));
+  // A cutoff in the future of every record shows nothing moved.
+  const later = await mission.handover(P, new Date(Date.now() + 1000).toISOString());
+  assert.equal(later.mapChanges.length, 0);
+  assert.equal(later.events.length, 0);
+  // The agent action answers too.
+  const r = await rovo.getHandover({ projectKey: P, since: "6" }, { accountId: ME });
+  assert.equal(r.teamsOut.length, 1);
+  await assert.rejects(mission.handover(P, "yesterday-ish"), /hours/);
+});

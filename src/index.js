@@ -8,6 +8,7 @@ export {
   recordDecision,
   recordSearchResult,
   briefTeam,
+  getHandover,
   reportSighting,
   planTeams,
   markPersonFound,

@@ -4,7 +4,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, seedCrop, crop } from './api.js';
-import { pct, coord } from './format.js';
+import { pct, coord, ago } from './format.js';
 import { missionGeoJSON } from './geojson.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
@@ -41,7 +41,8 @@ export default function App() {
   const [plan, setPlan] = useState(null);
   const [briefing, setBriefing] = useState(null); // { sector, text } radio briefing for the selected sector
   const [importDlg, setImportDlg] = useState(null);
-  const [exportDlg, setExportDlg] = useState(null); // GeoJSON text of the mission for a map tool // { text, result }
+  const [exportDlg, setExportDlg] = useState(null);
+  const [handover, setHandover] = useState(null); // { hours, data } shift handover // GeoJSON text of the mission for a map tool // { text, result }
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
   const releasing = useRef(false);
   const prev = useRef(null);
@@ -234,7 +235,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || confirmEnd || help), found: !!data?.found };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || confirmEnd || help), found: !!data?.found };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -413,6 +414,17 @@ export default function App() {
         <div className="actions">
           <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
             {training ? 'Reset mission' : 'End mission'}
+          </Btn>
+          <Btn
+            busy={busy === 'handover'}
+            disabled={!free}
+            title="What changed in the last hours, for the next search manager"
+            onClick={async () => {
+              const h = await run('handover', () => call('handover', { since: 12 }), false);
+              if (h?.since) setHandover({ hours: 12, data: h });
+            }}
+          >
+            Handover
           </Btn>
           <Btn onClick={() => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1))} title="Sectors, POA, POD, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool">
             Export map
@@ -667,6 +679,87 @@ export default function App() {
             </Btn>
             <Btn kind={training ? 'danger' : 'primary'} onClick={endMission}>
               {training ? 'Delete and reset' : 'End mission'}
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {handover && (
+        <Dialog title="Shift handover" onClose={() => setHandover(null)}>
+          <div className="row-tight">
+            <span className="hint">Since</span>
+            {[2, 6, 12, 24].map((h) => (
+              <Btn
+                key={h}
+                kind={handover.hours === h ? 'primary' : 'ghost'}
+                busy={busy === `handover-${h}`}
+                onClick={async () => {
+                  const d = await run(`handover-${h}`, () => call('handover', { since: h }), false);
+                  if (d?.since) setHandover({ hours: h, data: d });
+                }}
+              >
+                {h} h
+              </Btn>
+            ))}
+          </div>
+          {(() => {
+            const d = handover.data;
+            return (
+              <div className="handover">
+                <h3>Teams still out ({d.teamsOut.length})</h3>
+                {d.teamsOut.length ? (
+                  <ul>
+                    {d.teamsOut.map((t) => (
+                      <li key={t.sector}>
+                        Sector {t.sector}, <IssueLink k={t.issueKey} />, sent {ago(t.sentAt)}
+                        {t.backAndWaitingForPod ? ' · back, POD needed' : ''}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="hint">None.</p>
+                )}
+                <h3>Map changes</h3>
+                <p className="hint">Chance the searching so far would have found the person: {d.overallChanceFoundBySearchingSoFar.replace('->', '→')}</p>
+                {d.mapChanges.length ? (
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>Sector</th>
+                        <th>Chance person is here</th>
+                        <th>Searched (POD)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.mapChanges.map((m) => (
+                        <tr key={m.sector}>
+                          <td>{m.sector}</td>
+                          <td>{m.chancePersonIsHere.replace('->', '→')}</td>
+                          <td>{m.searchedPod.replace('->', '→')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="hint">No decision or search in this window moved the map.</p>
+                )}
+                <h3>Waiting</h3>
+                <p className="hint">
+                  {d.waitingForReview} to review, {d.unsure} unsure.{d.nextRecommendations[0] ? ` Next: ${d.nextRecommendations[0].reason}` : ''}
+                </p>
+                <h3>What happened ({d.events.length})</h3>
+                <ul className="handover-log">
+                  {d.events.slice(-30).map((e, i) => (
+                    <li key={i}>
+                      <span className="hint">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> {e.what} {e.issueKey && <IssueLink k={e.issueKey} />}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
+          <footer>
+            <Btn kind="ghost" onClick={() => setHandover(null)}>
+              Close
             </Btn>
           </footer>
         </Dialog>

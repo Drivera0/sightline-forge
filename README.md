@@ -87,6 +87,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 |---|---|
 | Detections | Each drone detection is a Jira task with the photo crop attached, its id, sector and mission kind in an issue property, and the labels `sightline` and `sightline-detection`. |
 | Review | Person / Not a person / Unsure from the page's **Review** card (buttons or the P, N, U keys), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue in the project's workflow: confirmed and dismissed go to a done status, unsure to an in-progress status. A decision made through the agent says so in the comment. |
+| Handover | **Handover** shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map** gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
 | Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
 | Field reports | Sightings and clues become issues, placed by clicking the map or typing coordinates. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
@@ -98,7 +99,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to a published human reference (about 59% precision and 68% recall for an average person searching whole photos by eye, as quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). The after-action report includes the score. The score counts each detection's first Person or Not a person call; a call changed after the label shows stays on the record and is counted separately as changed, so it cannot raise the score. |
 | After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the training score (training only), the last 60 log entries with who and when, and the method and its limits. |
 | Live page | While the page is open and idle it checks the mission every 10 seconds, so a change made elsewhere (a Rovo approval, an assignment moved to done on the board, a teammate's review) shows up with the map moving and a note saying what changed. |
-| Search Coordinator | A Rovo agent with twelve actions on the same backend as the buttons. |
+| Search Coordinator | A Rovo agent with thirteen actions on the same backend as the buttons. |
 
 Every action on the page and on the issue panel first checks the signed-in user's own permissions in the
 project, as that user: viewing needs Browse projects, changing the mission needs Create issues, and
@@ -119,6 +120,7 @@ are best effort: on a project where one of them is not possible, it is skipped a
 | `record-decision` | Yes | Records confirmed, dismissed or unsure on a detection or report, by id or issue key. |
 | `record-search-result` | Yes | Records a returned team's POD (30, 50, 70 or 90%) for a sector or assignment issue, closes the assignment and reports how the sector's probability moved. |
 | `brief-team` | No | A radio-ready briefing for one sector: location and distance from the last known point, area, POA, POD so far, detections and reports to check first, and how to report back. Uses the assignment issue the user is viewing when no sector is given. |
+| `get-handover` | No | Shift handover for the next search manager: what happened since a time (default 12 hours), how each sector's probability and POD moved because of it (the map is rebuilt without the later records to measure the change exactly), teams still out and what waits for review. The page has the same view under **Handover**. |
 | `report-sighting` | Yes | Files a field report (sighting or clue) at a latitude and longitude. |
 | `write-after-action-report` | Yes | Writes the after-action report issue. |
 
@@ -157,7 +159,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record. Detections, reports, assignments and the after-action report are standard Jira
   tasks with labels and issue properties: no custom fields, issue types or project setup.
 
-**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, twelve `action` modules, one
+**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, thirteen `action` modules, one
 `trigger` (`avi:jira:updated:issue`, which notices an assignment moved to done in Jira), `function`.
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user`, `storage:app`. `read:jira-user` is
@@ -189,7 +191,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 58 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 59 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
@@ -204,7 +206,7 @@ needed.
   current top recommendation; the running chance equals the exact chance of a find and never falls;
   `exclude` and `first` are respected; planning never changes its inputs; repeated looks combine as a
   product of misses up to the POD cap; one photo credits a shared cell once.
-- **Mission, resolvers, agent and export (26):** an assignment is assigned to its creator, moved to in progress
+- **Mission, resolvers, agent and export (27):** an assignment is assigned to its creator, moved to in progress
   and linked to the sector's pending detections; decisions move the detection's issue; a site where
   transitions, assignees and links all fail still runs the mission; marking the person found, from a
   detection or from a sector, ends the search and shows in the page data, the agent's answers and the

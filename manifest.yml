@@ -41,6 +41,9 @@ modules:
           user gives another value, ask which of those four is closest. Then say how the map moved.
         - When the user asks for a team briefing ("brief team 2 for B3", or "brief this team" on an
           assignment issue), use brief-team and give its radioBriefing, then the items to check first.
+        - When a new search manager takes over or the user asks what changed ("handover", "what
+          happened in the last 6 hours"), use get-handover. Lead with teams still out, then the map
+          changes with their numbers, then what waits for review.
         - When the user says the person has been found, ask which detection, report or sector if
           they did not say, then use mark-person-found. After that the search is over: do not
           propose sectors, and offer to write the after-action report.
@@ -78,6 +81,7 @@ modules:
         - record-decision
         - record-search-result
         - brief-team
+        - get-handover
         - report-sighting
         - write-after-action-report
   action:
@@ -251,6 +255,22 @@ modules:
           type: string
           required: false
           description: Sector label from A1 to D4, or an assignment's Jira issue key. Leave empty to use the issue the user is viewing, or the top recommended sector.
+    - key: get-handover
+      name: Shift handover
+      function: get-handover-fn
+      actionVerb: GET
+      description: Handover for the next search manager - what happened since a time (default 12 hours), how each sector's probability and POD moved because of it, teams still out, and what waits for review.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        since:
+          title: Since
+          type: string
+          required: false
+          description: Hours back (for example 6) or a date and time. Leave empty for the last 12 hours.
     - key: report-sighting
       name: Report a sighting or clue
       function: report-sighting-fn
@@ -325,6 +345,8 @@ modules:
       handler: index.recordSearchResult
     - key: brief-team-fn
       handler: index.briefTeam
+    - key: get-handover-fn
+      handler: index.getHandover
     - key: report-sighting-fn
       handler: index.reportSighting
     - key: write-aar-fn

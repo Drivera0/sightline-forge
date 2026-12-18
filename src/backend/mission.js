@@ -1229,6 +1229,65 @@ export async function teamBriefing(projectKey, ref) {
   };
 }
 
+/**
+ * Shift handover: what happened since a time (default the last 12 hours), how the map moved because of
+ * it, which teams are still out, and what is waiting. The map "then" is rebuilt from the same records
+ * with every decision and search after the cutoff left out, so the change is exactly what those
+ * records did (sweep waves released since then are counted in both, so they do not show as a change).
+ */
+export async function handover(projectKey, since) {
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  const now = Date.now();
+  let cut;
+  const h = Number(since);
+  if (since == null || since === '') cut = now - 12 * 3600e3;
+  else if (Number.isFinite(h) && h > 0 && h <= 24 * 14) cut = now - h * 3600e3;
+  else if (Number.isFinite(Date.parse(since))) cut = Date.parse(since);
+  else throw new Error('Give "since" as a number of hours (for example 6) or a date and time.');
+  cut = Math.max(cut, Date.parse(s.mission.startedAt) || cut);
+  const cutIso = new Date(cut).toISOString();
+  const decisionsThen = Object.fromEntries(
+    Object.entries(s.decisions).map(([id, r]) => [id, r.decidedAt && r.decidedAt > cutIso ? { ...r, decision: undefined } : r]),
+  );
+  const assignmentsThen = Object.fromEntries(
+    Object.entries(s.assignments).map(([sec, a]) => [
+      sec,
+      {
+        ...a,
+        earlier: (a.earlier ?? []).filter((x) => !x.searchedAt || x.searchedAt <= cutIso),
+        status: a.status === 'searched' && a.searchedAt > cutIso ? 'open' : a.status,
+      },
+    ]),
+  );
+  const mapThen = computeMap(s.mission, s.scn, decisionsThen, assignmentsThen);
+  const poaThen = sectorProbabilities(mapThen.state, mapThen.grid, mapThen.sectorsPerSide);
+  const covThen = sectorCoverage(mapThen.missed, s.scn.prior, mapThen.grid, mapThen.sectorsPerSide);
+  const moved = Object.keys(s.poa)
+    .map((sec) => ({ sector: sec, poaThen: poaThen[sec], poaNow: s.poa[sec], podThen: covThen[sec], podNow: s.coverage[sec] }))
+    .filter((x) => Math.abs(x.poaNow - x.poaThen) >= 0.005 || x.podNow - x.podThen >= 0.005)
+    .sort((a, b) => Math.abs(b.poaNow - b.poaThen) - Math.abs(a.poaNow - a.poaThen))
+    .slice(0, 6)
+    .map((x) => ({ sector: x.sector, chancePersonIsHere: `${pct(x.poaThen)} -> ${pct(x.poaNow)}`, searchedPod: `${pct(x.podThen)} -> ${pct(x.podNow)}` }));
+  const teamsOut = Object.entries(s.assignments)
+    .filter(([, a]) => a.status !== 'searched')
+    .map(([sec, a]) => ({ sector: sec, issueKey: a.issueKey, sentAt: a.createdAt, backAndWaitingForPod: !!a.returnedAt }));
+  const events = s.events.filter((e) => e.at > cutIso).reverse();
+  const count = (dec) => s.detections.filter((d) => d.decision === dec).length;
+  return {
+    since: cutIso,
+    events: events.map((e) => ({ at: e.at, what: e.what, issueKey: e.issueKey ?? undefined })),
+    mapChanges: moved,
+    overallChanceFoundBySearchingSoFar: `${pct(overallPodOf(s.scn.prior, mapThen.missed))} -> ${pct(s.overallPod)}`,
+    teamsOut,
+    waitingForReview: count('pending'),
+    unsure: count('unsure'),
+    personFound: s.found ? foundForAgent(s.found) : null,
+    nextRecommendations: s.found ? [] : s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, reason: reasonFor(r) })),
+    note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
+  };
+}
+
 /** The open assignment for a sector label ("B2") or an assignment issue key ("MOBL-130"). */
 export async function resolveAssignment(projectKey, ref) {
   const r = String(ref ?? '').trim().toUpperCase();

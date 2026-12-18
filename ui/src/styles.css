@@ -1882,3 +1882,31 @@ abbr[title] {
   flex-wrap: wrap;
   align-items: center;
 }
+.row-tight {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.handover {
+  display: grid;
+  gap: 6px;
+  max-height: 60vh;
+  overflow: auto;
+  font-size: 13px;
+}
+.handover h3 {
+  font-size: 13px;
+  font-weight: 650;
+  margin-top: 6px;
+}
+.handover ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+}
+.handover-log {
+  list-style: none;
+  padding-left: 0 !important;
+}
