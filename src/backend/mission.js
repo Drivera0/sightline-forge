@@ -81,7 +81,11 @@ async function load(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) return { mission: null, decisions: {}, assignments: {} };
   const scn = scenarioOf(mission);
-  const detIds = [...scn.waves.slice(0, mission.wavesReleased).flatMap((w) => w.detections), ...(mission.reportIds ?? [])];
+  // Reports are listed on the mission record. A storage query also finds any filed before that list
+  // existed; it may lag a few seconds, which is why it is only a backstop.
+  const queried = (await listByPrefix(`${missionKey(projectKey)}:det:R-`)).map((r) => r.key.split(':det:')[1]);
+  const reportIds = [...new Set([...(mission.reportIds ?? []), ...queried])];
+  const detIds = [...scn.waves.slice(0, mission.wavesReleased).flatMap((w) => w.detections), ...reportIds];
   const sectors = sectorLabels(scn.sectorsPerSide);
   const [dets, asgs] = await Promise.all([
     Promise.all(detIds.map((id) => kvs.get(detKey(projectKey, id)))),
@@ -219,7 +223,7 @@ async function snapshot(projectKey) {
 
 function reasonFor(r) {
   const parts = [];
-  if (r.confirmedSighting) parts.push(`A sighting in ${r.sector} was confirmed by the team.`);
+  if (r.confirmedSighting) parts.push(`${r.sector} holds a detection reviewed as a person or a field report judged a credible lead.`);
   parts.push(
     `${pct(r.poa)} chance the person is in ${r.sector} (${km(r.fromLkp.distanceM)} ${r.fromLkp.bearing} of the last known point); searched so far to ${pct(r.coverage)} POD.`,
   );
