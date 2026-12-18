@@ -3,49 +3,68 @@
 Sightline turns a search for a missing person into Jira work. Drone detections and field reports become
 issues, every decision is logged on the issue it changed, and a probability map shows where the person
 most likely is and how thoroughly each sector has been searched. A Rovo agent, the Search Coordinator,
-reads the live mission and proposes the next assignment; a person approves it before anything is written.
+reads the live mission and proposes where to send teams; a person approves before anything is written.
 
 Sightline never declares an area empty. It reports how well each area was searched (probability of
 detection, POD), because a sector searched once at 60% still holds the person 40% of the time.
 
 Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonus: Best Agents.
 
-## Judge quick start (about 5 minutes)
+## Judge quick start (about 2 minutes)
 
-**Needs:** a Jira site where you are an admin, and any project. Rovo is needed only for step 4; every
-agent action also has a button on the page.
+**Needs:** a Jira site where you can install apps, and any project where you can create and delete
+issues. Rovo is needed only for step 10; every agent action also has a button on the page.
 
 1. **Install** with the installation link in the Devpost entry and pick your site.
-2. **Open the page.** In any project, open the project tab bar's **More** menu and choose
-   **Sightline mission**. Click **Start training mission**.
-   - Expect: 36 drone detections arrive as Jira issues in six waves, each with its photo crop attached
-     and labelled `sightline-training`. Real aerial test photos on a simulated flight path; no real
-     person is missing.
-3. **Make decisions and watch the map move.**
-   - In **Review queue**, answer **Person**, **Not a person** or **Unsure** for the top detection. A
-     comment with who decided and when appears on that issue, and the map and sector table update.
-   - Click **Assign a team to** the top sector. An assignment issue is created. Open it, open
-     **View app actions → Sightline detection**, and click **Searched at 70% POD**. That sector's
-     probability drops, the others rise, and the recommendation changes.
-   - Click **Report a sighting or clue**, enter a point on the map and a note. It becomes an issue at the
-     top of the queue; mark it **Credible lead** and its sector goes to the top of the list.
-4. **Ask the agent.** Open Rovo chat, choose **Change agent**, search for **Search Coordinator**, and try:
-   - "What's the situation?"
-   - "Where should we send the next team?" (it gives POA, POD and POS with distance and direction)
-   - "Yes, create the assignment." Rovo shows an approval card; nothing is written until you confirm.
-   - "Write the after-action report"
-5. **Write the record.** Click **Write after-action report**: a Jira issue with a sector table, confirmed
-   leads, the full decision log and the method's limits.
-6. **Clean up.** **Reset mission** deletes every issue the training mission created and deletes its stored
-   state. Assignments, reports and the after-action report made during a training mission carry the same label and are removed too.
+2. **Open the page.** Open any project and choose **Sightline mission** in the project's tab bar. If it
+   is not visible, look under **More**. If Jira asks you to allow access, allow it: the app checks your
+   own project permissions before every action.
+3. Click **Start the training mission**.
+   - Expect: a "Drone sweep in progress" bar, and 36 detections arriving as Jira issues in 6 waves over
+     about a minute. Each issue has its photo crop attached and the label `sightline-training`. You do
+     not have to wait for the sweep to finish. No real person is missing.
+4. **Review a detection.** The **Review** card shows the first item in the queue. Answer **Person**,
+   **Not a person** or **Unsure**, or press **P**, **N** or **U** (click inside the page first so it has
+   the keyboard). **J** and **K** move to the next and previous item; **?** lists the shortcuts.
+   - Expect: the queue moves on, a comment with who decided appears on that issue, the issue moves in
+     its workflow, and a "Map updated" message says how the top sector's chance changed.
+5. **Assign a team.** Click a sector on the **Search map** (or **Show on map** in the **Where to search
+   next** card). The panel under the map shows the sector's numbers. Click **Assign a team**.
+   - Expect: a Jira issue "Search sector B2" (with your sector), assigned to you, moved to in progress
+     and linked to the detections in that sector that still need review.
+6. **Record how thoroughly they searched.** The same panel under the map now asks "Team back? How
+   thoroughly did they search:". Click **70%**.
+   - Expect: that sector's "Searched so far" rises, its chance falls, the other sectors rise, the
+     recommendation changes and the assignment issue moves to done.
+7. **Plan several teams.** In **Where to search next**, under "Several teams ready?", pick **3**, click
+   **Plan 3 teams**, read the plan, then click **Assign all 3**.
+   - Expect: three assignment issues, one per sector, and a running chance of a find for the plan.
+8. **Mark the person found.** Click **Person found**, choose the detection or the sector, and click
+   **Mark person found**.
+   - Expect: a "Person found in sector ..." banner with the time from mission start, teams sent and
+     search effort at the time. The search is over: no more teams can be assigned.
+9. Click **Write after-action report**. A link to the new Jira issue appears.
+10. **Ask the agent.** Open Rovo chat, choose **Search Coordinator**, and ask "What's the situation?" or
+    "Which detections still need review?". While a search is still open (before step 8, or in a new
+    mission) also try "Where should we send the next team?" and "I have three teams. Where should they
+    go?". Rovo asks you to approve before the agent creates or changes anything.
+11. **Clean up.** Click **Reset mission**, then **Delete and reset**. This deletes every issue the
+    training mission created (detections, reports, assignments and after-action reports all carry the
+    label `sightline-training`) and its stored state.
 
-**A real mission instead of the replay:** on the start screen choose **Start a real mission instead**, enter
-a last known point, a search radius and a typical travel distance. Sightline builds a 40 × 40 cell map in
-16 sectors around that point. Real missions are labelled `sightline-mission`; **End mission** keeps all of
-their issues as the record.
+Also on the page: **Report a sighting or clue** (click the map to place it, add a note, **File report**;
+it goes to the front of the review queue, where the answers are **Credible lead**, **Not credible** and
+**Unsure**), the map layer switch **Where they may be** / **What was searched**, the **Sectors** table,
+the **Decision log** and the **Detections and reports** table.
 
-**If something looks stuck:** reload the page. The panel on an issue from an ended mission says so instead
-of showing stale numbers.
+**A real mission instead of the replay:** on the start screen click **Start a real mission**, enter a
+mission name, the last known point, a search radius (250 to 5000 m) and a typical travel distance, then
+click **Start real mission**. Sightline builds a 40 × 40 cell map in 16 sectors around that point. Real
+missions are labelled `sightline-mission`. The button at the top right is then **End mission**: it keeps
+every issue as the record and removes the map, and only the person who started the mission can use it.
+
+**If something looks stuck:** reload the page. If the sweep pauses, the page shows a **Resume sweep**
+button. The panel on an issue from an ended mission says so instead of showing stale numbers.
 
 ## Why this exists
 
@@ -63,55 +82,77 @@ British Columbia is the motivating example; it is not a partner and has not used
 
 | Piece | What happens in Jira |
 |---|---|
-| Detections | Each drone detection is a Jira task with the photo crop attached, its position, confidence and sector in an issue property, and the labels `sightline` and `sightline-detection`. |
-| Review | Person / Not a person / Unsure from the page queue, the issue panel or the agent. Each decision adds a comment saying who decided, how (page, panel or Rovo agent), and the effect on the map. |
-| Field reports | Sightings and clues from teams become issues. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
-| Assignments | "Search sector B2" is an ordinary Jira task with the sector's centre, area and the reason it was chosen. Recording the team's POD on it updates the map. Sectors can be searched again. |
-| Probability map | An SVG heat map of the 40 × 40 grid with sector labels, detections (dots) and reports (diamonds), plus a table of POA and cumulative POD per sector. |
-| Recommendations | Sectors ranked by probability of success (POS = POA × team POD), with distance and direction from the last known point. Confirmed people and credible leads come first. |
-| After-action report | A Jira issue holding the mission summary, sector table, confirmed leads, the last 60 decisions with who and when, and the method and its limits. |
-| Search Coordinator | A Rovo agent with eight actions on the same backend as the buttons. |
+| Detections | Each drone detection is a Jira task with the photo crop attached, its id, sector and mission kind in an issue property, and the labels `sightline` and `sightline-detection`. |
+| Review | Person / Not a person / Unsure from the page's **Review** card (buttons or the P, N, U keys), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue in the project's workflow: confirmed and dismissed go to a done status, unsure to an in-progress status. A decision made through the agent says so in the comment. |
+| Field reports | Sightings and clues become issues, placed by clicking the map or typing coordinates. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
+| Assignments | "Search sector B2" is an ordinary Jira task with the sector's centre, area and the reason it was chosen. It is assigned to the person who created it, moved to in progress, and linked to the undecided detections and reports in its sector (up to 10). Recording the team's POD (30%, 50%, 70% or 90%) from the sector panel under the map, or from the issue panel, updates the map and moves the issue to done. If someone moves the assignment to done in Jira itself, Sightline comments on it, marks the team as back and asks for the POD; the map does not change until the POD is recorded. A sector can be searched again; its earlier searches stay on the map and in the log. |
+| Plan for several teams | **Plan N teams** (2, 3 or 4 on the page) picks the best sector, assumes that team finds nobody, re-ranks and picks again. It shows each team's chance of a find and the running chance for the plan. **Assign all N** creates the assignments. Sectors with a team out are skipped and a sector with a confirmed lead goes first. |
+| Probability map | A pre-rendered basemap image (training mission) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, and an overlay with sector lines, detections (dots), reports (diamonds) and the last known point. Two layers: where the person may be, and what was searched. |
+| Recommendations | **Where to search next** ranks sectors by probability of success (POS = POA × team POD, with team POD 60%) and shows the top sector with its numbers and two alternatives. Confirmed people and credible leads come first until a team has searched that sector. |
+| Person found | **Person found** ends the search. It records who marked it, the sector, the detection or report that led there, the time from mission start, the number of teams sent and the search effort so far. After that no assignments or reports can be created and the drone sweep stops. |
+| After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the last 60 log entries with who and when, and the method and its limits. |
+| Search Coordinator | A Rovo agent with ten actions on the same backend as the buttons. |
+
+Every action on the page and on the issue panel first checks the signed-in user's own permissions in the
+project, as that user: viewing needs Browse projects, changing the mission needs Create issues, and
+resetting a training mission needs Delete issues. The workflow steps (assignee, status changes, links)
+are best effort: on a project where one of them is not possible, it is skipped and the mission carries on.
 
 ### The Search Coordinator agent
 
-| Action | Kind | What it does |
+| Action | Changes anything? | What it does |
 |---|---|---|
-| `get-situation` | read | Mission summary: sweep progress, review backlog, confirmed leads, open assignments, the top recommendation. |
-| `get-detections` | read | Detections and reports, filterable by decision, with confidence, sector and distance and direction from the LKP. |
-| `get-probability-map` | read | Every sector's POA and cumulative POD, and the probability outside the map. |
-| `propose-assignment` | read | The best next sector for a team of a given POD, with the numbers and the runners-up. |
-| `create-assignment` | write | Creates the assignment issue. Rovo asks a person to approve first. |
-| `record-decision` | write | Records Person / Not a person / Unsure on a detection or report. |
-| `report-sighting` | write | Files a field report at a point on the map. |
-| `write-after-action-report` | write | Writes the after-action report issue. |
+| `get-situation` | No | Mission summary: last known point, sweep progress, detections by decision, confirmed sightings, top detections needing review, assignments, teams sent, search effort so far, and the recommended next sector with its reason. |
+| `get-detections` | No | Detections and field reports, filterable by decision, with confidence, sector, location, and distance and direction from the last known point. |
+| `get-probability-map` | No | Every sector's POA and cumulative POD, most likely first, with any open assignment and the probability outside the map. |
+| `propose-assignment` | No | The best next sector for a team of a given POD (default 60%), with the reason in numbers and two alternatives. |
+| `plan-teams` | No | Where to send 1 to 6 teams at once: each sector's POA, POD so far, that team's chance of a find and the plan's running total. |
+| `mark-person-found` | Yes | Records that the person was found, from a detection, a report or a sector. Ends the search and comments on the detection's issue. |
+| `create-assignment` | Yes | Creates the assignment issue for one sector. |
+| `record-decision` | Yes | Records confirmed, dismissed or unsure on a detection or report, by id or issue key. |
+| `report-sighting` | Yes | Files a field report (sighting or clue) at a latitude and longitude. |
+| `write-after-action-report` | Yes | Writes the after-action report issue. |
 
-Every action checks first, as the signed-in user, that they can browse the project (and create issues, for
-writes), because the agent's inputs come from a language model. The agent's prompt tells it to use the
-actions and never invent numbers, to give its reasons, to propose and wait for approval, and never to call
-an area empty. Write actions are marked on the issue as done "through the Rovo agent".
+The actions that change something are declared with the `CREATE` or `UPDATE` verb, so Rovo asks the
+person to approve each one. Every action checks first, as the signed-in user, that they can browse the
+project (and create issues, for the actions that change something), because the agent's inputs come
+from a language model. The agent's prompt tells it to use the actions and never invent numbers, to give
+its reasons, to propose and wait for approval, and never to call an area empty. What the agent did is
+marked on the issue: "through the Rovo agent" on a decision, and "approved the Rovo agent's proposal"
+on an assignment.
 
 ## How it works
 
 ```
-Jira project page (UI Kit) ─┐
-Jira issue panel (UI Kit) ──┼─► resolver ─┐
-Rovo agent actions ─────────┘             ├─► mission.js ─► Jira REST (issues, comments, attachments, properties)
-                                          │        │
-                                          │        └──────► Forge KVS (mission state, decisions, assignments)
-                                          └─► searchmap.js / scenario.js (pure functions, unit tested)
+Jira project page (Custom UI, React, ui/) --+
+Jira issue panel "Sightline" (UI Kit) ------+--> resolver --+
+Rovo agent actions (src/rovo.js) ---------------------------+
+Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> Jira REST (issues, comments,
+                                                            |        |          attachments, properties,
+                                                            |        |          transitions, assignee, links)
+                                                            |        +--------> Forge KVS (mission, decisions,
+                                                            |                   assignments)
+                                                            +--> searchmap.js / scenario.js (pure functions)
 ```
 
-- Everything runs inside Forge. The app makes no calls outside Atlassian, so Forge marks it eligible for
-  **Runs on Atlassian**. There is no backend to go down while you test.
+- Everything runs inside Forge. The app makes no network requests outside Atlassian: the manifest
+  declares no external addresses and no remote backend.
+- The project page is a Custom UI React app in `ui/`, built with Vite to `ui/dist`, which is committed.
+  The training mission's basemap is two pre-rendered images bundled with the page, so no map tiles are
+  fetched. The issue panel is UI Kit.
 - The training mission's detections, frame footprints and photo crops are bundled with the app
   (`src/data/training-mission.js`), so the replay works on any site.
-- State lives in Forge storage, keyed by project. Records are read by key rather than by storage query, so
-  a decision shows on the map the moment it is made.
-- Jira is the record. Detections, reports, assignments and the after-action report are standard Jira tasks
-  with labels and issue properties: no custom fields, issue types or project setup.
+- State lives in Forge storage, keyed by project: one mission record, one record per detection or
+  report, one per sector assignment. Records are read by key, so a decision shows on the map the moment
+  it is made. The probability map is not stored; it is recomputed from these records on every read.
+- Jira is the record. Detections, reports, assignments and the after-action report are standard Jira
+  tasks with labels and issue properties: no custom fields, issue types or project setup.
 
-**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, eight `action` modules, `function`.
-**Scopes:** `read:jira-work`, `write:jira-work`, `storage:app`.
+**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, ten `action` modules, one
+`trigger` (`avi:jira:updated:issue`, which notices an assignment moved to done in Jira), `function`.
+
+**Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user`, `storage:app`. `read:jira-user` is
+used to show display names in the decision log.
 
 ### The search model
 
@@ -125,20 +166,45 @@ When a search finds nobody, Bayes' rule moves probability away from what was sea
 p_i ← p_i (1 − pod_i) / (1 − Σ_j p_j pod_j)
 ```
 
-Three things count as a search that found nobody: photo coverage flown by the drone, a detection reviewed
-as Not a person (POD 0.9 for its cells), and a team assignment at its reported POD. Updates commute, so the
-order decisions arrive in does not change the map. A cell never reaches zero, which is why Sightline reports
-cumulative POD per sector instead of calling it empty.
+Three things count as a search that found nobody: photo coverage flown by the drone, a drone detection
+reviewed as Not a person (POD 0.9 for its cells), and a team assignment at its reported POD. Independent
+looks at a cell combine as 1 minus the product of their misses. Two rules keep the credit honest:
+
+- Review credit is counted once per photo and cell. Two dismissed detections from the same photo that
+  share a cell credit it once; detections from different photos are separate looks.
+- A cell's cumulative POD is capped at 95%, however many times it is searched.
+
+When a sector is searched again, its earlier searches stay on the map and in the decision log. Updates
+commute, so the order decisions arrive in does not change the map. A cell never reaches zero, which is
+why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 21 tests with Node's built-in test runner and no other dependencies:
+`npm test` runs 47 tests with Node's built-in test runner. The mission tests run against in-memory
+stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
+needed.
 
 - **Search map (12):** the map always sums to 1; a known case matches Bayes' rule by hand; searches commute;
-  POD 0 changes nothing; a cell never reaches zero below POD 1; inputs are never changed; sector POA and
-  cumulative POD; ranking skips open assignments; the bundled training mission is consistent.
+  POD 0 changes nothing; a cell never reaches zero below POD 1; inputs are never changed; bad input is
+  rejected; sector POA and cumulative POD; ranking skips open assignments; the bundled training mission
+  is consistent.
 - **Real-mission maps (6):** the prior holds 90% and peaks at the last known point; the grid is centred
-  and the right size; bad input is rejected with a readable message; sector centres and bearings.
+  and the right size; a wider travel distance spreads the prior; bad input is rejected with a readable
+  message; sector centres and bearings.
+- **Plans and search credit (11):** a plan sends each team to a different sector; the first pick is the
+  current top recommendation; the running chance equals the exact chance of a find and never falls;
+  `exclude` and `first` are respected; planning never changes its inputs; repeated looks combine as a
+  product of misses up to the POD cap; one photo credits a shared cell once.
+- **Mission, resolvers and agent (15):** an assignment is assigned to its creator, moved to in progress
+  and linked to the sector's pending detections; decisions move the detection's issue; a site where
+  transitions, assignees and links all fail still runs the mission; marking the person found, from a
+  detection or from a sector, ends the search and shows in the page data, the agent's answers and the
+  after-action report; an open search is reported as still open; searching a sector again keeps the
+  earlier search and stays under the cap; two pages releasing the same sweep wave create its issues
+  once; moving an assignment to done in Jira marks the team back and asks for the POD without changing
+  the map; UI resolvers check the user's project permissions; a passed
+  check is reused for a short while; Forge's consent prompt is let through; the `plan-teams` and
+  `mark-person-found` agent actions.
 - **Does the recommendation help? (3):** an exact comparison of three ways to send teams at POD 0.6, one
   sector per team. *Sightline* re-ranks on the updated map before every team, as the app recommends;
   *static* ranks sectors once by starting probability; *sweep* goes A1, A2, … D4. The chance the person
@@ -160,29 +226,43 @@ business project, the after-action report, and End mission.
 
 ## Limits
 
-- The training mission replays real aerial photos (HERIDAL) on a **simulated flight path**. Sightline has
-  not been used on a real search or in a field trial.
-- The detector that produced the training detections runs outside this app, in the original
-  [Sightline](https://github.com/Drivera0/sightline) project. This app does not run detection on new photos;
-  that would need either an external backend or a detector small enough to run inside Forge.
-- The map is only as good as its inputs. POD values are estimates entered by people, and the starting map
-  is a simple distance falloff, not a lost-person-behaviour model by subject category.
-- One mission per project at a time.
+- The training data is real aerial test photos (HERIDAL) placed on a **simulated flight path** on a map
+  of Mount Seymour, British Columbia. The photos were taken elsewhere, for research. No real person is
+  missing.
+- Sightline has not been used on a real search or in a field trial.
+- Person detection on new photos is not part of this app. The detector that produced the training
+  detections runs outside it, in the original [Sightline](https://github.com/Drivera0/sightline) project.
+  A real mission in this app works from field reports and team searches.
+- The app makes no outside network requests.
+- The map is only as good as its inputs. POD values are estimates entered by people, chosen from 30%,
+  50%, 70% or 90%. The starting map is a simple distance falloff, not a lost-person-behaviour model by
+  subject category. Recommendations and plans assume a team POD of 60%.
+- One mission per project at a time. Once the person is marked found, the search cannot be reopened;
+  start a new mission to search again.
 - Ending a real mission keeps its issues but removes the map, so write the after-action report first.
+- The Jira workflow steps depend on the project: if its workflow has no transition to an in-progress or
+  done status from where the issue is, or the assignee or link cannot be set, that step is skipped.
 
 ## Built during Codegeist 2026
 
 Everything in this repository was written during the submission period, starting Dec 18, 2026. It builds on
 the separate [Sightline](https://github.com/Drivera0/sightline) project (tag `codegeist-start`) for the
-training data only: no code was copied. See [PROVENANCE.md](PROVENANCE.md) for exactly what was reused and
-under which licence. Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md).
+training data and the basemap images only: no code was copied. See [PROVENANCE.md](PROVENANCE.md) for
+exactly what was reused and under which licence. Privacy policy: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Development
 
 ```sh
-npm install
+npm install                               # backend, issue panel and test dependencies
 npm test
+
+cd ui && npm install && npm run build     # builds the project page to ui/dist
+cd ..
+
 forge lint
 forge deploy
 forge install
 ```
+
+Build the UI before `forge deploy` whenever anything in `ui/src` changed: the manifest serves the project
+page from `ui/dist`, and that folder is committed so a deploy from a fresh clone works without a build.

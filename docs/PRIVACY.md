@@ -16,8 +16,10 @@ photos and plan which areas to search next. It is built and maintained by an ind
 
 - **Inside your Jira site.** Detections, sector assignments and the decision log (who confirmed, dismissed or
   marked an area searched, and when) are stored as Jira issues, issue properties and comments in your project.
-- **In Forge storage.** Mission settings and the search probability map are stored in the app's Forge storage,
-  which is hosted by Atlassian on its Forge platform.
+- **In Forge storage.** Mission settings, field reports, and the record of each decision and search result
+  (with the Atlassian account ID of the person who made it) are stored in the app's Forge storage, which is
+  hosted by Atlassian on its Forge platform. The probability map is worked out from these records each time
+  it is shown; it is not stored.
 - The app does not copy Atlassian account IDs, names or email addresses to any system outside Atlassian.
 
 ## Nothing leaves Atlassian
@@ -30,7 +32,6 @@ missions use sample photos bundled with the app. Person detection on new photos 
 - The app's **Reset mission** button deletes the issues and data the app created for a training mission.
 - Uninstalling the app removes its Forge storage, as described in Atlassian's Forge documentation.
 - Data stored as ordinary Jira issues and comments stays in your site until you delete it.
-- To ask for deletion of photos held by the detection service, use the contact below.
 
 ## What the app does not do
 
