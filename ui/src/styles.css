@@ -1858,3 +1858,27 @@ abbr[title] {
   color: var(--text-2);
   text-align: center;
 }
+.briefing {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card-2, var(--card));
+  font-size: 13px;
+  line-height: 19px;
+  animation: rise 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.briefing p {
+  margin: 0 0 8px;
+  user-select: text;
+}
+.briefing div {
+  display: flex;
+  gap: 6px;
+}
+.inspect .act {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}

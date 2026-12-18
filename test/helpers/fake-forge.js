@@ -57,6 +57,7 @@ export function install(projectKey = "SAR") {
     const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
     site.calls.push(`${method} ${path}`);
     let m;
+    if (path === "/rest/api/3/serverInfo") return respond(200, { baseUrl: "https://example.atlassian.net" });
     if (path.includes("/createmeta/")) return respond(200, { issueTypes: [{ id: "10001", name: "Task", subtask: false }] });
     if (method === "POST" && path === "/rest/api/3/issue") {
       const key = `${projectKey}-${site.nextIssue++}`;

@@ -38,6 +38,7 @@ export default function App() {
   const [wroteReport, setWroteReport] = useState(false);
   const [sweepStalled, setSweepStalled] = useState(null);
   const [plan, setPlan] = useState(null);
+  const [briefing, setBriefing] = useState(null); // { sector, text } radio briefing for the selected sector
   const [importDlg, setImportDlg] = useState(null); // { text, result }
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
   const releasing = useRef(false);
@@ -530,7 +531,40 @@ export default function App() {
                   ) : (
                     <IssueLink k={sel.assignment.issueKey} />
                   )}
+                  <Btn
+                    kind="ghost"
+                    busy={busy === `brief-${sel.sector}`}
+                    disabled={!free}
+                    title="A briefing for the team going to this sector, ready to read over the radio"
+                    onClick={async () => {
+                      const b = await run(`brief-${sel.sector}`, () => call('teamBriefing', { sector: sel.sector }), false);
+                      if (b?.radioBriefing) setBriefing({ sector: sel.sector, text: b.radioBriefing });
+                    }}
+                  >
+                    Team briefing
+                  </Btn>
                 </div>
+                {briefing?.sector === sel.sector && (
+                  <div className="briefing" role="region" aria-label={`Radio briefing for sector ${sel.sector}`}>
+                    <p>{briefing.text}</p>
+                    <div>
+                      <Btn
+                        kind="ghost"
+                        onClick={() =>
+                          navigator.clipboard?.writeText(briefing.text).then(
+                            () => toast('Briefing copied.'),
+                            () => toast('Copy is blocked here. Select the text and copy it.'),
+                          )
+                        }
+                      >
+                        Copy
+                      </Btn>
+                      <Btn kind="ghost" onClick={() => setBriefing(null)}>
+                        Close
+                      </Btn>
+                    </div>
+                  </div>
+                )}
                 {!found && sel.assignment && sel.assignment.status !== 'searched' ? (
                   <div className="podrow">
                     <span>{sel.assignment.returned ? 'Marked done in Jira. How thoroughly did they search:' : 'Team back? How thoroughly did they search:'}</span>

@@ -663,3 +663,39 @@ test("a real mission imports detections from any detector and reviews them like 
   await mission.startTraining(t.projectKey, ME);
   await assert.rejects(mission.importDetections(t.projectKey, ME, "1,2,0.5"), /training mission has its own detections/);
 });
+
+test("the training score counts the first call, so changing it after the label shows cannot raise it", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  let m = await mission.getMission(P);
+  // Find a detection that is not a labelled person by deciding and reading the revealed label.
+  let wrong = null;
+  for (const d of m.detections.filter((x) => x.source === "drone" && x.issueKey)) {
+    await mission.decide(P, d.issueKey, "confirmed", ME);
+    const now = (await mission.getMission(P)).detections.find((x) => x.id === d.id);
+    if (now.labelledPerson === false) {
+      wrong = now;
+      break;
+    }
+  }
+  assert.ok(wrong, "the first wave has a detection that is not a labelled person");
+  m = await mission.getMission(P);
+  const before = m.scorecard.correct;
+  assert.ok(m.scorecard.falseAlarms >= 1);
+  await mission.decide(P, wrong.issueKey, "dismissed", ME);
+  m = await mission.getMission(P);
+  assert.equal(m.scorecard.correct, before, "flipping the call after seeing the label does not change the score");
+  assert.equal(m.scorecard.changedAfterLabel, 1);
+  assert.equal(m.detections.find((d) => d.id === wrong.id).decision, "dismissed", "the record keeps the changed call");
+});
+
+test("after-action report links are absolute, so they open from anywhere", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const r = await mission.createAfterActionReport(P, ME);
+  const key = r.issueKey ?? r.key ?? r;
+  const desc = site.text(typeof key === "string" ? key : [...site.issues.keys()].pop(), "description");
+  assert.doesNotMatch(desc, /"href":"\/browse\//);
+});

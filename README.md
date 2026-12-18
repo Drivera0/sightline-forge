@@ -94,7 +94,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Probability map | A pre-rendered basemap image (training mission) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, and an overlay with sector lines, detections (dots), reports (diamonds) and the last known point. Two layers: where the person may be, and what was searched. |
 | Recommendations | **Where to search next** ranks sectors by probability of success (POS = POA × team POD, with team POD 60%) and shows the top sector with its numbers and two alternatives. Confirmed people and credible leads come first until a team has searched that sector. |
 | Person found | **Person found** ends the search. It records who marked it, the sector, the detection or report that led there, the time from mission start, the number of teams sent and the search effort so far. After that no assignments or reports can be created and the drone sweep stops. |
-| Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to a published human reference (about 59% precision and 68% recall for an average person searching whole photos by eye, as quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). The after-action report includes the score. |
+| Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to a published human reference (about 59% precision and 68% recall for an average person searching whole photos by eye, as quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). The after-action report includes the score. | The score counts each detection's first Person or Not a person call; a call changed after the label shows stays on the record and is counted separately as changed, so it cannot raise the score.
 | After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the training score (training only), the last 60 log entries with who and when, and the method and its limits. |
 | Live page | While the page is open and idle it checks the mission every 10 seconds, so a change made elsewhere (a Rovo approval, an assignment moved to done on the board, a teammate's review) shows up with the map moving and a note saying what changed. |
 | Search Coordinator | A Rovo agent with twelve actions on the same backend as the buttons. |
@@ -188,7 +188,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 54 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 56 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
@@ -240,7 +240,11 @@ business project, the after-action report, and End mission.
 - Sightline has not been used on a real search or in a field trial.
 - Person detection on new photos is not part of this app. The detector that produced the training
   detections runs outside it, in the original [Sightline](https://github.com/Drivera0/sightline) project.
-  A real mission in this app works from field reports and team searches.
+  A real mission in this app works from field reports, team searches and detections imported from any
+  detector's output (CSV or JSON).
+- A dismissed photo detection credits the cells around it at a review POD of 0.9: a person looked closely
+  at that crop and saw nobody. That is an assumption about a careful reviewer on a clear photo; under
+  trees or in poor light a real review is worth less, and the setting should be lower.
 - The app makes no outside network requests.
 - The map is only as good as its inputs. POD values are estimates entered by people, chosen from 30%,
   50%, 70% or 90%. The starting map is a simple distance falloff, not a lost-person-behaviour model by

@@ -27,6 +27,16 @@ const json = (body, method = 'POST') => ({
   body: JSON.stringify(body),
 });
 
+/** The site's base URL (https://example.atlassian.net), for links that work wherever an issue is shown. Empty if unknown. */
+export async function siteUrl() {
+  try {
+    const info = await call(route`/rest/api/3/serverInfo`);
+    return String(info?.baseUrl ?? '').replace(/\/$/, '');
+  } catch {
+    return '';
+  }
+}
+
 /** A standard (non-subtask) issue type for the project: Task if it exists. */
 export async function pickIssueType(projectKey) {
   const res = await call(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes?maxResults=50`);

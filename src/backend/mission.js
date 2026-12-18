@@ -224,6 +224,7 @@ async function snapshot(projectKey) {
         decision: rec.decision ?? 'pending',
         decidedBy: rec.decidedBy ?? null,
         decidedAt: rec.decidedAt ?? null,
+        firstDecision: rec.firstDecision ?? null,
         reportedBy: det.reportedBy ?? null,
         reportedAt: det.reportedAt ?? null,
       };
@@ -315,7 +316,10 @@ function reasonFor(r) {
  */
 function scorecardOf(scn, detections) {
   if (scn.kind !== 'training') return null;
-  const drone = detections.filter((d) => d.source === 'drone' && trainingDetections.get(d.id)?.truePerson !== undefined);
+  // Scored on each detection's first Person / Not a person call (see decide).
+  const drone = detections
+    .filter((d) => d.source === 'drone' && trainingDetections.get(d.id)?.truePerson !== undefined)
+    .map((d) => ({ ...d, changedTo: d.firstDecision && d.firstDecision !== d.decision ? d.decision : null, decision: d.firstDecision ?? d.decision }));
   const truth = (d) => trainingDetections.get(d.id).truePerson;
   const decided = drone.filter((d) => d.decision === 'confirmed' || d.decision === 'dismissed');
   const n = (pred) => decided.filter(pred).length;
@@ -331,6 +335,7 @@ function scorecardOf(scn, detections) {
     falseAlarms,
     rightlyDismissed,
     unsure: drone.filter((d) => d.decision === 'unsure').length,
+    changedAfterLabel: drone.filter((d) => d.changedTo).length,
     precision: found + falseAlarms ? found / (found + falseAlarms) : null,
     recall: found + missed ? found / (found + missed) : null,
     // Ids of decided detections whose label differs from the decision, to go back and look.
@@ -924,7 +929,10 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
   const prev = previous ?? { issueKey };
   if (prev.decision === decision) return getIssueView(projectKey, issueKey);
   const at = new Date().toISOString();
-  await kvs.set(key, { ...prev, issueKey, decision, decidedBy: accountId, decidedAt: at, ...(via ? { via } : {}) });
+  // The training score counts the first Person / Not a person call: the label shows right after it,
+  // so a changed call afterwards is kept on the record but cannot improve the score.
+  const firstDecision = prev.firstDecision ?? (decision === 'confirmed' || decision === 'dismissed' ? decision : undefined);
+  await kvs.set(key, { ...prev, issueKey, decision, decidedBy: accountId, decidedAt: at, ...(firstDecision ? { firstDecision } : {}), ...(via ? { via } : {}) });
 
   const det = detailOf(prop.id, prev);
   const reviewPod = Math.min(scenarioOf(mission).params.reviewPod, scenarioOf(mission).params.podCap);
@@ -1288,7 +1296,8 @@ export async function createAfterActionReport(projectKey, accountId, via) {
   const found = s.found;
   const decidedTimes = detections.filter((d) => d.decidedAt && d.decision === 'confirmed').map((d) => d.decidedAt).sort();
   const mention = (id) => (id ? jira.adf.mention(id) : jira.adf.text('unknown'));
-  const issueLink = (k) => (k ? jira.adf.text(k, [{ type: 'link', attrs: { href: `/browse/${k}` } }]) : jira.adf.text('-'));
+  const base = await jira.siteUrl();
+  const issueLink = (k) => (k ? jira.adf.text(k, [{ type: 'link', attrs: { href: `${base}/browse/${k}` } }]) : jira.adf.text('-'));
   const sectors = sectorLabels(map.sectorsPerSide).sort((a, b) => poa[b] - poa[a]);
   const top = s.ranked[0];
   const score = scorecardOf(scn, detections);
