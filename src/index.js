@@ -34,3 +34,4 @@ export async function onIssueUpdated(event) {
     console.warn(`issue update not handled: ${e.message}`);
   }
 }
+export { getAvailableSearchers } from './rovo-twg.js';

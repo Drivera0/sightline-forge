@@ -11,6 +11,7 @@ import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
 import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard, StrategyCard } from './panels.jsx';
 import GeoJsonImport from './GeoJsonImport.jsx';
+import WhoCanGo from './WhoCanGo.jsx';
 
 const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 let toastId = 0;
@@ -698,6 +699,7 @@ export default function App() {
           )}
           <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} onFound={data.found ? null : openFound} />
           <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} plan={plan} onPlan={makePlan} onAssignPlan={assignPlan} onClearPlan={() => setPlan(null)} />
+          <WhoCanGo />
           {data.scorecard && <Scorecard score={data.scorecard} onSelect={setSelId} />}
           <StrategyCard />
         </div>

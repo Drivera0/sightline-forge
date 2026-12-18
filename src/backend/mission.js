@@ -1090,7 +1090,7 @@ const settle = () => new Promise((r) => setTimeout(r, 150));
  * sector at the same moment; a short claim record, written and read back, lets only one of them
  * create the issue. The loser gets a plain message instead of a second assignment.
  */
-export async function createAssignment(projectKey, sector, accountId, via) {
+export async function createAssignment(projectKey, sector, accountId, via, assignee) {
   const sec = String(sector ?? '').trim().toUpperCase();
   const claimKey = `${asgKey(projectKey, sec)}:claim`;
   const busyMsg = `Sector ${sec} is being assigned by someone else right now. Refresh to see it.`;
@@ -1101,14 +1101,14 @@ export async function createAssignment(projectKey, sector, accountId, via) {
   await settle();
   if ((await kvs.get(claimKey))?.token !== token) throw new Error(busyMsg);
   try {
-    return await createAssignmentClaimed(projectKey, sector, accountId, via);
+    return await createAssignmentClaimed(projectKey, sector, accountId, via, assignee);
   } finally {
     // The claim expires on its own; a failed cleanup must not turn a created assignment into an error.
     await kvs.delete(claimKey).catch((e) => console.warn(`claim cleanup failed: ${e.message}`));
   }
 }
 
-async function createAssignmentClaimed(projectKey, sector, accountId, via) {
+async function createAssignmentClaimed(projectKey, sector, accountId, via, assignee) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
@@ -1175,12 +1175,13 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
     issueKey,
     status: 'open',
     createdBy: accountId,
+    ...(assignee ? { assignee } : {}),
     createdAt: at,
     poaAtAssign: poa,
     ...(via ? { via } : {}),
     ...(earlier.length ? { earlier } : {}),
   });
-  const [, , , ...linked] = await Promise.all([
+  const [, assigned, , ...linked] = await Promise.all([
     jira.addComment(issueKey, [
       jira.adf.p(
         jira.adf.strong('Sightline: '),
@@ -1190,11 +1191,11 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
     ]),
     // Best effort, in the project's own workflow: the issue belongs to whoever sent the team, is in
     // progress while the team is out, and is linked to what is waiting for review in its sector.
-    jira.assign(issueKey, accountId),
+    jira.assign(issueKey, assignee || accountId),
     jira.transitionToCategory(issueKey, 'indeterminate'),
     ...toReview.map((d) => jira.link(issueKey, d.issueKey)),
   ]);
-  return { issueKey, sector: sec, linked: toReview.filter((_, i) => linked[i]).map((d) => d.issueKey) };
+  return { issueKey, sector: sec, assignedTo: assigned ? assignee || accountId : null, linked: toReview.filter((_, i) => linked[i]).map((d) => d.issueKey) };
 }
 
 /**

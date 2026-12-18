@@ -67,8 +67,9 @@ export const proposeAssignment = action(({ payload, projectKey }) => {
 
 export const createAssignment = action(
   async ({ payload, projectKey, accountId }) => {
-    const r = await mission.createAssignment(projectKey, payload.sector, accountId, 'rovo');
-    return { created: true, ...r, message: `Created ${r.issueKey}: search sector ${r.sector}. The team records its POD on that issue when it is back.` };
+    const assignee = typeof payload.assignee === 'string' && /^[A-Za-z0-9:_-]{6,128}$/.test(payload.assignee.trim()) ? payload.assignee.trim() : undefined;
+    const r = await mission.createAssignment(projectKey, payload.sector, accountId, 'rovo', assignee);
+    return { created: true, ...r, message: `Created ${r.issueKey}: search sector ${r.sector}. The team records its POD on that issue when it is back.${r.assignedTo ? '' : ' Jira did not accept the assignee, so nobody is assigned.'}` };
   },
   { write: true },
 );
@@ -220,3 +221,5 @@ export const writeAfterActionReport = action(
   },
   { write: true },
 );
+
+export { action };

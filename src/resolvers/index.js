@@ -7,6 +7,7 @@
  * changing the mission needs Create issues, and resetting a training mission (which deletes its
  * practice issues) needs Delete issues.
  */
+import { availableSearchers } from '../backend/twg.js';
 import ForgeResolver from '@forge/resolver';
 import * as mission from '../backend/mission.js';
 import { checkAccess, isConsentNeeded } from '../backend/access.js';
@@ -70,6 +71,7 @@ resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
 resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(projectOf(context), payload?.teams)));
 resolver.define('preflight', read(({ context }) => preflight(projectOf(context), context.accountId)));
 resolver.define('strategyCheck', read(({ context }) => mission.strategyCheck(projectOf(context))));
+resolver.define('availableSearchers', read(({ context }) => availableSearchers(projectOf(context), context.accountId)));
 
 // ---------- mission page: writes ----------
 
@@ -96,7 +98,7 @@ resolver.define(
 );
 resolver.define(
   'createAssignment',
-  write(({ payload, context }) => mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId)),
+  write(({ payload, context }) => mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId, undefined, typeof payload?.assignee === 'string' ? payload.assignee : undefined)),
 );
 // Create the assignments of a plan in one go: { created: [{ sector, issueKey }], skipped: [{ sector, reason }] }.
 resolver.define('assignPlan', write(({ payload, context }) => mission.assignPlan(projectOf(context), payload?.sectors, context.accountId)));

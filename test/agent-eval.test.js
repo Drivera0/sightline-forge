@@ -9,7 +9,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { install } from "./helpers/fake-forge.js";
 import * as mission from "../src/backend/mission.js";
-import * as rovo from "../src/rovo.js";
+import * as rovoBase from "../src/rovo.js";
+import * as rovoTwg from "../src/rovo-twg.js";
+const rovo = { ...rovoBase, ...rovoTwg };
 
 // Refusals are logged by the code under test; keep the test output readable.
 console.error = () => {};
@@ -52,6 +54,7 @@ const PAYLOADS = (P) => ({
   briefTeam: { projectKey: P },
   getHandover: { projectKey: P, since: "6" },
   getNextSteps: { projectKey: P },
+  getAvailableSearchers: { projectKey: P },
   whatIf: { projectKey: P, sector: "B2", pod: 70 },
   createAssignment: { projectKey: P, sector: "B2" },
   recordDecision: { projectKey: P, detection: "R-01", decision: "unsure" },
@@ -238,7 +241,7 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions } = manifestActions();
-  assert.equal(agentActions.length, 15);
+  assert.equal(agentActions.length, 16);
   assert.deepEqual(Object.keys(actions).sort(), [...agentActions].sort(), "every action module is on the agent");
   const handlers = Object.values(actions).map((a) => a.handler);
   assert.deepEqual([...handlers].sort(), Object.keys(PAYLOADS(P)).sort(), "every action maps to a function in src/rovo.js");

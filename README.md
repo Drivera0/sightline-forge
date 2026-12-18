@@ -102,6 +102,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 | GeoJSON in as well as out | In **Import detections**, paste or choose a GeoJSON export from CalTopo, SARTopo or a GIS tool. Markers with a confidence become detections to review, other markers become clue reports, and tracks and areas stay in the map tool (up to 50 points at a time). |
 | Field reports from the Jira mobile app | Forge panels do not show in the Jira mobile app, but comments do. A team comments on its assignment issue with "POD 70" (or "searched 70%"), "spacing 20 sweep 25", "clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen"; on other issues the line starts with "sightline" or "#sl". Sightline records the search or files the report as that person and answers with one comment: how the sector's chance moved and the next recommended sector. A POD other than 30, 50, 70 or 90 gets help, never a rounded value. A comment delivered twice is recorded once, and the app ignores its own comments. |
 | Reusable search-theory skill and Automation actions | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows: POA, POD and POS, POD from track spacing and sweep width, and never calling an area clear. **What needs doing now** and **Situation** are also offered as Jira Automation actions. |
+| Who can go | A card on the mission page and the agent's **get-available-searchers** list the people the search manager could send, with how many open Sightline assignments each has. The list comes from the user's Atlassian teams in the Teamwork Graph; when the graph is not available it comes from Jira's assignable users, and the card says which. An assignment can then be given to a named person. It never says someone is free or on shift. |
 | Handover | **Handover** shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map** gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
 | Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
@@ -114,7 +115,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to a published human reference (about 59% precision and 68% recall for an average person searching whole photos by eye, as quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). Recall covers only the people the detector flagged for review; the bundle does not record people it never flagged, so this is not end-to-end recall (the detector's own recall on the HERIDAL test set is about 86%). The after-action report includes the score. The score counts each detection's first Person or Not a person call; a call changed after the label shows stays on the record and is counted separately as changed, so it cannot raise the score. |
 | After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the training score (training only), the last 60 log entries with who and when, and the method and its limits. |
 | Live page | While the page is open and idle it checks the mission every 10 seconds, so a change made elsewhere (a Rovo approval, an assignment moved to done on the board, a teammate's review) shows up with the map moving and a note saying what changed. |
-| Search Coordinator | A Rovo agent with fifteen actions on the same backend as the buttons. |
+| Search Coordinator | A Rovo agent with sixteen actions on the same backend as the buttons. |
 
 Every action on the page and on the issue panel first checks the signed-in user's own permissions in the
 project, as that user: viewing needs Browse projects, changing the mission needs Create issues, and
@@ -176,7 +177,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record. Detections, reports, assignments and the after-action report are standard Jira
   tasks with labels and issue properties: no custom fields, issue types or project setup.
 
-**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, fifteen `action` modules, one
+**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, sixteen `action` modules, one
 `trigger` (`avi:jira:updated:issue`, which notices an assignment moved to done in Jira), `function`.
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user`, `storage:app`. `read:jira-user` is
@@ -208,7 +209,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 165 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 167 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
