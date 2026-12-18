@@ -239,7 +239,7 @@ modules:
       name: Brief a search team
       function: brief-team-fn
       actionVerb: GET
-      description: A briefing for a field team going to one sector, ready to read over the radio - location and distance from the last known point, area, chance the person is there, POD so far, detections and reports to check first, and how to report back. Uses the assignment issue the user is viewing when no sector is given.
+      description: Radio-ready briefing for a team going to one sector - location, area, chance the person is there, POD so far, what to check first, how to report back. Uses the assignment issue being viewed if no sector is given.
       inputs:
         projectKey:
           title: Project key
