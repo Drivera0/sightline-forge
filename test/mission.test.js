@@ -492,3 +492,93 @@ test("the after-action report is remembered on the mission, so the page can link
   assert.equal(m.report.issueKey, issueKey);
   assert.ok(m.events.some((e) => e.what === "After-action report written" && e.issueKey === issueKey));
 });
+
+test("Rovo record-search-result closes the sector's assignment at the given POD and moves the map", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  const ctx = { principal: { accountId: ME } }; // the user can arrive as context.principal
+  await mission.startLive(P, ME, LIVE);
+
+  let r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod: 70 }, ctx);
+  assert.match(r.error, /no team assignment/);
+
+  const a = await rovo.createAssignment({ projectKey: P, sector: "B2" }, ctx);
+  assert.equal(a.created, true);
+  r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod: 65 }, ctx);
+  assert.match(r.error, /POD must be one of/);
+
+  r = await rovo.recordSearchResult({ projectKey: P, sector: a.issueKey, pod: 70 }, ctx);
+  assert.equal(r.error, undefined);
+  assert.equal(r.recorded, true);
+  assert.equal(r.sector, "B2");
+  assert.equal(r.pod, "70%");
+  assert.ok(parseFloat(r.chanceHereAfter) < parseFloat(r.chanceHereBefore));
+  const m = await mission.getMission(P);
+  const b2 = m.sectors.find((s) => s.sector === "B2");
+  assert.equal(b2.assignment.status, "searched");
+  assert.ok(m.events.some((e) => e.what === "Sector B2 searched at 70% POD, nobody found" && e.by === ME));
+  assert.match(site.text(a.issueKey), /through the Rovo agent/);
+
+  r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod: 90 }, ctx);
+  assert.match(r.error, /already recorded as searched/);
+});
+
+test("two requests to assign the same sector at once create one assignment", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const results = await Promise.allSettled([
+    mission.createAssignment(P, "C3", ME),
+    mission.createAssignment(P, "C3", "user-2", "rovo"),
+  ]);
+  const ok = results.filter((r) => r.status === "fulfilled");
+  const refused = results.filter((r) => r.status === "rejected");
+  assert.equal(ok.length, 1);
+  assert.equal(refused.length, 1);
+  assert.match(refused[0].reason.message, /being assigned by someone else|already has an open assignment/);
+  const assignments = [...site.issues.values()].filter((i) => /Search sector C3/.test(i.summary ?? i.fields?.summary ?? ""));
+  assert.equal(assignments.length, 1);
+  // The claim is released: the sector can be assigned again once it has been searched.
+  const m = await mission.getMission(P);
+  assert.equal(m.sectors.find((s) => s.sector === "C3").assignment.status, "open");
+});
+
+test("training score: a label stays hidden until someone decides, then the review is scored against it", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  for (let i = 0; i < 6; i++) if ((await mission.releaseNextWave(P)).done) break;
+  let m = await mission.getMission(P);
+  assert.equal(m.scorecard.decided, 0);
+  assert.ok(m.detections.every((d) => d.labelledPerson === undefined), "no label before a decision");
+  assert.ok(!JSON.stringify(m).includes("truePerson"));
+
+  const byId = Object.fromEntries(m.detections.map((d) => [d.id, d]));
+  // From the HERIDAL labels: D-22 and D-07 are people, D-05 and D-23 are not.
+  await mission.decide(P, byId["D-22"].issueKey, "confirmed", ME);
+  await mission.decide(P, byId["D-07"].issueKey, "dismissed", ME); // a miss
+  await mission.decide(P, byId["D-05"].issueKey, "confirmed", ME); // a false alarm
+  await mission.decide(P, byId["D-23"].issueKey, "dismissed", ME);
+  await mission.decide(P, byId["D-13"].issueKey, "unsure", ME);
+  m = await mission.getMission(P);
+  const sc = m.scorecard;
+  assert.equal(sc.decided, 4);
+  assert.equal(sc.correct, 2);
+  assert.equal(sc.found, 1);
+  assert.equal(sc.missed, 1);
+  assert.equal(sc.falseAlarms, 1);
+  assert.equal(sc.unsure, 1);
+  assert.equal(sc.precision, 0.5);
+  assert.equal(sc.recall, 0.5);
+  assert.deepEqual(sc.mistakes.map((x) => x.id).sort(), ["D-05", "D-07"]);
+  const after = Object.fromEntries(m.detections.map((d) => [d.id, d]));
+  assert.equal(after["D-22"].labelledPerson, true);
+  assert.equal(after["D-05"].labelledPerson, false);
+  assert.equal(after["D-13"].labelledPerson, false, "unsure is a decision: the label shows");
+  assert.equal(after["D-11"].labelledPerson, undefined, "still pending: hidden");
+
+  const sit = await mission.situation(P);
+  assert.equal(sit.trainingScore.correct, 2);
+  const report = await mission.createAfterActionReport(P, ME);
+  assert.match(site.text(report.issueKey, "description"), /Training score/);
+});

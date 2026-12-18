@@ -11,6 +11,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR } from './format.js';
+import { animate } from './motion.js';
 import seymourLight from './assets/seymour-light.png';
 import seymourDark from './assets/seymour-dark.png';
 
@@ -40,6 +41,36 @@ function rampColor(stops, t) {
   const f = x - i;
   return stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * f));
 }
+/** Fill an ImageData with one pixel per cell for the probability or the searched layer. */
+function paintCells(img, p, missed, layer, mode) {
+  let max = 0;
+  for (let i = 0; i < p.length; i++) if (p[i] > max) max = p[i];
+  const d = img.data;
+  for (let i = 0; i < p.length; i++) {
+    let rgb;
+    let a;
+    if (layer === 'searched') {
+      rgb = SEARCHED[mode];
+      a = (1 - missed[i]) * 0.78;
+    } else {
+      // Colour follows the square root of relative probability, so mid values are distinguishable;
+      // opacity follows the probability itself, so unlikely ground stays see-through terrain.
+      const rel = max > 0 ? p[i] / max : 0;
+      rgb = rampColor(RAMP[mode], Math.sqrt(rel));
+      a = Math.min(0.82, 0.04 + Math.pow(rel, 0.8) * 0.8);
+    }
+    const o = i * 4;
+    d[o] = rgb[0];
+    d[o + 1] = rgb[1];
+    d[o + 2] = rgb[2];
+    d[o + 3] = Math.round(a * 255);
+  }
+}
+const fmtDelta = (d) => {
+  const a = Math.abs(d);
+  return `${d < 0 ? '\u2212' : '+'}${a < 10 ? a.toFixed(1) : Math.round(a)} pts`;
+};
+
 export const rampCss = (mode) => `linear-gradient(90deg, ${RAMP[mode].map((c) => `rgb(${c.join(',')})`).join(', ')})`;
 
 export const useColorMode = () => {
@@ -65,6 +96,8 @@ export default function MapView({
   onSelectSector,
   onSelectDetection,
   onPick,
+  scanning = false,
+  plan = null,
 }) {
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
   const mode = useColorMode();
@@ -73,33 +106,64 @@ export default function MapView({
   const [tip, setTip] = useState(null);
   const sectors = useMemo(() => Object.fromEntries(data.sectors.map((s) => [s.sector, s])), [data.sectors]);
 
-  // Paint one pixel per cell; the browser's smoothing turns it into a soft heat surface.
+  // Paint one pixel per cell; the browser's smoothing turns it into a soft heat surface. When the
+  // numbers change (a search found nobody, a photo was reviewed) the surface morphs from the old
+  // state to the new one, so the eye sees probability drain out of one place and settle elsewhere.
+  const shown = useRef(null);
   useEffect(() => {
     const cv = canvasRef.current;
-    if (!cv) return;
+    if (!cv) return undefined;
     cv.width = grid.cols;
     cv.height = grid.rows;
     const ctx = cv.getContext('2d');
     const img = ctx.createImageData(grid.cols, grid.rows);
-    const max = Math.max(...p);
-    for (let i = 0; i < p.length; i++) {
-      let rgb;
-      let a;
-      if (layer === 'searched') {
-        const pod = 1 - missed[i];
-        rgb = SEARCHED[mode];
-        a = pod * 0.78;
-      } else {
-        // Colour follows the square root of relative probability, so mid values are distinguishable;
-        // opacity follows the probability itself, so unlikely ground stays see-through terrain.
-        const rel = max > 0 ? p[i] / max : 0;
-        rgb = rampColor(RAMP[mode], Math.sqrt(rel));
-        a = Math.min(0.82, 0.04 + Math.pow(rel, 0.8) * 0.8);
+    const prev = shown.current;
+    const same = prev && prev.p.length === p.length && prev.layer === layer && prev.mode === mode;
+    const fromP = same ? prev.p : p;
+    const fromM = same ? prev.missed : missed;
+    const curP = new Float64Array(p.length);
+    const curM = new Float64Array(p.length);
+    const paint = (t) => {
+      for (let i = 0; i < p.length; i++) {
+        curP[i] = fromP[i] + (p[i] - fromP[i]) * t;
+        curM[i] = fromM[i] + (missed[i] - fromM[i]) * t;
       }
-      img.data.set([rgb[0], rgb[1], rgb[2], Math.round(a * 255)], i * 4);
-    }
-    ctx.putImageData(img, 0, 0);
+      paintCells(img, curP, curM, layer, mode);
+      ctx.putImageData(img, 0, 0);
+      shown.current = { p: Float64Array.from(curP), missed: Float64Array.from(curM), layer, mode };
+    };
+    return animate(same ? 1100 : 0, paint);
   }, [p, missed, layer, mode, grid.cols, grid.rows]);
+
+  // When a sector's chance changes, float the change over it for a moment ("−5.2 pts").
+  const lastPoa = useRef(null);
+  const [deltas, setDeltas] = useState({});
+  useEffect(() => {
+    const now = Object.fromEntries(data.sectors.map((s) => [s.sector, s.poa]));
+    const before = lastPoa.current;
+    lastPoa.current = now;
+    if (!before) return undefined;
+    const moved = {};
+    const stamp = Date.now();
+    for (const [sec, v] of Object.entries(now)) {
+      const d = (v - (before[sec] ?? v)) * 100;
+      if (Math.abs(d) >= 0.1) moved[sec] = { d, id: stamp };
+    }
+    if (!Object.keys(moved).length) return undefined;
+    setDeltas(moved);
+    const t = setTimeout(() => setDeltas({}), 2600);
+    return () => clearTimeout(t);
+  }, [data.sectors]);
+
+  const planRank = useMemo(() => Object.fromEntries((plan ?? []).map((x, i) => [x.sector, i + 1])), [plan]);
+  const found = data.found;
+  const foundAt = useMemo(() => {
+    if (!found) return null;
+    const d = found.detectionId && data.detections.find((x) => x.id === found.detectionId);
+    if (d) return toXY(grid, d.lat, d.lon);
+    const b = sectorBox(n, found.sector);
+    return [b.x + b.w / 2, b.y + b.w / 2];
+  }, [found, data.detections, grid, n]);
 
   const fractions = (e) => {
     const r = wrapRef.current.getBoundingClientRect();
@@ -163,9 +227,43 @@ export default function MapView({
                   {status}
                 </text>
               )}
+              {deltas[s.sector] && (
+                <text
+                  key={`d-${deltas[s.sector].id}`}
+                  className={`delta ${deltas[s.sector].d < 0 ? 'down' : 'up'}`}
+                  x={b.x * 1000 + b.w * 1000 - 14}
+                  y={b.y * 1000 + 38}
+                  textAnchor="end"
+                  fontSize="20"
+                  fontWeight="700"
+                >
+                  {fmtDelta(deltas[s.sector].d)}
+                </text>
+              )}
+              {planRank[s.sector] && (
+                <g className="plan-mark" style={{ animationDelay: `${(planRank[s.sector] - 1) * 160}ms` }}>
+                  <rect x={b.x * 1000 + 8} y={b.y * 1000 + 8} width={b.w * 1000 - 16} height={b.w * 1000 - 16} rx="8" />
+                  <circle cx={b.x * 1000 + b.w * 1000 - 34} cy={b.y * 1000 + b.w * 1000 - 34} r="20" />
+                  <text x={b.x * 1000 + b.w * 1000 - 34} y={b.y * 1000 + b.w * 1000 - 27} textAnchor="middle" fontSize="21" fontWeight="800">
+                    {planRank[s.sector]}
+                  </text>
+                </g>
+              )}
             </g>
           );
         })}
+        {scanning && (
+          <g className="scan" aria-hidden="true">
+            <defs>
+              <linearGradient id="scan-g" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="var(--searched)" stopOpacity="0" />
+                <stop offset="0.8" stopColor="var(--searched)" stopOpacity="0.18" />
+                <stop offset="1" stopColor="var(--searched)" stopOpacity="0.75" />
+              </linearGradient>
+            </defs>
+            <rect className="scan-band" x="0" y="-180" width="1000" height="180" fill="url(#scan-g)" />
+          </g>
+        )}
         {/* Last known point */}
         <g transform={`translate(${lx * 1000} ${ly * 1000})`}>
           <path d="M0 -17 L15 12 L-15 12 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />
@@ -211,7 +309,15 @@ export default function MapView({
             </g>
           );
         })}
+        {foundAt && (
+          <g className="found-rings" transform={`translate(${foundAt[0] * 1000} ${foundAt[1] * 1000})`} aria-hidden="true">
+            {[0, 1, 2].map((k) => (
+              <circle key={k} r="16" style={{ animationDelay: `${k * 0.7}s` }} />
+            ))}
+          </g>
+        )}
       </svg>
+      {scanning && <div className="scan-tag">Drone sweep in progress</div>}
       {picking && <div className="pick-banner">Click the map where it was seen or found</div>}
       {tip?.kind === 'sector' && sectors[tip.sector] && !picking && (
         <div className="tip" style={{ left: tip.left, top: tip.top }}>

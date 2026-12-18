@@ -90,8 +90,10 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Probability map | A pre-rendered basemap image (training mission) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, and an overlay with sector lines, detections (dots), reports (diamonds) and the last known point. Two layers: where the person may be, and what was searched. |
 | Recommendations | **Where to search next** ranks sectors by probability of success (POS = POA × team POD, with team POD 60%) and shows the top sector with its numbers and two alternatives. Confirmed people and credible leads come first until a team has searched that sector. |
 | Person found | **Person found** ends the search. It records who marked it, the sector, the detection or report that led there, the time from mission start, the number of teams sent and the search effort so far. After that no assignments or reports can be created and the drone sweep stops. |
-| After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the last 60 log entries with who and when, and the method and its limits. |
-| Search Coordinator | A Rovo agent with ten actions on the same backend as the buttons. |
+| Training score | In the training mission every drone detection carries its HERIDAL label (whether it overlaps a labelled person), matched when the bundle is built. The label stays on the server until someone decides; then the page says at once whether the call matches, the detections table shows the label, and the **Training score** card gives correct decisions, people missed, false alarms, precision and recall next to the published human baseline (59% precision, 68% recall). The after-action report includes the score. |
+| After-action report | A Jira issue with the outcome (found or still open), a summary, a sector table, confirmed leads, the training score (training only), the last 60 log entries with who and when, and the method and its limits. |
+| Live page | While the page is open and idle it checks the mission every 10 seconds, so a change made elsewhere (a Rovo approval, an assignment moved to done on the board, a teammate's review) shows up with the map moving and a note saying what changed. |
+| Search Coordinator | A Rovo agent with eleven actions on the same backend as the buttons. |
 
 Every action on the page and on the issue panel first checks the signed-in user's own permissions in the
 project, as that user: viewing needs Browse projects, changing the mission needs Create issues, and
@@ -110,6 +112,7 @@ are best effort: on a project where one of them is not possible, it is skipped a
 | `mark-person-found` | Yes | Records that the person was found, from a detection, a report or a sector. Ends the search and comments on the detection's issue. |
 | `create-assignment` | Yes | Creates the assignment issue for one sector. |
 | `record-decision` | Yes | Records confirmed, dismissed or unsure on a detection or report, by id or issue key. |
+| `record-search-result` | Yes | Records a returned team's POD (30, 50, 70 or 90%) for a sector or assignment issue, closes the assignment and reports how the sector's probability moved. |
 | `report-sighting` | Yes | Files a field report (sighting or clue) at a latitude and longitude. |
 | `write-after-action-report` | Yes | Writes the after-action report issue. |
 
@@ -180,7 +183,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 48 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 51 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 

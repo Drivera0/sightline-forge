@@ -6,7 +6,11 @@ detections with base64 photo crops. The app ships this file, so a training missi
 backend.
 
 Usage:
-    python3 scripts/build_training_mission.py /path/to/sightline/web/public/cache/demo
+    python3 scripts/build_training_mission.py /path/to/sightline/web/public/cache/demo [/path/to/heridal_test_split.zip]
+
+With the HERIDAL test split (YOLO labels), each detection also gets "truePerson": whether it overlaps
+a labelled person (IoU >= TRUTH_IOU, or its centre inside a labelled box). The app keeps that answer
+on the server and shows it only after someone has decided, to score the review in training.
 
 Only standard-library code plus Pillow. The input is read, never changed.
 """
@@ -18,6 +22,7 @@ import io
 import json
 import math
 import sys
+import zipfile
 from pathlib import Path
 
 from PIL import Image
@@ -40,6 +45,37 @@ CROP_PX = 220
 CROP_MARGIN = 2.2  # crop side = box side x margin, so the person is shown with context
 
 M_PER_DEG_LAT = 111_320.0
+# A detection counts as the labelled person when its box overlaps a label this much (VOC uses 0.5;
+# person boxes are about 50 px, so a looser match plus a centre test is fairer to small boxes).
+TRUTH_IOU = 0.3
+
+
+def iou(a, b) -> float:
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def load_truth(zip_path: Path | None, images: set[str]) -> dict[str, list[tuple[float, float, float, float]]]:
+    """Labelled person boxes in source-image pixels, for the HERIDAL test images the mission uses."""
+    if zip_path is None:
+        return {}
+    out = {}
+    with zipfile.ZipFile(zip_path) as z:
+        for name in sorted(images):
+            stem = name.rsplit(".", 1)[0]
+            with z.open(f"test/images/{name}") as fh:
+                w, h = Image.open(io.BytesIO(fh.read())).size
+            boxes = []
+            for line in z.read(f"test/labels/{stem}.txt").decode().split("\n"):
+                parts = line.split()
+                if len(parts) == 5:
+                    cx, cy, bw, bh = (float(p) for p in parts[1:])
+                    boxes.append(((cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h))
+            out[name] = boxes
+    return out
 
 
 def m_per_deg_lon(lat: float) -> float:
@@ -96,7 +132,7 @@ def clip(poly: list[tuple[float, float]], x0: float, y0: float, x1: float, y1: f
     return pts
 
 
-def main(src: Path, out: Path) -> None:
+def main(src: Path, out: Path, labels: Path | None = None) -> None:
     survey = json.loads((src / "survey.json").read_text())
     detections = json.loads((src / "detections.json").read_text())
     lkp = survey["area"]["lkp"]
@@ -118,6 +154,7 @@ def main(src: Path, out: Path) -> None:
     # Detections, in flight order.
     frames = survey["frames"]
     frame_index = {f["id"]: f for f in frames}
+    truth = load_truth(labels, {f["source"]["image"] for f in frames})
     dets = []
     for frame_id in sorted(detections["frames"]):
         for d in detections["frames"][frame_id]:
@@ -150,6 +187,14 @@ def main(src: Path, out: Path) -> None:
             int(min(img.height, cy + side / 2)),
         )
         crop = img.crop(box).resize((CROP_PX, CROP_PX), Image.LANCZOS)
+        true_person = None
+        if truth:
+            fsrc = frame_index[frame_id]["source"]
+            gbox = (x0 + fsrc["x0"], y0 + fsrc["y0"], x1 + fsrc["x0"], y1 + fsrc["y0"])
+            gcx, gcy = (gbox[0] + gbox[2]) / 2, (gbox[1] + gbox[3]) / 2
+            true_person = any(
+                iou(gbox, t) >= TRUTH_IOU or (t[0] <= gcx <= t[2] and t[1] <= gcy <= t[3]) for t in truth.get(fsrc["image"], [])
+            )
         buf = io.BytesIO()
         crop.save(buf, "JPEG", quality=82)
 
@@ -165,6 +210,7 @@ def main(src: Path, out: Path) -> None:
                 "sector": sector,
                 "cells": sorted(cells),
                 "crop": base64.b64encode(buf.getvalue()).decode("ascii"),
+                **({"truePerson": true_person} if true_person is not None else {}),
             }
         )
 
@@ -226,9 +272,16 @@ def main(src: Path, out: Path) -> None:
     )
     size_kb = out.stat().st_size / 1024
     print(f"{len(out_dets)} detections, {len(waves)} waves, {n}x{n} grid, wrote {out} ({size_kb:.0f} KiB)")
+    if truth:
+        hits = sum(1 for d in out_dets if d.get("truePerson"))
+        print(f"ground truth: {hits} of {len(out_dets)} detections are labelled people")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    main(Path(sys.argv[1]), Path(__file__).resolve().parent.parent / "src" / "data" / "training-mission.js")
+    main(
+        Path(sys.argv[1]),
+        Path(__file__).resolve().parent.parent / "src" / "data" / "training-mission.js",
+        Path(sys.argv[2]) if len(sys.argv) == 3 else None,
+    )

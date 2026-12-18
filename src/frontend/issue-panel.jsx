@@ -144,13 +144,18 @@ const Assignment = ({ view, busy, act }) => (
   <Stack space="space.150">
     <Inline space="space.100" alignBlock="center">
       <Strong>Search sector {view.sector}</Strong>
-      <Lozenge appearance={view.status === 'searched' ? 'success' : 'inprogress'}>
-        {view.status === 'searched' ? `Searched at ${pct(view.pod)} POD` : 'Open'}
+      <Lozenge appearance={view.status === 'searched' ? 'success' : view.returned ? 'moved' : 'inprogress'}>
+        {view.status === 'searched' ? `Searched at ${pct(view.pod)} POD` : view.returned ? 'Team back, result needed' : 'Team out'}
       </Lozenge>
     </Inline>
     <Text>
       Now: {pct(view.poa)} chance the person is in {view.sector}; searched so far to {pct(view.coverage)} POD.
     </Text>
+    {view.returned && (
+      <SectionMessage appearance="warning" title="The team is back. Record their result.">
+        <Text>This assignment was moved to done in Jira, but the map has not changed yet: it needs to know how thoroughly the team searched.</Text>
+      </SectionMessage>
+    )}
     {view.status !== 'searched' ? (
       <Stack space="space.100">
         <Text>When the team reports back with nobody found, record how thoroughly they searched:</Text>

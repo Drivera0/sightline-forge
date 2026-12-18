@@ -7,7 +7,7 @@ import { call, seedCrop, crop } from './api.js';
 import { pct, coord } from './format.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
-import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner } from './panels.jsx';
+import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard } from './panels.jsx';
 
 const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 let toastId = 0;
@@ -92,6 +92,33 @@ export default function App() {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Stay live: while the page is visible and idle, fetch the mission every 10 seconds, so a change
+  // made elsewhere (an approval in Rovo chat, an assignment moved to Done on the board, a teammate's
+  // review) shows up here on its own, with the map morphing and a note saying what happened.
+  const idle = useRef(true);
+  idle.current = !busy && !deciding && !releasing.current;
+  useEffect(() => {
+    if (!data?.started) return undefined;
+    const t = setInterval(async () => {
+      if (document.visibilityState !== 'visible' || !idle.current) return;
+      const before = prev.current?.events?.[0]?.at ?? '';
+      const order = ++asked.current;
+      try {
+        const fresh = await call('getMission');
+        if (!idle.current) return; // the user acted meanwhile: their own refresh will follow
+        const news = (fresh?.events ?? []).filter((e) => e.at > before);
+        apply(fresh, news.length > 0, order);
+        if (news.length && before) {
+          const e = news[0]; // events are newest first
+          toast(`Updated from Jira: ${e.what}${news.length > 1 ? ` (and ${news.length - 1} more)` : ''}.`, e.issueKey ? { issueKey: e.issueKey } : undefined);
+        }
+      } catch {
+        // A missed poll is harmless; the next one tries again.
+      }
+    }, 10000);
+    return () => clearInterval(t);
+  }, [data?.started, apply, toast]);
 
   // Release the remaining drone sweep waves one by one, so detections arrive as a live flight's would.
   // It stops when the mission is reset or ended, retries a failed wave, and can be resumed by hand.
@@ -179,6 +206,19 @@ export default function App() {
     try {
       const fresh = await call('decideFromPage', { issueKey: d.issueKey, decision });
       if (mine === seq.current) apply(fresh, true);
+      // Training: say at once whether the call matches the dataset label.
+      const label = fresh?.detections?.find((x) => x.id === d.id)?.labelledPerson;
+      if (label !== undefined && decision !== 'unsure') {
+        const right = (decision === 'confirmed') === label;
+        toast(
+          right
+            ? `Training check: ${d.id} is ${label ? 'a labelled person' : 'not labelled as a person'} in the dataset. Your call matches.`
+            : label
+              ? `Training check: ${d.id} is a labelled person. Dismissing it would have missed them.`
+              : `Training check: ${d.id} is not labelled as a person in the dataset, so a team would likely have gone there for nothing.`,
+          right ? undefined : { warn: true, issueKey: d.issueKey },
+        );
+      }
     } catch (e) {
       toast(`${d.id} was not saved: ${e.message}`, { error: true });
       await refresh();
@@ -359,26 +399,28 @@ export default function App() {
               <span>
                 <b>{data.areaKm2.toFixed(2)} km²</b> in {data.sectors.length} sectors
               </span>
+              <MissionClock startedAt={data.startedAt} stoppedAt={found?.at} />
             </div>
           </div>
         </div>
         <span className="spacer" />
-        {!found && (
-          <>
-            <Btn onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>{report ? 'Cancel report' : 'Report a sighting or clue'}</Btn>
-            <Btn kind="success" busy={busy === 'found'} disabled={!free} onClick={openFound}>
-              Person found
-            </Btn>
-          </>
-        )}
-        {!found && (
-          <Btn busy={busy === 'aar'} disabled={!free} onClick={writeReport}>
-            Write after-action report
+        {/* One group, so the buttons wrap together; the primary action sits last, on the right. */}
+        <div className="actions">
+          <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
+            {training ? 'Reset mission' : 'End mission'}
           </Btn>
-        )}
-        <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
-          {training ? 'Reset mission' : 'End mission'}
-        </Btn>
+          {!found && (
+            <>
+              <Btn busy={busy === 'aar'} disabled={!free} onClick={writeReport}>
+                Write after-action report
+              </Btn>
+              <Btn onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>{report ? 'Cancel report' : 'Report a sighting or clue'}</Btn>
+              <Btn kind="success" busy={busy === 'found'} disabled={!free} onClick={openFound}>
+                Person found
+              </Btn>
+            </>
+          )}
+        </div>
       </div>
 
       <Toasts items={toasts} dismiss={dismiss} />
@@ -434,6 +476,8 @@ export default function App() {
               onSelectSector={(s) => setSelSector(s === selSector ? null : s)}
               onSelectDetection={setSelId}
               onPick={({ lat, lon }) => setReport((r) => ({ ...r, lat: lat.toFixed(5), lon: lon.toFixed(5) }))}
+              scanning={sweeping && !found && !sweepStalled}
+              plan={plan?.plan}
             />
             <div className="map-foot">
               {layer === 'probability' ? (
@@ -548,6 +592,7 @@ export default function App() {
           )}
           <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} />
           <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} plan={plan} onPlan={makePlan} onAssignPlan={assignPlan} onClearPlan={() => setPlan(null)} />
+          {data.scorecard && <Scorecard score={data.scorecard} onSelect={setSelId} />}
         </div>
       </div>
 
@@ -639,5 +684,27 @@ export default function App() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** Time since the mission started, ticking each second; frozen at the moment the person was found. */
+function MissionClock({ startedAt, stoppedAt }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (stoppedAt) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [stoppedAt]);
+  if (!startedAt) return null;
+  const end = stoppedAt ? Date.parse(stoppedAt) : now;
+  const s = Math.max(0, Math.floor((end - Date.parse(startedAt)) / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const two = (v) => String(v).padStart(2, '0');
+  return (
+    <span className={`clock${stoppedAt ? ' stopped' : ''}`} title={stoppedAt ? 'Time from mission start until the person was found' : 'Time since the mission started'}>
+      <i aria-hidden="true" />
+      <b className="mono">{h ? `${h}:${two(m)}:${two(s % 60)}` : `${two(m)}:${two(s % 60)}`}</b> {stoppedAt ? 'to find' : 'elapsed'}
+    </span>
   );
 }

@@ -36,6 +36,9 @@ modules:
           that team finds the person, and the running chance for the plan so far. Then offer to
           create the assignments. If the user agrees, use create-assignment once per sector, in plan
           order; the user approves each one. Never create assignments they did not agree to.
+        - When a team is back and the user says how thoroughly it searched (for example "team 2 is back,
+          B2 at 70%"), use record-search-result with the sector and the POD (30, 50, 70 or 90). If the
+          user gives another value, ask which of those four is closest. Then say how the map moved.
         - When the user says the person has been found, ask which detection, report or sector if
           they did not say, then use mark-person-found. After that the search is over: do not
           propose sectors, and offer to write the after-action report.
@@ -60,6 +63,7 @@ modules:
         - Where should we send the next team?
         - Which detections still need review?
         - I have three teams. Where should they go?
+        - Team 2 is back from B2, searched at 70%
         - Write the after-action report
       actions:
         - get-situation
@@ -70,6 +74,7 @@ modules:
         - create-assignment
         - mark-person-found
         - record-decision
+        - record-search-result
         - report-sighting
         - write-after-action-report
   action:
@@ -83,7 +88,7 @@ modules:
           title: Project key
           type: string
           required: false
-          description: Key of the Jira project that holds the mission, for example MOBL. Leave empty when the user is viewing an issue or page in that project.
+          description: Key of the Jira project that holds the mission, as shown in its issue keys. Leave empty when the user is viewing an issue or page in that project.
     - key: get-detections
       name: List detections
       function: get-detections-fn
@@ -206,6 +211,27 @@ modules:
           type: string
           required: true
           description: "One of: confirmed, dismissed, unsure."
+    - key: record-search-result
+      name: Record a team's search result
+      function: record-search-result-fn
+      actionVerb: UPDATE
+      description: Records how thoroughly a team searched its sector (POD 30, 50, 70 or 90 percent) when it is back and found nobody. Closes the assignment issue and updates the probability map. Never use it to say the person was found.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        sector:
+          title: Sector or assignment
+          type: string
+          required: true
+          description: Sector label from A1 to D4, or the assignment's Jira issue key.
+        pod:
+          title: POD percent
+          type: number
+          required: true
+          description: How thoroughly the team searched, in percent. One of 30, 50, 70, 90.
     - key: report-sighting
       name: Report a sighting or clue
       function: report-sighting-fn
@@ -276,6 +302,8 @@ modules:
       handler: index.markPersonFound
     - key: record-decision-fn
       handler: index.recordDecision
+    - key: record-search-result-fn
+      handler: index.recordSearchResult
     - key: report-sighting-fn
       handler: index.reportSighting
     - key: write-aar-fn

@@ -33,7 +33,7 @@ const action =
       const projectKey = projectFrom(payload);
       // The same check the page and the issue panel use: browse to read, create issues to write.
       await checkAccess(projectKey, { write });
-      return await fn({ payload, projectKey, accountId: context?.accountId ?? payload?.context?.accountId ?? null });
+      return await fn({ payload, projectKey, accountId: context?.accountId ?? context?.principal?.accountId ?? payload?.context?.accountId ?? null });
     } catch (e) {
       console.error(e);
       return { error: e.message ?? String(e) };
@@ -66,6 +66,31 @@ export const recordDecision = action(
     if (!mission.DECISIONS.includes(decision)) throw new Error('decision must be confirmed, dismissed or unsure.');
     const view = await mission.decide(projectKey, issueKey, decision, accountId, 'rovo');
     return { recorded: true, issueKey, detection: view.id, decision: view.decision, sector: view.sector };
+  },
+  { write: true },
+);
+
+/** A team is back: record how thoroughly it searched its sector. Rovo asks the user to approve it. */
+export const recordSearchResult = action(
+  async ({ payload, projectKey, accountId }) => {
+    const raw = Number(payload.pod);
+    const pod = raw > 1 ? raw / 100 : raw;
+    const before = await mission.getMission(projectKey);
+    const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector);
+    await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'rovo');
+    const after = await mission.getMission(projectKey);
+    const poaOf = (m, sec) => m?.sectors?.find?.((x) => x.sector === sec)?.poa ?? null;
+    const pc = (x) => (x == null ? null : `${Math.round(x * 1000) / 10}%`);
+    return {
+      recorded: true,
+      issueKey,
+      sector,
+      pod: pc(pod),
+      chanceHereBefore: pc(poaOf(before, sector)),
+      chanceHereAfter: pc(poaOf(after, sector)),
+      nextRecommendedSector: after?.found ? null : after?.recommendations?.[0]?.sector ?? null,
+      message: `Recorded sector ${sector} as searched at ${pc(pod)} POD on ${issueKey}. Nobody was found there; the sector is not declared empty.`,
+    };
   },
   { write: true },
 );

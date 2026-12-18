@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames } from './api.js';
 import { pct, ago, decisionInfo, avatarColor, initials } from './format.js';
+import { Num } from './motion.js';
 
 /** Makes a table row act as a button for keyboard users. */
 const rowKeys = (fn) => ({
@@ -49,13 +50,15 @@ export function Stats({ data }) {
       <div className="card stat">
         <div className="k">Needs review</div>
         <div className="v">
-          {count('pending')} <small>of {data.detections.length}</small>
+          <Num value={count('pending')} /> <small>of {data.detections.length}</small>
         </div>
         <div className="d">detections and field reports</div>
       </div>
       <div className="card stat">
         <div className="k">Leads to verify</div>
-        <div className="v">{count('confirmed')}</div>
+        <div className="v">
+          <Num value={count('confirmed')} />
+        </div>
         <div className="d">{count('unsure')} marked unsure</div>
       </div>
       <div className="card stat">
@@ -67,7 +70,9 @@ export function Stats({ data }) {
       </div>
       <div className="card stat">
         <div className="k">Search effort so far</div>
-        <div className="v">{pct(data.overallPod)}</div>
+        <div className="v">
+          <Num value={data.overallPod} format={pct} ms={1100} />
+        </div>
         <div className="meter" title="Chance the searching so far would have found the person">
           <i style={{ width: `${Math.min(100, data.overallPod * 100)}%` }} />
         </div>
@@ -99,7 +104,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         <span className="spacer" />
         {top.confirmedSighting && <span className="badge lead">Confirmed lead here</span>}
       </header>
-      <div className="body move" onMouseEnter={() => onHover(top.sector)} onMouseLeave={() => onHover(null)}>
+      <div className="body move swap-in" key={top.sector} onMouseEnter={() => onHover(top.sector)} onMouseLeave={() => onHover(null)}>
         <div className="lead-line">
           <span className="big">Sector {top.sector}</span>
           <button className="linklike" onClick={() => onSelect(top.sector)}>
@@ -109,15 +114,21 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         <div className="trio">
           <div>
             <div className="k">Chance person is here</div>
-            <div className="v">{pct(top.poa)}</div>
+            <div className="v">
+              <Num value={top.poa} format={pct} />
+            </div>
           </div>
           <div>
             <div className="k">Searched so far</div>
-            <div className="v">{pct(top.coverage)}</div>
+            <div className="v">
+              <Num value={top.coverage} format={pct} />
+            </div>
           </div>
           <div>
             <div className="k">Chance a team finds them</div>
-            <div className="v">{pct(top.pos)}</div>
+            <div className="v">
+              <Num value={top.pos} format={pct} />
+            </div>
           </div>
         </div>
         <p className="hint">{top.reason}</p>
@@ -229,7 +240,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
         </button>
       </header>
       <div className="body">
-        <div className="review">
+        <div className="review slide-in" key={current.id}>
           <div className={`crop${report ? ' note' : ''}`}>
             {report ? `“${current.note}”` : img ? <img src={img} alt={`Aerial photo crop around detection ${current.id}`} /> : <span className="spin" />}
           </div>
@@ -351,6 +362,68 @@ const FILTERS = [
   ['dismissed', 'Dismissed'],
 ];
 
+/** Training only: the review so far against the dataset labels, next to the published human baseline. */
+export function Scorecard({ score, onSelect }) {
+  const bar = (label, value, base) => (
+    <div className="score-bar">
+      <div className="score-row">
+        <span>{label}</span>
+        <b>{value == null ? '–' : <Num value={value} format={pct} ms={900} />}</b>
+      </div>
+      <div className="score-track" title={`Human baseline ${pct(base)}`}>
+        <i style={{ width: `${(value ?? 0) * 100}%` }} />
+        <em style={{ left: `${base * 100}%` }} />
+      </div>
+    </div>
+  );
+  return (
+    <section className="card">
+      <header>
+        <h2>Training score</h2>
+        <span className="muted">your review against the dataset labels</span>
+      </header>
+      <div className="body">
+        {score.decided === 0 ? (
+          <div className="empty">Decide on a few photos. Each answer is checked against the HERIDAL labels once you have made it, never before.</div>
+        ) : (
+          <>
+            <div className="score-head">
+              <div className="score-big">
+                <b>
+                  <Num value={score.correct} ms={700} />
+                </b>
+                <span>of {score.decided} correct</span>
+              </div>
+              <div className="score-split">
+                <span className="good">
+                  {score.found} {score.found === 1 ? 'person' : 'people'} confirmed
+                </span>
+                <span className={score.missed ? 'bad' : ''}>{score.missed} missed</span>
+                <span className={score.falseAlarms ? 'warn' : ''}>{score.falseAlarms} false {score.falseAlarms === 1 ? 'alarm' : 'alarms'}</span>
+              </div>
+            </div>
+            {bar('Precision: confirmed that were people', score.precision, score.baseline.precision)}
+            {bar('Recall: people you confirmed', score.recall, score.baseline.recall)}
+            <p className="hint">
+              The tick on each bar is the published human baseline: people searching whole HERIDAL photos by eye, about {score.baseline.secondsPerPhoto} s a photo. You review only the detector's candidates, so this is a guide, not a like-for-like test.
+            </p>
+            {score.mistakes.length > 0 && (
+              <div className="score-miss">
+                <span>Look again:</span>
+                {score.mistakes.map((m) => (
+                  <button key={m.id} className="chip" onClick={() => onSelect(m.id)} title={m.person ? 'Labelled person, dismissed' : 'Not a person, confirmed'}>
+                    {m.id} {m.person ? '· missed' : '· false alarm'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function Detections({ data, selectedId, onSelect }) {
   const [filter, setFilter] = useState('all');
   const rows = data.detections
@@ -382,6 +455,7 @@ export function Detections({ data, selectedId, onSelect }) {
                 <th>Sector</th>
                 <th className="num">Confidence</th>
                 <th>Decision</th>
+                {data.kind === 'training' && <th title="Dataset label, shown once decided">Label</th>}
                 <th>Issue</th>
               </tr>
             </thead>
@@ -395,6 +469,11 @@ export function Detections({ data, selectedId, onSelect }) {
                   <td>
                     <span className={`badge ${decisionInfo(d).cls}`}>{decisionInfo(d).text}</span>
                   </td>
+                  {data.kind === 'training' && (
+                    <td className={d.labelledPerson === undefined ? 'muted' : (d.decision === 'confirmed') === d.labelledPerson || d.decision === 'unsure' ? '' : 'label-wrong'}>
+                      {d.labelledPerson === undefined ? (d.source === 'drone' ? 'hidden' : '') : d.labelledPerson ? 'Person' : 'Not labelled'}
+                    </td>
+                  )}
                   <td>
                     <IssueLink k={d.issueKey} />
                   </td>
@@ -478,7 +557,7 @@ export function Toasts({ items, dismiss }) {
   return (
     <div className="toasts">
       {items.map((t) => (
-        <div key={t.id} className={`toast${t.error ? ' error' : ''}`} role={t.error ? 'alert' : 'status'}>
+        <div key={t.id} className={`toast${t.error ? ' error' : t.warn ? ' warn' : ''}`} role={t.error ? 'alert' : 'status'}>
           <div className="grow">
             {t.text} {t.issueKey && <IssueLink k={t.issueKey} />}
           </div>

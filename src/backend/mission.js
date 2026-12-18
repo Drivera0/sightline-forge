@@ -296,6 +296,38 @@ function reasonFor(r) {
 
 // ---------- reads for the UI ----------
 
+/**
+ * Training only: how the team's review compares with the dataset's labels. The label of a detection
+ * is kept on the server and is part of this answer only once someone has decided on it, so the score
+ * never gives away an answer before the review.
+ */
+function scorecardOf(scn, detections) {
+  if (scn.kind !== 'training') return null;
+  const drone = detections.filter((d) => d.source === 'drone' && trainingDetections.get(d.id)?.truePerson !== undefined);
+  const truth = (d) => trainingDetections.get(d.id).truePerson;
+  const decided = drone.filter((d) => d.decision === 'confirmed' || d.decision === 'dismissed');
+  const n = (pred) => decided.filter(pred).length;
+  const found = n((d) => d.decision === 'confirmed' && truth(d));
+  const missed = n((d) => d.decision === 'dismissed' && truth(d));
+  const falseAlarms = n((d) => d.decision === 'confirmed' && !truth(d));
+  const rightlyDismissed = n((d) => d.decision === 'dismissed' && !truth(d));
+  return {
+    decided: decided.length,
+    correct: found + rightlyDismissed,
+    found,
+    missed,
+    falseAlarms,
+    rightlyDismissed,
+    unsure: drone.filter((d) => d.decision === 'unsure').length,
+    precision: found + falseAlarms ? found / (found + falseAlarms) : null,
+    recall: found + missed ? found / (found + missed) : null,
+    // Ids of decided detections whose label differs from the decision, to go back and look.
+    mistakes: decided.filter((d) => (d.decision === 'confirmed') !== truth(d)).map((d) => ({ id: d.id, issueKey: d.issueKey, decision: d.decision, person: truth(d) })),
+    // Published HERIDAL human baseline: people searching the same test photos by eye.
+    baseline: { precision: 0.59, recall: 0.68, secondsPerPhoto: 33, source: 'HERIDAL paper (Bozic-Stulic et al., IJCV 2019)' },
+  };
+}
+
 export async function getMission(projectKey) {
   const s = await snapshot(projectKey);
   if (!s) return { started: false, trainingName: training.name, totalWaves: training.waves.length };
@@ -339,7 +371,13 @@ export async function getMission(projectKey) {
       coverage: coverage[sec],
       assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, returned: !!assignments[sec].returnedAt } : null,
     })),
-    detections: detections.map(({ fromLkp, ...d }) => d),
+    detections: detections.map(({ fromLkp, ...d }) =>
+      // In training, the label shows next to a detection once someone has decided on it.
+      scn.kind === 'training' && d.source === 'drone' && d.decision !== 'pending' && trainingDetections.get(d.id)?.truePerson !== undefined
+        ? { ...d, labelledPerson: trainingDetections.get(d.id).truePerson }
+        : d,
+    ),
+    scorecard: scorecardOf(scn, detections),
     // Raw map for the interactive view: per-cell probability and the share of each cell's starting
     // probability that searches so far would have missed. Rounded to keep the response small.
     map: {
@@ -391,6 +429,8 @@ export async function getIssueView(projectKey, issueKey) {
       kind: 'assignment',
       sector: prop.sector,
       status: a.status ?? 'open',
+      // Moved to done in Jira before anyone recorded the team's POD.
+      returned: a.status !== 'searched' && !!a.returnedAt,
       pod: a.pod ?? null,
       searchedBy: a.searchedBy ?? null,
       searchedAt: a.searchedAt ?? null,
@@ -450,6 +490,21 @@ export async function situation(projectKey) {
       ? { ...foundForAgent(s.found), message: 'The person has been marked found. The search is over; no new assignments or reports can be created in this mission.' }
       : null,
     recommendedNextSector: top && !s.found ? { sector: top.sector, reason: reasonFor(top) } : null,
+    trainingScore: (() => {
+      const sc = scorecardOf(s.scn, s.detections);
+      if (!sc || !sc.decided) return null;
+      return {
+        decided: sc.decided,
+        correct: sc.correct,
+        labelledPeopleConfirmed: sc.found,
+        labelledPeopleDismissed: sc.missed,
+        falseAlarms: sc.falseAlarms,
+        precision: sc.precision == null ? null : pct(sc.precision),
+        recall: sc.recall == null ? null : pct(sc.recall),
+        humanBaseline: 'HERIDAL paper: 59% precision, 68% recall searching whole photos by eye',
+        note: 'Training only. Labels of detections nobody has decided on are not shown.',
+      };
+    })(),
     rule: 'Sightline never declares an area empty. It reports how thoroughly each sector has been searched (POD).',
   };
 }
@@ -774,7 +829,32 @@ export async function resolveDetectionIssue(projectKey, ref) {
   return rec.issueKey;
 }
 
+const ASSIGN_CLAIM_MS = 30000;
+const settle = () => new Promise((r) => setTimeout(r, 150));
+
+/**
+ * Assign a team to a sector. Two people (or "Assign all" and a Rovo approval) can ask for the same
+ * sector at the same moment; a short claim record, written and read back, lets only one of them
+ * create the issue. The loser gets a plain message instead of a second assignment.
+ */
 export async function createAssignment(projectKey, sector, accountId, via) {
+  const sec = String(sector ?? '').trim().toUpperCase();
+  const claimKey = `${asgKey(projectKey, sec)}:claim`;
+  const busyMsg = `Sector ${sec} is being assigned by someone else right now. Refresh to see it.`;
+  const held = await kvs.get(claimKey);
+  if (held && Date.now() - Date.parse(held.at) < ASSIGN_CLAIM_MS) throw new Error(busyMsg);
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  await kvs.set(claimKey, { token, at: new Date().toISOString() });
+  await settle();
+  if ((await kvs.get(claimKey))?.token !== token) throw new Error(busyMsg);
+  try {
+    return await createAssignmentClaimed(projectKey, sector, accountId, via);
+  } finally {
+    await kvs.delete(claimKey);
+  }
+}
+
+async function createAssignmentClaimed(projectKey, sector, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error('No mission is running in this project.');
   if (mission.found) throw new Error(FOUND_MESSAGE);
@@ -939,7 +1019,22 @@ export async function missionKind(projectKey) {
   return mission ? (mission.kind === 'live' ? 'live' : 'training') : null;
 }
 
-export async function completeAssignment(projectKey, issueKey, pod, accountId) {
+/** The open assignment for a sector label ("B2") or an assignment issue key ("MOBL-130"). */
+export async function resolveAssignment(projectKey, ref) {
+  const r = String(ref ?? '').trim().toUpperCase();
+  let sector = /^[A-Z]\d{1,2}$/.test(r) ? r : null;
+  if (!sector) {
+    const prop = /^[A-Z][A-Z0-9_]+-\d+$/.test(r) ? await jira.getIssueProperty(r, PROPERTY) : null;
+    if (prop?.kind !== 'assignment') throw new Error(`"${ref}" is not a sector label or a Sightline assignment issue.`);
+    sector = prop.sector;
+  }
+  const a = await kvs.get(asgKey(projectKey, sector));
+  if (!a) throw new Error(`Sector ${sector} has no team assignment in this mission. Create one first.`);
+  if (a.status === 'searched') throw new Error(`Sector ${sector} was already recorded as searched (${a.issueKey}). Assign a new team to search it again.`);
+  return { sector, issueKey: a.issueKey };
+}
+
+export async function completeAssignment(projectKey, issueKey, pod, accountId, via) {
   if (!POD_CHOICES.includes(pod)) throw new Error(`POD must be one of ${POD_CHOICES.join(', ')}`);
   const prop = await jira.getIssueProperty(issueKey, PROPERTY);
   if (prop?.kind !== 'assignment') throw new Error('This issue is not a Sightline assignment.');
@@ -954,7 +1049,7 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId) {
       jira.adf.p(
         jira.adf.strong('Sightline: '),
         ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-        jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
+        jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${via === 'rovo' ? ' through the Rovo agent' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
       ),
     ]),
     jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished
@@ -992,6 +1087,8 @@ export async function createAfterActionReport(projectKey, accountId, via) {
   const issueLink = (k) => (k ? jira.adf.text(k, [{ type: 'link', attrs: { href: `/browse/${k}` } }]) : jira.adf.text('-'));
   const sectors = sectorLabels(map.sectorsPerSide).sort((a, b) => poa[b] - poa[a]);
   const top = s.ranked[0];
+  const score = scorecardOf(scn, detections);
+  const pc0 = (x) => (x == null ? 'n/a' : `${Math.round(x * 100)}%`);
 
   const content = [
     ...(scn.kind === 'training'
@@ -1053,6 +1150,26 @@ export async function createAfterActionReport(projectKey, accountId, via) {
           ),
         ]
       : [jira.adf.p(jira.adf.text('None.'))]),
+    ...(score && score.decided
+      ? [
+          ADF.heading(2, 'Training score: the review against the dataset labels'),
+          ADF.table(
+            ['Measure', 'This team', 'Published human baseline'],
+            [
+              ['Detections decided', String(score.decided), '-'],
+              ['Correct decisions', `${score.correct} of ${score.decided}`, '-'],
+              ['Labelled people confirmed', String(score.found), '-'],
+              ['Labelled people dismissed (missed)', String(score.missed), '-'],
+              ['Confirmed but not a person (false alarms)', String(score.falseAlarms), '-'],
+              ['Precision', pc0(score.precision), pc0(score.baseline.precision)],
+              ['Recall among decided people', pc0(score.recall), pc0(score.baseline.recall)],
+            ],
+          ),
+          jira.adf.p(
+            jira.adf.text(`Baseline: ${score.baseline.source}, people searching the full test photos by eye at about ${score.baseline.secondsPerPhoto} s a photo. Here the team reviews only the detector's candidates, so the numbers are a guide, not a like-for-like comparison.`),
+          ),
+        ]
+      : []),
     ADF.heading(2, 'Decision log'),
     ADF.bullets(
       s.events

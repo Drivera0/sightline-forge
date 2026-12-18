@@ -50,7 +50,12 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
                 <stop offset="1" stopColor="#ffd666" stopOpacity="0" />
               </radialGradient>
             </defs>
-            <circle cx="50" cy="48" r="34" fill="url(#heat)" />
+              <linearGradient id="hero-scan" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="var(--searched)" stopOpacity="0" />
+                <stop offset="1" stopColor="var(--searched)" stopOpacity="0.55" />
+              </linearGradient>
+            <circle className="hero-heat" cx="50" cy="48" r="34" fill="url(#heat)" />
+            <rect className="hero-scan" x="0" y="-14" width="100" height="14" fill="url(#hero-scan)" />
             {[25, 50, 75].map((v) => (
               <g key={v} stroke="var(--map-ink)" strokeOpacity="0.3" strokeWidth="0.25">
                 <line x1={v} y1="0" x2={v} y2="100" />
@@ -58,8 +63,18 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
               </g>
             ))}
             <path d="M50 44.5 L53 50 L47 50 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="0.5" />
-            {[[58, 41], [44, 56], [61, 58], [39, 43], [53, 63]].map(([x, y]) => (
-              <circle key={`${x}-${y}`} cx={x} cy={y} r="1.3" fill="var(--review)" stroke="var(--map-halo)" strokeWidth="0.4" />
+            {[[58, 41], [44, 56], [61, 58], [39, 43], [53, 63]].map(([x, y], i) => (
+              <circle
+                key={`${x}-${y}`}
+                className="hero-dot"
+                style={{ animationDelay: `${0.4 + i * 0.55}s` }}
+                cx={x}
+                cy={y}
+                r="1.3"
+                fill="var(--review)"
+                stroke="var(--map-halo)"
+                strokeWidth="0.4"
+              />
             ))}
           </svg>
         </div>
