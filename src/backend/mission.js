@@ -461,6 +461,8 @@ export async function getIssueView(projectKey, issueKey) {
 
 // ---------- reads for the Rovo agent: compact, numeric, with plain-language reasons ----------
 
+const NO_MISSION = 'No mission is running in this project. Open the project\'s Sightline mission page (under More in the project menu) and start the training mission, or a real mission from a last known point.';
+
 const notStarted = (projectKey) => ({
   started: false,
   message: `No Sightline mission is running in project ${projectKey}. Start one from the project's Sightline mission page (a training mission, or a real mission from a last known point).`,
@@ -598,7 +600,7 @@ export async function proposal(projectKey, teamPod) {
  */
 export async function planTeams(projectKey, teams) {
   const s = await snapshot(projectKey);
-  if (!s) throw new Error('No mission is running in this project.');
+  if (!s) throw new Error(NO_MISSION);
   const teamPod = TEAM_POD_DEFAULT;
   if (s.found) return { teamPod, plan: [], message: FOUND_MESSAGE };
   const want = Number(teams);
@@ -666,7 +668,7 @@ const WAVE_CLAIM_MS = 40000;
 
 export async function releaseNextWave(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
-  if (!mission) throw new Error('No mission is running in this project.');
+  if (!mission) throw new Error(NO_MISSION);
   const scn = scenarioOf(mission);
   // Once the person is found the sweep stops: no more waves, no more detection issues.
   if (mission.found || mission.wavesReleased >= scn.waves.length) return { done: true, wavesReleased: mission.wavesReleased };
@@ -742,7 +744,7 @@ async function createDetectionIssue(projectKey, issueTypeId, id, waveNumber) {
 /** A searcher or member of the public reports a sighting or a clue at a location. */
 export async function reportSighting(projectKey, accountId, { kind, lat, lon, note }) {
   const mission = await kvs.get(missionKey(projectKey));
-  if (!mission) throw new Error('No mission is running in this project.');
+  if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
   const scn = scenarioOf(mission);
   const k = kind === 'clue' ? 'clue' : 'sighting';
@@ -852,7 +854,7 @@ export function parseDetections(text) {
  */
 export async function importDetections(projectKey, accountId, text) {
   const mission = await kvs.get(missionKey(projectKey));
-  if (!mission) throw new Error('No mission is running in this project.');
+  if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
   if (mission.kind !== 'live') throw new Error('The training mission has its own detections. Start a real mission to import a detector\'s output.');
   const scn = scenarioOf(mission);
@@ -1005,7 +1007,7 @@ export async function createAssignment(projectKey, sector, accountId, via) {
 
 async function createAssignmentClaimed(projectKey, sector, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
-  if (!mission) throw new Error('No mission is running in this project.');
+  if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
   const scn = scenarioOf(mission);
   const sec = String(sector ?? '').trim().toUpperCase();
@@ -1099,7 +1101,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
 export async function assignPlan(projectKey, sectors, accountId, via) {
   if (!Array.isArray(sectors) || sectors.length === 0) throw new Error('Choose at least one sector to assign.');
   const mission = await kvs.get(missionKey(projectKey));
-  if (!mission) throw new Error('No mission is running in this project.');
+  if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
   const wanted = [...new Set(sectors.map((x) => String(x ?? '').trim().toUpperCase()).filter(Boolean))];
   if (wanted.length > MAX_PLAN_TEAMS) throw new Error(`A plan can assign at most ${MAX_PLAN_TEAMS} sectors at once.`);
@@ -1130,7 +1132,7 @@ export async function assignPlan(projectKey, sectors, accountId, via) {
  */
 export async function markFound(projectKey, { detectionId, sector, note } = {}, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
-  if (!mission) throw new Error('No mission is running in this project.');
+  if (!mission) throw new Error(NO_MISSION);
   if (mission.found) return mission.found;
   const scn = scenarioOf(mission);
   const text = String(note ?? '').trim();
@@ -1226,6 +1228,43 @@ export async function teamBriefing(projectKey, ref) {
       (toCheck.length ? `Check first: ${toCheck.map((d) => `${d.id} (${d.status})`).join(', ')}. ` : '') +
       'Report back your POD: 30, 50, 70 or 90 percent.',
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
+  };
+}
+
+/**
+ * What if a sector is searched at a POD and nobody is found? Runs the map's own update on a copy and
+ * returns how every sector's chance moves and how the ranking changes. Nothing is stored.
+ */
+export async function whatIf(projectKey, sectorIn, podIn) {
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  const sector = String(sectorIn ?? s.ranked[0]?.sector ?? '').trim().toUpperCase();
+  if (!(sector in s.poa)) throw new Error(`"${sectorIn}" is not a sector on this map.`);
+  let pod = parseFloat(String(podIn ?? '0.6'));
+  if (pod > 1) pod /= 100;
+  if (!(pod > 0 && pod < 1)) throw new Error('Give the POD as a fraction or a percentage, for example 70.');
+  const { grid, sectorsPerSide } = s.map;
+  const credited = capLook(s.map.missed, cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, pod]), s.scn.params.podCap ?? 1);
+  const state = applyNegativeSearch(s.map.state, credited);
+  const missed = recordMissed(s.map.missed, credited);
+  const poaAfter = sectorProbabilities(state, grid, sectorsPerSide);
+  const covAfter = sectorCoverage(missed, s.scn.prior, grid, sectorsPerSide);
+  const rankAfter = rankSectors(state, missed, s.scn.prior, grid, sectorsPerSide, { teamPod: TEAM_POD_DEFAULT, exclude: s.openSectors });
+  const top = (list) => list.slice(0, 3).map((r) => ({ sector: r.sector, chancePersonIsHere: pct(r.poa), chanceATeamAt60PercentFindsThem: pct(r.pos) }));
+  const biggest = Object.keys(s.poa)
+    .filter((k) => k !== sector)
+    .sort((a, b) => poaAfter[b] - s.poa[b] - (poaAfter[a] - s.poa[a]))
+    .slice(0, 3)
+    .map((k) => ({ sector: k, chancePersonIsHere: `${pct(s.poa[k])} -> ${pct(poaAfter[k])}` }));
+  return {
+    hypothetical: `Sector ${sector} searched at ${pct(pod)} POD and nobody found. Nothing was recorded.`,
+    searchedSector: { sector, chancePersonIsHere: `${pct(s.poa[sector])} -> ${pct(poaAfter[sector])}`, searchedPod: `${pct(s.coverage[sector])} -> ${pct(covAfter[sector])}` },
+    sectorsThatGainMost: biggest,
+    chanceFoundBySearchingSoFar: `${pct(s.overallPod)} -> ${pct(overallPodOf(s.scn.prior, missed))}`,
+    rankingNow: top(s.ranked),
+    rankingAfter: top(rankAfter),
+    topChanges: s.ranked[0]?.sector !== rankAfter[0]?.sector,
+    note: 'A search that finds nobody lowers that sector and raises the others in proportion; the sector can still hold the person.',
   };
 }
 
@@ -1346,7 +1385,7 @@ const ADF = {
 /** Write the mission's after-action report as a Jira issue: what was seen, decided, searched, and what is left. */
 export async function createAfterActionReport(projectKey, accountId, via) {
   const s = await snapshot(projectKey);
-  if (!s) throw new Error('No mission is running in this project.');
+  if (!s) throw new Error(NO_MISSION);
   const { mission, scn, detections, assignments, map, poa, coverage } = s;
   const name = mission.name ?? scn.name;
   const now = new Date().toISOString();

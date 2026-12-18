@@ -739,3 +739,22 @@ test("shift handover lists what happened since the cutoff and exactly how it mov
   assert.equal(r.teamsOut.length, 1);
   await assert.rejects(mission.handover(P, "yesterday-ish"), /hours/);
 });
+
+test("what-if shows how a search would move the map without recording anything", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const before = await mission.getMission(P);
+  const top = before.recommendations[0].sector;
+  const w = await mission.whatIf(P, top, 90);
+  assert.match(w.hypothetical, new RegExp(`Sector ${top} searched at 90% POD`));
+  const [from, to] = w.searchedSector.chancePersonIsHere.split(" -> ").map(parseFloat);
+  assert.ok(to < from);
+  assert.ok(w.sectorsThatGainMost.every((g) => parseFloat(g.chancePersonIsHere.split(" -> ")[1]) >= parseFloat(g.chancePersonIsHere.split(" -> ")[0])));
+  assert.equal(w.topChanges, w.rankingAfter[0].sector !== top);
+  const after = await mission.getMission(P);
+  assert.deepEqual(after.sectors, before.sectors, "nothing stored");
+  const r = await rovo.whatIf({ projectKey: P, pod: "70%" }, { accountId: ME });
+  assert.match(r.hypothetical, /70% POD/);
+  await assert.rejects(mission.whatIf(P, "Z9", 50), /not a sector/);
+});

@@ -41,6 +41,8 @@ modules:
           user gives another value, ask which of those four is closest. Then say how the map moved.
         - When the user asks for a team briefing ("brief team 2 for B3", or "brief this team" on an
           assignment issue), use brief-team and give its radioBriefing, then the items to check first.
+        - When the user asks "what if" a sector is searched, or whether searching one sector would change
+          the plan, use what-if. Say it is hypothetical and nothing was recorded, then give the numbers.
         - When a new search manager takes over or the user asks what changed ("handover", "what
           happened in the last 6 hours"), use get-handover. Lead with teams still out, then the map
           changes with their numbers, then what waits for review.
@@ -68,7 +70,8 @@ modules:
         - Where should we send the next team?
         - Which detections still need review?
         - I have three teams. Where should they go?
-        - Team 2 is back from B2, searched at 70%
+        - Brief the team for the top sector
+        - What changed in the last 6 hours?
         - Write the after-action report
       actions:
         - get-situation
@@ -82,6 +85,7 @@ modules:
         - record-search-result
         - brief-team
         - get-handover
+        - what-if
         - report-sighting
         - write-after-action-report
   action:
@@ -271,6 +275,27 @@ modules:
           type: string
           required: false
           description: Hours back (for example 6) or a date and time. Leave empty for the last 12 hours.
+    - key: what-if
+      name: What if a sector is searched
+      function: what-if-fn
+      actionVerb: GET
+      description: Tests a plan without recording anything - if a sector is searched at a POD and nobody is found, how each sector's chance moves and how the ranking of where to search next changes.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        sector:
+          title: Sector
+          type: string
+          required: false
+          description: Sector label from A1 to D4. Leave empty for the top recommended sector.
+        pod:
+          title: POD
+          type: string
+          required: false
+          description: How thoroughly it would be searched, as a percentage such as 70. Leave empty for 60.
     - key: report-sighting
       name: Report a sighting or clue
       function: report-sighting-fn
@@ -347,6 +372,8 @@ modules:
       handler: index.briefTeam
     - key: get-handover-fn
       handler: index.getHandover
+    - key: what-if-fn
+      handler: index.whatIf
     - key: report-sighting-fn
       handler: index.reportSighting
     - key: write-aar-fn

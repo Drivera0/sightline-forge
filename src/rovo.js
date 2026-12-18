@@ -113,9 +113,12 @@ export const briefTeam = action(({ payload, projectKey }) =>
   mission.teamBriefing(projectKey, payload.sector ?? payload?.context?.jira?.issueKey ?? null),
 );
 
-/** Where to send several teams at once. Read-only: the user approves each assignment separately. */
+export const whatIf = action(({ payload, projectKey }) => mission.whatIf(projectKey, payload.sector || null, payload.pod ?? null));
+
+/** Shift handover: what changed since a time and how it moved the map. Read-only. */
 export const getHandover = action(({ payload, projectKey }) => mission.handover(projectKey, payload.since ?? null));
 
+/** Where to send several teams at once. Read-only: the user approves each assignment separately. */
 export const planTeams = action(async ({ payload, projectKey }) => {
   const asked = Number(payload.teams);
   const r = await mission.planTeams(projectKey, asked);

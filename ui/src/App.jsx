@@ -560,12 +560,35 @@ export default function App() {
                   >
                     Team briefing
                   </Btn>
+                  {!found && (
+                    <Btn
+                      kind="ghost"
+                      busy={busy === `whatif-${sel.sector}`}
+                      disabled={!free}
+                      title="What the map would do if a team searched this sector at 70% and found nobody. Nothing is recorded."
+                      onClick={async () => {
+                        const w = await run(`whatif-${sel.sector}`, () => call('whatIf', { sector: sel.sector, pod: 70 }), false);
+                        if (w?.searchedSector) setBriefing({ sector: sel.sector, whatIf: w });
+                      }}
+                    >
+                      What if searched?
+                    </Btn>
+                  )}
                 </div>
                 {briefing?.sector === sel.sector && (
                   <div className="briefing" role="region" aria-label={`Radio briefing for sector ${sel.sector}`}>
-                    <p>{briefing.text}</p>
+                    {briefing.whatIf ? (
+                      <p>
+                        <b>If a team searched {sel.sector} at 70% and found nobody</b> (nothing is recorded): {sel.sector} {briefing.whatIf.searchedSector.chancePersonIsHere.replace('->', '→')};{' '}
+                        {briefing.whatIf.sectorsThatGainMost.map((g) => `${g.sector} ${g.chancePersonIsHere.replace('->', '→')}`).join(', ')}. Next to search:{' '}
+                        {briefing.whatIf.rankingAfter.map((r) => r.sector).join(', ')}
+                        {briefing.whatIf.topChanges ? ' (the top pick changes).' : ' (same top pick).'}
+                      </p>
+                    ) : (
+                      <p>{briefing.text}</p>
+                    )}
                     <div>
-                      <Btn
+                      {briefing.text && <Btn
                         kind="ghost"
                         onClick={() =>
                           navigator.clipboard?.writeText(briefing.text).then(
@@ -575,7 +598,7 @@ export default function App() {
                         }
                       >
                         Copy
-                      </Btn>
+                      </Btn>}
                       <Btn kind="ghost" onClick={() => setBriefing(null)}>
                         Close
                       </Btn>
