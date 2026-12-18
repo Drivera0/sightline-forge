@@ -64,65 +64,81 @@ const App = () => {
       {view?.kind === 'none' && (
         <Text>This issue is not part of a Sightline mission. Start one from the project's Sightline mission page.</Text>
       )}
-      {view?.kind === 'stale' && <Text>This issue belongs to a mission that was reset.</Text>}
+      {view?.kind === 'stale' && <Text>This issue belongs to a mission that has ended or was reset. It is kept as part of the record.</Text>}
+      {view?.kind === 'document' && (
+        <Text>This is a Sightline after-action report. Its description is the record; write a new one from the Sightline mission page or ask the Search Coordinator agent.</Text>
+      )}
       {view?.kind === 'detection' && <Detection view={view} busy={busy} act={act} />}
       {view?.kind === 'assignment' && <Assignment view={view} busy={busy} act={act} />}
     </Stack>
   );
 };
 
-const Detection = ({ view, busy, act }) => (
-  <Stack space="space.150">
-    <Inline space="space.100" alignBlock="center">
-      <Strong>{view.id}</Strong>
-      <Lozenge appearance={DECISION[view.decision].appearance}>{DECISION[view.decision].text}</Lozenge>
-    </Inline>
-    <Image src={view.crop} alt={`Photo crop around detection ${view.id}`} size="large" />
-    <Text>
-      Detector confidence {pct(view.confidence)}. Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)}. Photo{' '}
-      {view.frame}.
-    </Text>
-    <Text>Is this a person?</Text>
-    <ButtonGroup>
-      <Button
-        appearance={view.decision === 'confirmed' ? 'primary' : 'default'}
-        isLoading={busy === 'confirmed'}
-        isDisabled={!!busy}
-        onClick={() => act('confirmed', 'decide', { decision: 'confirmed' })}
-      >
-        Person
-      </Button>
-      <Button
-        appearance={view.decision === 'dismissed' ? 'primary' : 'default'}
-        isLoading={busy === 'dismissed'}
-        isDisabled={!!busy}
-        onClick={() => act('dismissed', 'decide', { decision: 'dismissed' })}
-      >
-        Not a person
-      </Button>
-      <Button
-        appearance={view.decision === 'unsure' ? 'primary' : 'default'}
-        isLoading={busy === 'unsure'}
-        isDisabled={!!busy}
-        onClick={() => act('unsure', 'decide', { decision: 'unsure' })}
-      >
-        Unsure
-      </Button>
-    </ButtonGroup>
-    {view.decidedBy && (
-      <Inline space="space.050" alignBlock="center">
-        <Text>Decided by</Text>
-        <User accountId={view.decidedBy} />
-        <Text>{new Date(view.decidedAt).toLocaleString()}</Text>
+const Detection = ({ view, busy, act }) => {
+  const report = view.source === 'report';
+  const labels = report
+    ? { confirmed: 'Credible lead', dismissed: 'Not credible', unsure: 'Unsure', pending: 'Needs review' }
+    : { confirmed: 'Person', dismissed: 'Not a person', unsure: 'Unsure', pending: 'Needs review' };
+  return (
+    <Stack space="space.150">
+      <Inline space="space.100" alignBlock="center">
+        <Strong>{view.id}</Strong>
+        <Lozenge appearance={DECISION[view.decision].appearance}>{labels[view.decision]}</Lozenge>
+        {report && <Lozenge>{view.kind === 'clue' ? 'Clue' : 'Sighting'} report</Lozenge>}
       </Inline>
-    )}
-    <Text>
-      Person flags the sector for a ground team. Not a person counts the area around it as reviewed at {pct(view.reviewPod)} POD.
-      Unsure keeps it held: no search credit until someone decides. Every decision is logged as a comment.
-    </Text>
-    {view.simulatedPath && <Text>Training mission: {view.attribution}</Text>}
-  </Stack>
-);
+      {view.crop && <Image src={view.crop} alt={`Photo crop around detection ${view.id}`} size="large" />}
+      {report ? (
+        <Stack space="space.050">
+          <Text>
+            <Strong>Reported:</Strong> {view.note}
+          </Text>
+          <Text>
+            Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)}. {Math.round(view.fromLkp.distanceM)} m {view.fromLkp.bearing} of the last known point.
+          </Text>
+          {view.reportedBy && (
+            <Inline space="space.050" alignBlock="center">
+              <Text>Reported by</Text>
+              <User accountId={view.reportedBy} />
+              <Text>{new Date(view.reportedAt).toLocaleString()}</Text>
+            </Inline>
+          )}
+        </Stack>
+      ) : (
+        <Text>
+          Detector confidence {pct(view.confidence)}. Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)},{' '}
+          {Math.round(view.fromLkp.distanceM)} m {view.fromLkp.bearing} of the last known point. Photo {view.frame}.
+        </Text>
+      )}
+      <Text>{report ? 'Is this a credible lead?' : 'Is this a person?'}</Text>
+      <ButtonGroup>
+        {['confirmed', 'dismissed', 'unsure'].map((d) => (
+          <Button
+            key={d}
+            appearance={view.decision === d ? 'primary' : 'default'}
+            isLoading={busy === d}
+            isDisabled={!!busy}
+            onClick={() => act(d, 'decide', { decision: d })}
+          >
+            {labels[d]}
+          </Button>
+        ))}
+      </ButtonGroup>
+      {view.decidedBy && (
+        <Inline space="space.050" alignBlock="center">
+          <Text>Decided by</Text>
+          <User accountId={view.decidedBy} />
+          <Text>{new Date(view.decidedAt).toLocaleString()}</Text>
+        </Inline>
+      )}
+      <Text>
+        {report
+          ? 'Credible lead moves this sector to the top of the search recommendations. Not credible closes it without changing the map, because nobody searched the ground. Unsure keeps it held. Every decision is logged as a comment.'
+          : `Person flags the sector for a ground team and puts it first in the recommendations. Not a person counts the area around it as reviewed at ${pct(view.reviewPod)} POD. Unsure keeps it held: no search credit until someone decides. Every decision is logged as a comment.`}
+      </Text>
+      {view.simulatedPath && view.attribution && <Text>Training mission: {view.attribution}</Text>}
+    </Stack>
+  );
+};
 
 const Assignment = ({ view, busy, act }) => (
   <Stack space="space.150">

@@ -30,6 +30,18 @@ const safe = (fn) => async (req) => {
 
 resolver.define('getMission', safe(({ context }) => mission.getMission(projectOf(context))));
 resolver.define('startTraining', safe(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
+resolver.define(
+  'startLive',
+  safe(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})),
+);
+resolver.define(
+  'reportSighting',
+  safe(({ payload, context }) => mission.reportSighting(projectOf(context), context.accountId, payload ?? {})),
+);
+resolver.define(
+  'createAfterActionReport',
+  safe(({ context }) => mission.createAfterActionReport(projectOf(context), context.accountId)),
+);
 resolver.define('releaseNextWave', safe(({ context }) => mission.releaseNextWave(projectOf(context))));
 resolver.define('resetMission', safe(({ context }) => mission.resetMission(projectOf(context))));
 resolver.define(

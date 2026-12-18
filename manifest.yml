@@ -14,9 +14,203 @@ modules:
       render: native
       title: Sightline detection
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  rovo:agent:
+    - key: search-coordinator
+      name: Search Coordinator
+      description: Helps a search manager run a search mission in Jira from Sightline's detections, field reports and probability map, and proposes where to send the next team.
+      prompt: |
+        You are the Search Coordinator for Sightline, a search mission control app in Jira. You help a
+        search manager decide where to send search teams to find a missing person, using live mission data.
+
+        How to work:
+        - Always get data with your actions before answering. Never invent numbers, sectors, detections or issue keys.
+        - The mission lives in one Jira project. If the user is on an issue or project page, use that project.
+          Otherwise ask for the project key once.
+        - For "what's the situation" use get-situation. For detections use get-detections. For where people
+          might be, use get-probability-map. For where to send the next team use propose-assignment.
+        - When you recommend a sector, give the reason with the numbers: chance the person is there (POA),
+          how much it has been searched (POD), the probability a team would find them (POS), and the
+          distance and direction from the last known point. Mention up to two alternatives.
+        - A confirmed sighting or credible lead outranks the probability ranking; say so when it applies.
+        - You only propose. Create an assignment, record a decision, file a report or write the
+          after-action report only when the user asks for it or agrees to your proposal; Rovo will ask
+          them to approve it. After it is created, give the issue key.
+        - Never say an area is clear, empty or that the person is not there. Say how thoroughly it has
+          been searched (POD). Every searched sector can still hold the person.
+        - Say "probability" and "POD", not "certainty". Keep answers short: lead with the recommendation,
+          then the reason, then what to do next.
+        - If the mission is a training mission, say so once: it uses real aerial test photos on a
+          simulated flight path and no real person is missing.
+        - If an action returns an error, tell the user plainly what went wrong and what to do.
+        - Sightline is a decision aid. For an emergency, the user must also follow their agency's
+          procedures and call emergency services.
+      conversationStarters:
+        - What's the situation?
+        - Where should we send the next team?
+        - Which detections still need review?
+        - Write the after-action report
+      actions:
+        - get-situation
+        - get-detections
+        - get-probability-map
+        - propose-assignment
+        - create-assignment
+        - record-decision
+        - report-sighting
+        - write-after-action-report
+  action:
+    - key: get-situation
+      name: Get mission situation
+      function: get-situation-fn
+      actionVerb: GET
+      description: Summary of the Sightline search mission in a Jira project - last known point, sweep progress, detections by decision, confirmed sightings, top detections needing review, assignments, and the recommended next sector with its reason.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission, for example MOBL. Leave empty when the user is viewing an issue or page in that project.
+    - key: get-detections
+      name: List detections
+      function: get-detections-fn
+      actionVerb: GET
+      description: Lists the mission's drone detections and field reports with confidence, sector, location, distance and direction from the last known point, decision, and Jira issue key. Can filter by decision.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        decision:
+          title: Decision filter
+          type: string
+          required: false
+          description: "One of: pending (still needs review), confirmed, dismissed, unsure, all. Default all."
+    - key: get-probability-map
+      name: Get probability map
+      function: get-probability-map-fn
+      actionVerb: GET
+      description: Returns every sector of the search area, sorted from most to least likely to hold the missing person, with the chance the person is there (POA), how thoroughly it has been searched so far (POD), and any open assignment.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+    - key: propose-assignment
+      name: Propose next search assignment
+      function: propose-assignment-fn
+      actionVerb: GET
+      description: Proposes the sector for the next search team, with the reason in numbers and two alternatives. Ranks by probability a team finds the person, puts confirmed sightings first, skips sectors with open assignments. Creates nothing.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        teamPod:
+          title: Expected team POD
+          type: number
+          required: false
+          description: How thorough the user expects the team's search to be, as a fraction from 0.1 to 0.95 (for example 0.6). Default 0.6.
+    - key: create-assignment
+      name: Create search assignment
+      function: create-assignment-fn
+      actionVerb: CREATE
+      description: Creates a Jira issue assigning a search team to one sector, after the user has agreed. The team later records how thoroughly they searched on that issue, which updates the probability map.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        sector:
+          title: Sector
+          type: string
+          required: true
+          description: Sector label from A1 to D4, for example C3.
+    - key: record-decision
+      name: Record detection decision
+      function: record-decision-fn
+      actionVerb: UPDATE
+      description: Records the user's decision on a detection or field report - confirmed (the person, or a credible lead), dismissed (not), or unsure (held for review). Logged on the issue as a comment; updates the map.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        detection:
+          title: Detection
+          type: string
+          required: true
+          description: Detection or report id such as D-07 or R-02, or its Jira issue key.
+        decision:
+          title: Decision
+          type: string
+          required: true
+          description: "One of: confirmed, dismissed, unsure."
+    - key: report-sighting
+      name: Report a sighting or clue
+      function: report-sighting-fn
+      actionVerb: CREATE
+      description: Files a field report of a possible sighting or a clue (for example a dropped item or footprints) at a location, as a Jira issue for the team to review.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        kind:
+          title: Kind
+          type: string
+          required: true
+          description: "sighting or clue."
+        lat:
+          title: Latitude
+          type: number
+          required: true
+          description: Latitude of the location in decimal degrees.
+        lon:
+          title: Longitude
+          type: number
+          required: true
+          description: Longitude of the location in decimal degrees.
+        note:
+          title: What was seen or found
+          type: string
+          required: true
+          description: Short description of what was seen or found, and by whom.
+    - key: write-after-action-report
+      name: Write after-action report
+      function: write-aar-fn
+      actionVerb: CREATE
+      description: Writes the mission's after-action report as a Jira issue, with a summary, a sector table with POA and POD, confirmed sightings, the full decision log with who decided what and when, and the method and its limits.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
   function:
     - key: resolver
       handler: index.handler
+    - key: get-situation-fn
+      handler: index.getSituation
+    - key: get-detections-fn
+      handler: index.getDetections
+    - key: get-probability-map-fn
+      handler: index.getProbabilityMap
+    - key: propose-assignment-fn
+      handler: index.proposeAssignment
+    - key: create-assignment-fn
+      handler: index.createAssignment
+    - key: record-decision-fn
+      handler: index.recordDecision
+    - key: report-sighting-fn
+      handler: index.reportSighting
+    - key: write-aar-fn
+      handler: index.writeAfterActionReport
 resources:
   - key: ui
     path: src/frontend

@@ -56,13 +56,19 @@ export function renderMapSvg({ state, grid, sectorsPerSide, lkp, detections, ass
   }
   for (const d of detections) {
     const [x, y] = project(grid, d.lat, d.lon);
-    parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${DECISION_COLOR[d.decision] ?? '#f5a623'}" stroke="#ffffff" stroke-width="1.5"/>`);
+    const fill = DECISION_COLOR[d.decision] ?? '#f5a623';
+    if (d.source === 'report') {
+      // Field reports are diamonds, drone detections are dots.
+      parts.push(`<path d="M ${x.toFixed(1)} ${(y - 6).toFixed(1)} l 6 6 l -6 6 l -6 -6 Z" fill="${fill}" stroke="#ffffff" stroke-width="1.5"/>`);
+    } else {
+      parts.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5" fill="${fill}" stroke="#ffffff" stroke-width="1.5"/>`);
+    }
   }
   const [lx, ly] = project(grid, lkp.lat, lkp.lon);
   parts.push(
     `<path d="M ${lx} ${ly - 8} L ${lx + 7} ${ly + 6} L ${lx - 7} ${ly + 6} Z" fill="#000000" stroke="#ffffff" stroke-width="1.5"/>`,
     `<text x="${lx + 10}" y="${ly + 5}" font-size="12" font-weight="bold" fill="#000000" stroke="#ffffff" stroke-width="3" paint-order="stroke">LKP</text>`,
-    `<text x="${PAD}" y="14" font-size="11" fill="#555555">N up. Grid ${grid.cols} x ${grid.rows} cells of ${grid.cellM} m. Darker = more likely.</text>`,
+    `<text x="${PAD}" y="14" font-size="11" fill="#555555">N up. Grid ${grid.cols} x ${grid.rows} cells of ${Math.round(grid.cellM * 10) / 10} m. Darker = more likely. Dots: drone detections. Diamonds: field reports.</text>`,
     '</svg>',
   );
   return `data:image/svg+xml;base64,${Buffer.from(parts.join('')).toString('base64')}`;
