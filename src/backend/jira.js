@@ -114,10 +114,18 @@ export async function updateLabels(issueKey, add = [], remove = []) {
  * possible (no user behind the call, as in a trigger; the user has not allowed the app yet; or
  * Jira refuses the user with 401/403/404) it is posted as the app instead. The comment text names
  * the person either way, so the fallback still says who acted.
+ *
+ * Pass { asApp: true } from code that has no user behind it (the comment trigger, the hourly
+ * reminder, the issue-updated trigger): the comment goes straight out as the app, with no doomed
+ * asUser attempt and no warning in the logs.
  */
-export async function addComment(issueKey, content) {
+export async function addComment(issueKey, content, { asApp = false } = {}) {
   const path = route`/rest/api/3/issue/${issueKey}/comment`;
   const options = json({ body: { type: 'doc', version: 1, content } });
+  if (asApp) {
+    await call(path, options);
+    return;
+  }
   let res;
   try {
     res = await api.asUser().requestJira(path, options);

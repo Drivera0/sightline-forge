@@ -7,7 +7,10 @@ export const pct = (x) => {
   return `${v < 10 ? Math.round(v * 10) / 10 : Math.round(v)}%`;
 };
 
-export const coord = (v) => v.toFixed(5);
+/** Always one decimal, the same rounding the backend uses in the text it writes (e.g. plan reasons). */
+export const pct1 = (x) => `${Math.round(x * 1000) / 10}%`;
+
+export const coord =(v) => v.toFixed(5);
 
 export function ago(iso, now = Date.now()) {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));

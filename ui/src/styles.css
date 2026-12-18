@@ -1922,6 +1922,14 @@ abbr[title] {
   stroke-dasharray: 6 7;
   vector-effect: non-scaling-stroke;
 }
+.map-wrap svg .sector-labels,
+.map-wrap svg .sector-labels * {
+  pointer-events: none;
+}
+.map-wrap svg .label-back {
+  fill: var(--map-halo);
+  fill-opacity: 0.6;
+}
 .map-wrap svg text.ring-label {
   font-weight: 600;
   fill-opacity: 0.8;

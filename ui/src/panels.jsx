@@ -1,7 +1,7 @@
 /** The cards around the map: stats, next move, review, sectors, detections, decision log. */
 import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames, call } from './api.js';
-import { pct, ago, decisionInfo, avatarColor, initials } from './format.js';
+import { pct, pct1, ago, decisionInfo, avatarColor, initials } from './format.js';
 import { Num } from './motion.js';
 
 /** Makes a table row act as a button for keyboard users. */
@@ -168,18 +168,18 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                   <li key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
                     <span className="n">{i + 1}</span>
                     <div className="grow">
-                      <b>Sector {r.sector}</b> · {pct(r.pos)} chance this team finds them
+                      <b>Sector {r.sector}</b> · {pct1(r.pos)} chance this team finds them
                       {r.reason && <div className="note-line">{r.reason}</div>}
                     </div>
                     <span className="cum" title="Chance the person is found by the plan up to this team">
-                      {pct(r.cumulativePos)}
+                      {pct1(r.cumulativePos)}
                     </span>
                   </li>
                 ))}
               </ol>
               <p className="hint">
-                Each pick assumes the teams before it find nobody, at {pct(plan.teamPod)} POD. Together these {plan.plan.length} teams have a{' '}
-                <b>{pct(plan.plan[plan.plan.length - 1]?.cumulativePos ?? 0)}</b> chance of finding the person.
+                Each pick assumes the teams before it find nobody, at {pct1(plan.teamPod)} POD. Together these {plan.plan.length} teams have a{' '}
+                <b>{pct1(plan.plan[plan.plan.length - 1]?.cumulativePos ?? 0)}</b> chance of finding the person.
               </p>
               <div className="plan-actions">
                 <Btn kind="primary" busy={busy === 'assign-plan'} disabled={!free} onClick={onAssignPlan}>
@@ -260,7 +260,10 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
             )}
             {current.ifNotAPerson && (
               <div className="impact" title="What the map does with this call: Not a person counts the photo as searched; Person makes the sector a lead">
-                Not a person moves {current.ifNotAPerson.sector} from {pct(current.ifNotAPerson.poaNow)} to {pct(current.ifNotAPerson.poaAfter)}. Person makes {current.ifNotAPerson.sector} a lead.
+                {pct(current.ifNotAPerson.poaNow) === pct(current.ifNotAPerson.poaAfter)
+                  ? `Not a person barely changes ${current.ifNotAPerson.sector} (${pct(current.ifNotAPerson.poaNow)}).`
+                  : `Not a person moves ${current.ifNotAPerson.sector} from ${pct(current.ifNotAPerson.poaNow)} to ${pct(current.ifNotAPerson.poaAfter)}.`}{' '}
+                Person makes {current.ifNotAPerson.sector} a lead.
               </div>
             )}
           </div>
@@ -562,8 +565,10 @@ const writeHidden = () => {
 
 /**
  * Quick start: seven steps that tick themselves from the mission, with the next one highlighted and
- * a line saying where to click. Asking Rovo cannot be seen from here, so that step is a tip: it ticks
- * when the To do button (the same list Rovo gives) has been used, and is never what holds up the guide.
+ * a line saying where to click. The Rovo step is a tip: it ticks when the Search Coordinator agent was
+ * asked (the backend records data.agentAskedAt) or when the To do button (the same list) was used, and it
+ * is never what holds up the guide. Planning ticks from data.plannedAt, so it survives a reload. Once the
+ * person is found and the after-action report exists, the guide stays away even if a tip was skipped.
  */
 export function Goals({ data, wroteReport, planned, askedTodo }) {
   const [hidden, setHidden] = useState(readHidden);
@@ -584,12 +589,12 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
       done: data.sectors.some((s) => s.assignment?.status === 'searched'),
       hint: 'Click a sector with a team out, on the map or in Sectors, then pick how thoroughly it was searched.',
     },
-    { label: 'Plan several teams', done: !!planned, hint: 'Under Several teams ready?, pick 2 to 4 and click Plan.' },
+    { label: 'Plan several teams', done: !!(planned || data.plannedAt), hint: 'Under Several teams ready?, pick 2 to 4 and click Plan.' },
     {
       label: 'Ask Rovo “What needs doing now?”',
-      done: !!askedTodo,
+      done: !!(askedTodo || data.agentAskedAt),
       tip: true,
-      hint: 'Open Rovo chat, pick the Search Coordinator agent and ask. The To do button shows the same list.',
+      hint: 'Open Rovo chat, pick the Search Coordinator agent and ask. This ticks once the agent has been asked, or when you use the To do button, which shows the same list.',
     },
     { label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
     { label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report.' },
@@ -597,7 +602,8 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
   // The tip step only leads while nothing after it is done, so skipping it never stalls the guide.
   const next = steps.findIndex((s, i) => !s.done && !(s.tip && steps.slice(i + 1).some((x) => x.done)));
   const doneCount = steps.filter((s) => s.done).length;
-  if (hidden || next === -1) return null;
+  const finished = !!data.found && !!(wroteReport || data.report);
+  if (hidden || finished || next === -1) return null;
   const hide = () => {
     writeHidden();
     setHidden(true);

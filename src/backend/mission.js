@@ -140,13 +140,15 @@ function detailOf(id, rec) {
 
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
-  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, searchedBy: a.searchedBy, searchedAt: a.searchedAt }] : [];
+  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
   return [...(a.earlier ?? []), ...current].filter((x) => x.pod > 0);
 }
 /** Every team sent to a sector, oldest first: who assigned it, when, and through what. */
 function dispatchesOf(a) {
   return [...(a.earlier ?? []), a].map((x) => ({ issueKey: x.issueKey, createdBy: x.createdBy, createdAt: x.createdAt, via: x.via }));
 }
+/** How an action reached Sightline, for the decision log: nothing for the Sightline page itself. */
+const channelNote = (via) => (via === 'rovo' ? ' (through the Rovo agent)' : via === 'comment' ? ' (from a field team comment)' : '');
 const lastSearchedAt = (a) => searchesOf(a ?? {}).reduce((m, x) => (x.searchedAt > m ? x.searchedAt : m), '');
 /** Chance that the searching so far would have found the person, wherever the starting map put them. */
 const overallPodOf = (prior, missed) => prior.reduce((sum, v, i) => sum + v * (1 - missed[i]), 0);
@@ -235,6 +237,9 @@ async function snapshot(projectKey) {
         firstDecision: rec.firstDecision ?? null,
         reportedBy: det.reportedBy ?? null,
         reportedAt: det.reportedAt ?? null,
+        // The channel each action came through: 'rovo', 'comment', or null for the Sightline page.
+        reportedVia: det.via ?? null,
+        decidedVia: rec.decidedAt ? (rec.via ?? null) : null,
       };
     })
     .filter(Boolean);
@@ -267,24 +272,24 @@ async function snapshot(projectKey) {
   const events = [
     ...detections
       .filter((d) => d.reportedAt)
-      .map((d) => ({ at: d.reportedAt, by: d.reportedBy, what: `${d.id} reported (${d.kind}) in sector ${d.sector}`, issueKey: d.issueKey })),
-    ...detections.filter((d) => d.decidedAt).map((d) => ({ at: d.decidedAt, by: d.decidedBy, what: `${d.id} ${d.decision}`, issueKey: d.issueKey })),
+      .map((d) => ({ at: d.reportedAt, by: d.reportedBy, what: `${d.id} reported (${d.kind}) in sector ${d.sector}${channelNote(d.reportedVia)}`, issueKey: d.issueKey })),
+    ...detections.filter((d) => d.decidedAt).map((d) => ({ at: d.decidedAt, by: d.decidedBy, what: `${d.id} ${d.decision}${channelNote(d.decidedVia)}`, issueKey: d.issueKey })),
     ...Object.entries(assignments).flatMap(([s, a]) => [
       ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : ''}`, issueKey: x.issueKey })),
-      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD, nobody found`, issueKey: x.issueKey })),
+      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD, nobody found${channelNote(x.searchedVia)}`, issueKey: x.issueKey })),
     ]),
-    ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: 'After-action report written', issueKey: mission.report.issueKey }] : []),
+    ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: `After-action report written${channelNote(mission.report.via)}`, issueKey: mission.report.issueKey }] : []),
     ...(mission.found
       ? [
           {
             at: mission.found.at,
             by: mission.found.by,
-            what: `Person found in sector ${mission.found.sector}${mission.found.detectionId ? ` (${mission.found.detectionId})` : ''}${mission.found.note ? `: ${mission.found.note}` : ''}`,
+            what: `Person found in sector ${mission.found.sector}${mission.found.detectionId ? ` (${mission.found.detectionId})` : ''}${channelNote(mission.found.via)}${mission.found.note ? `: ${mission.found.note}` : ''}`,
             issueKey: mission.found.issueKey ?? null,
           },
         ]
       : []),
-    ...(mission.startedAt ? [{ at: mission.startedAt, by: mission.startedBy, what: `Mission started: ${mission.name ?? scn.name}`, issueKey: null }] : []),
+    ...(mission.startedAt ? [{ at: mission.startedAt, by: mission.startedBy, what: `Mission started: ${mission.name ?? scn.name}${channelNote(mission.startedVia)}`, issueKey: null }] : []),
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
   const overallPod = overallPodOf(scn.prior, map.missed);
   const teamsSent = Object.values(assignments).reduce((sum, a) => sum + dispatchesOf(a).length, 0);
@@ -405,6 +410,10 @@ export async function getMission(projectKey) {
     found: s.found,
     // The latest after-action report issue, or null.
     report: mission.report ? { issueKey: mission.report.issueKey, at: mission.report.at } : null,
+    // Quick start, kept across reloads: when several teams were first planned at once (ISO time or
+    // null), and when the Rovo agent was last asked about this mission (ISO time or null).
+    plannedAt: mission.plannedAt ?? null,
+    agentAskedAt: await agentAskedAtOf(projectKey, mission),
     wavesReleased: mission.wavesReleased,
     totalWaves: scn.waves.length,
     outside: map.state.outside,
@@ -1065,7 +1074,7 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
       ),
       jira.adf.p(jira.adf.text(effect)),
       ...(prev.decision ? [jira.adf.p(jira.adf.text(`Previous decision: ${prev.decision}.`))] : []),
-    ]),
+    ], { asApp: via === 'comment' }),
     // The issue follows the decision through the project's own workflow where it can: decided
     // issues are done, an unsure one is still being worked on.
     jira.transitionToCategory(issueKey, decision === 'unsure' ? 'indeterminate' : 'done'),
@@ -1226,7 +1235,44 @@ export async function assignPlan(projectKey, sectors, accountId, via) {
       skipped.push({ sector, reason: e.message ?? String(e) });
     }
   }
+  // Remember the first time several teams were planned at once, so the page's Quick start can show
+  // the step as done after a reload. Written onto the latest copy of this mission's record.
+  if (created.length >= 2) {
+    const latest = await kvs.get(missionKey(projectKey));
+    if (latest && latest.startedAt === mission.startedAt && !latest.plannedAt) {
+      await kvs.set(missionKey(projectKey), { ...latest, plannedAt: new Date().toISOString() });
+    }
+  }
   return { created, skipped };
+}
+
+const agentKey = (p) => `${missionKey(p)}:agent`;
+
+/**
+ * Note that someone asked the Rovo agent about this mission (next steps or the situation), so the
+ * page's Quick start can see it. Kept on its own key so it never races a write to the mission record;
+ * it sits under the mission's prefix, so resetting the mission removes it. Never throws.
+ */
+export async function recordAgentAsked(projectKey, what = 'next-steps') {
+  try {
+    const mission = await kvs.get(missionKey(projectKey));
+    if (!mission) return false;
+    await kvs.set(agentKey(projectKey), { askedAt: new Date().toISOString(), what, missionStartedAt: mission.startedAt ?? null });
+    return true;
+  } catch (e) {
+    console.warn(`could not note the agent question for ${projectKey}: ${e?.message ?? e}`);
+    return false;
+  }
+}
+
+/** When the agent was last asked about the current mission, or null. Never throws. */
+async function agentAskedAtOf(projectKey, mission) {
+  try {
+    const rec = await kvs.get(agentKey(projectKey));
+    return rec?.askedAt && rec.missionStartedAt === (mission.startedAt ?? null) ? rec.askedAt : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -1278,7 +1324,7 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
           ),
         ),
         ...(found.note ? [jira.adf.p(jira.adf.text(found.note))] : []),
-      ])
+      ], { asApp: via === 'comment' })
       .catch((e) => console.warn(`found comment on ${found.issueKey} failed: ${e.message}`));
   }
   return found;
@@ -1502,13 +1548,17 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   const at = new Date().toISOString();
   await kvs.set(key, { ...a, status: 'searched', pod, searchedBy: accountId, searchedAt: at, ...(via ? { searchedVia: via } : {}) });
   await Promise.all([
-    jira.addComment(issueKey, [
-      jira.adf.p(
-        jira.adf.strong('Sightline: '),
-        ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-        jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${via === 'rovo' ? ' through the Rovo agent' : via === 'comment' ? ' from a field team comment' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
-      ),
-    ]),
+    // A result reported by a field team comment gets one answer on the issue: the reply that the
+    // comment handler posts (it names the person, the change in chance and the next sector).
+    via === 'comment'
+      ? null
+      : jira.addComment(issueKey, [
+          jira.adf.p(
+            jira.adf.strong('Sightline: '),
+            ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
+            jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${via === 'rovo' ? ' through the Rovo agent' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
+          ),
+        ]),
     jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished
   ]);
   return getIssueView(projectKey, issueKey);
@@ -1658,7 +1708,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
   // Remember the latest report on the mission record, so the page can link to it after a reload.
   const latest = await kvs.get(missionKey(projectKey));
   if (latest && latest.startedAt === mission.startedAt) {
-    await kvs.set(missionKey(projectKey), { ...latest, report: { issueKey, at: now, by: accountId } });
+    await kvs.set(missionKey(projectKey), { ...latest, report: { issueKey, at: now, by: accountId, ...(via ? { via } : {}) } });
   }
   return { issueKey };
 }
@@ -1736,6 +1786,6 @@ export async function onAssignmentStatus(projectKey, issueKey, statusCategory) {
           'The map has not changed yet. Record how thoroughly they searched (30, 50, 70 or 90% POD) in the Sightline panel on this issue or on the mission page, and the map will update.',
       ),
     ),
-  ]);
+  ], { asApp: true }); // called from the issue-updated trigger: no user behind it
   return { handled: true, sector: prop.sector };
 }

@@ -54,7 +54,23 @@ const action =
     }
   };
 
-export const getSituation = action(({ projectKey }) => mission.situation(projectKey));
+/**
+ * Note that the agent was asked about the mission, so the page's Quick start can tick its "Ask Rovo"
+ * step. Best effort: a storage failure is logged and never fails the agent's answer.
+ */
+async function noteAsked(projectKey, what) {
+  try {
+    await mission.recordAgentAsked(projectKey, what);
+  } catch (e) {
+    console.warn(`agent question not noted: ${e?.message ?? e}`);
+  }
+}
+
+export const getSituation = action(async ({ projectKey }) => {
+  const r = await mission.situation(projectKey);
+  await noteAsked(projectKey, 'situation');
+  return r;
+});
 
 export const getDetections = action(({ payload, projectKey }) => mission.detectionList(projectKey, payload.decision, payload.order));
 
@@ -140,7 +156,11 @@ export const briefTeam = action(({ payload, projectKey }) =>
 
 export const whatIf = action(({ payload, projectKey }) => mission.whatIf(projectKey, payload.sector || null, payload.pod ?? null));
 
-export const getNextSteps = action(({ payload, projectKey }) => mission.nextSteps(projectKey, payload.overdueHours ?? null));
+export const getNextSteps = action(async ({ payload, projectKey }) => {
+  const r = await mission.nextSteps(projectKey, payload.overdueHours ?? null);
+  await noteAsked(projectKey, 'next-steps');
+  return r;
+});
 
 /** Shift handover: what changed since a time and how it moved the map. Read-only. */
 export const getHandover = action(({ payload, projectKey }) => mission.handover(projectKey, payload.since ?? null));

@@ -1,9 +1,12 @@
 /**
  * Agent accountability for the after-action report: how many of the mission's recorded actions came
- * through the Rovo agent, of what kind, and who approved them.
+ * through each channel (the Sightline page, the Rovo agent, a field team's Jira comment), of what
+ * kind, and who approved the agent's.
  *
  * Rovo asks the signed-in person to approve every write action before it runs, and the action runs
  * as that person, so each agent write is stored with that person's account id and `via: 'rovo'`.
+ * A result or report a field team sends by commenting on its Jira issue is stored with the comment
+ * author's account id and `via: 'comment'`. Anything else was done in the Sightline page.
  * This module only counts what the stored records say; it reads nothing and writes nothing.
  *
  * Input: the records the report already has from snapshot():
@@ -56,14 +59,22 @@ function writesOf({ mission, decisions = {}, assignments = {}, thisReport } = {}
   return out;
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const listOf = (parts) => (parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
 /**
- * Count the mission's recorded actions and the ones that came through the Rovo agent.
- * Returns { total, viaRovo, byKind: { [kind]: { total, viaRovo } }, byPerson: [{ accountId, count }], lines }.
+ * Count the mission's recorded actions by channel.
+ * Returns { total, viaRovo, viaComment, inPage, byKind: { [kind]: { total, viaRovo } },
+ * commentKinds: { [kind]: count }, byPerson: [{ accountId, count }], lines }.
  * byPerson lists who approved the agent's writes, most first. lines are plain sentences for any reader.
  */
 export function agentAccountability(records = {}) {
   const writes = writesOf(records);
   const agent = writes.filter((w) => w.via === 'rovo');
+  const fromComments = writes.filter((w) => w.via === 'comment');
+  const inPage = writes.length - agent.length - fromComments.length;
+  const commentKinds = {};
+  for (const w of fromComments) commentKinds[w.kind] = (commentKinds[w.kind] ?? 0) + 1;
   const byKind = {};
   for (const kind of KINDS) {
     const all = writes.filter((w) => w.kind === kind);
@@ -79,10 +90,23 @@ export function agentAccountability(records = {}) {
   const lines = [];
   if (total === 0) {
     lines.push('No actions are on record for this mission yet.');
+  } else if (fromComments.length > 0) {
+    // Three channels: say how many came through each, in one sentence.
+    const parts = [
+      ...(inPage ? [`${inPage} made in the Sightline page`] : []),
+      `${fromComments.length} from ${fromComments.length === 1 ? 'a field team comment on a Jira issue' : 'field team comments on Jira issues'}`,
+      agent.length ? `${agent.length} through the Rovo agent` : 'none through the Rovo agent',
+    ];
+    lines.push(`Of the ${plural(total, 'recorded action', 'recorded actions')}: ${listOf(parts)}.`);
+    const kinds = KINDS.filter((k) => commentKinds[k]).map((k) => plural(commentKinds[k], noun(k, 1), noun(k, 2)));
+    lines.push(`From field team comments: ${kinds.join(', ')}, each recorded under the person who wrote the comment.`);
   } else if (agent.length === 0) {
-    lines.push(`None of the ${total} recorded action${total === 1 ? '' : 's'} came through the Rovo agent; each was made directly in Sightline by the person named in the decision log.`);
+    lines.push(`None of the ${plural(total, 'recorded action', 'recorded actions')} came through the Rovo agent; each was made directly in the Sightline page by the person named in the decision log.`);
   } else {
-    lines.push(`${agent.length} of ${total} recorded action${total === 1 ? '' : 's'} came through the Rovo agent; each was approved in Rovo by the person named.`);
+    lines.push(`${agent.length} of ${plural(total, 'recorded action', 'recorded actions')} came through the Rovo agent; each was approved in Rovo by the person named.`);
+  }
+  if (agent.length > 0) {
+    if (fromComments.length > 0) lines.push('Each agent action was approved in Rovo by the person named.');
     const parts = KINDS.filter((k) => byKind[k]?.viaRovo).map((k) => `${byKind[k].viaRovo} of ${byKind[k].total} ${noun(k, byKind[k].total)}`);
     lines.push(`Through the agent: ${parts.join(', ')}.`);
     if (byPerson.some((p) => !p.accountId)) {
@@ -91,7 +115,7 @@ export function agentAccountability(records = {}) {
     }
   }
   if (byKind.decision) lines.push('Each detection keeps its latest decision only, so a call that was changed counts once, under the person and channel of the latest call.');
-  return { total, viaRovo: agent.length, byKind, byPerson, lines };
+  return { total, viaRovo: agent.length, viaComment: fromComments.length, inPage, byKind, commentKinds, byPerson, lines };
 }
 
 /** The report section, as ADF nodes to spread into the report's content. Uses the report's own node shapes. */

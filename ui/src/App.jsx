@@ -699,7 +699,13 @@ export default function App() {
           )}
           <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} onFound={data.found ? null : openFound} />
           <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} plan={plan} onPlan={makePlan} onAssignPlan={assignPlan} onClearPlan={() => setPlan(null)} />
-          <WhoCanGo />
+          <WhoCanGo
+            assignmentsKey={`${data.teamsSent ?? ''}|${data.sectors
+              .filter((s) => s.assignment)
+              .map((s) => `${s.assignment.issueKey}:${s.assignment.status}`)
+              .sort()
+              .join(',')}`}
+          />
           {data.scorecard && <Scorecard score={data.scorecard} onSelect={setSelId} />}
           <StrategyCard />
         </div>

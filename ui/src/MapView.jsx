@@ -220,35 +220,10 @@ export default function MapView({
           const cls = ['sector-hit', hovered === s.sector && 'hover', bestSector === s.sector && 'best', selectedSector === s.sector && 'sel']
             .filter(Boolean)
             .join(' ');
-          const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.returned ? 'result needed' : 'team out') : null;
           return (
             <g key={s.sector}>
               <rect className={cls} x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />
               {flash?.sector === s.sector && <rect key={`f-${flash.id}`} className="flash" x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />}
-              <text x={b.x * 1000 + 14} y={b.y * 1000 + 38} fontSize="27" fontWeight="700">
-                {s.sector}
-              </text>
-              <text x={b.x * 1000 + 14} y={b.y * 1000 + 68} fontSize="21" fontWeight="600">
-                {pct(s.poa)}
-              </text>
-              {status && (
-                <text x={b.x * 1000 + 14} y={b.y * 1000 + 94} fontSize="19" fontWeight="600">
-                  {status}
-                </text>
-              )}
-              {deltas[s.sector] && (
-                <text
-                  key={`d-${deltas[s.sector].id}`}
-                  className={`delta ${deltas[s.sector].d < 0 ? 'down' : 'up'}`}
-                  x={b.x * 1000 + b.w * 1000 - 14}
-                  y={b.y * 1000 + 38}
-                  textAnchor="end"
-                  fontSize="20"
-                  fontWeight="700"
-                >
-                  {fmtDelta(deltas[s.sector].d)}
-                </text>
-              )}
               {planRank[s.sector] && (
                 <g className="plan-mark" style={{ animationDelay: `${(planRank[s.sector] - 1) * 160}ms` }}>
                   <rect x={b.x * 1000 + 8} y={b.y * 1000 + 8} width={b.w * 1000 - 16} height={b.w * 1000 - 16} rx="8" />
@@ -348,6 +323,46 @@ export default function MapView({
             ))}
           </g>
         )}
+        {/* Sector labels go last so markers never cover them. A soft backing keeps them readable over
+            markers and the heat map; pointer-events: none lets clicks reach the markers beneath. */}
+        <g className="sector-labels" aria-hidden="true" pointerEvents="none">
+          {data.sectors.map((s) => {
+            const b = sectorBox(n, s.sector);
+            const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.returned ? 'result needed' : 'team out') : null;
+            const poa = pct(s.poa);
+            // Rough text width in viewBox units: about 0.6 em a character at the font sizes below.
+            const w = Math.max(s.sector.length * 27, poa.length * 21, status ? status.length * 19 : 0) * 0.6 + 18;
+            return (
+              <g key={s.sector}>
+                <rect className="label-back" x={b.x * 1000 + 6} y={b.y * 1000 + 10} width={Math.min(w, b.w * 1000 - 12)} height={status ? 92 : 66} rx="8" />
+                <text x={b.x * 1000 + 14} y={b.y * 1000 + 38} fontSize="27" fontWeight="700">
+                  {s.sector}
+                </text>
+                <text x={b.x * 1000 + 14} y={b.y * 1000 + 68} fontSize="21" fontWeight="600">
+                  {poa}
+                </text>
+                {status && (
+                  <text x={b.x * 1000 + 14} y={b.y * 1000 + 94} fontSize="19" fontWeight="600">
+                    {status}
+                  </text>
+                )}
+                {deltas[s.sector] && (
+                  <text
+                    key={`d-${deltas[s.sector].id}`}
+                    className={`delta ${deltas[s.sector].d < 0 ? 'down' : 'up'}`}
+                    x={b.x * 1000 + b.w * 1000 - 14}
+                    y={b.y * 1000 + 38}
+                    textAnchor="end"
+                    fontSize="20"
+                    fontWeight="700"
+                  >
+                    {fmtDelta(deltas[s.sector].d)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </g>
       </svg>
       {scanning && <div className="scan-tag">Drone sweep in progress</div>}
       {picking && <div className="pick-banner">Click the map where it was seen or found</div>}

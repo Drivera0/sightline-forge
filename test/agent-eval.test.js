@@ -25,7 +25,9 @@ let n = 0;
 /** A fresh fake site and project for each test. */
 const fresh = () => install(`E${String.fromCharCode(65 + (n++ % 26))}${String.fromCharCode(65 + Math.floor(n / 26))}`);
 const sectorOf = (m, sec) => m.sectors.find((s) => s.sector === sec);
-const storeCopy = (site) => JSON.stringify([...site.store].sort(([a], [b]) => (a < b ? -1 : 1)));
+// The one note a read may leave is when the agent was last asked (m:<P>:agent), for the page's
+// Quick start; it is not mission data, so it is left out of the comparison.
+const storeCopy = (site) => JSON.stringify([...site.store].filter(([k]) => !k.endsWith(":agent")).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 /** Manifest action key -> { verb, handler } where handler is the export name in src/rovo.js. */
 function manifestActions() {

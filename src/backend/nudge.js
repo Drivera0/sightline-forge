@@ -71,7 +71,7 @@ export async function nudgeOverdue(now = Date.now()) {
       continue;
     }
     try {
-      await jira.addComment(current.issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text(nudgeText(sector, hours)))]);
+      await jira.addComment(current.issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text(nudgeText(sector, hours)))], { asApp: true });
       await kvs.set(nudgeKey(current.issueKey), { at: new Date(now).toISOString(), projectKey, sector });
       summary.push({ ...entry, posted: true });
     } catch (e) {

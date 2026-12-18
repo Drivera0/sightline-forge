@@ -427,7 +427,7 @@ test("Rovo actions: plan-teams returns the plan with numbers, mark-person-found 
   const found = (await mission.getMission(P)).found;
   assert.equal(found.sector, "C3");
   assert.equal(found.by, ME);
-  assert.ok((await mission.getMission(P)).events.some((e) => e.what === "Person found in sector C3: Found by a hiker"));
+  assert.ok((await mission.getMission(P)).events.some((e) => e.what === "Person found in sector C3 (through the Rovo agent): Found by a hiker"));
 
   r = await rovo.createAssignment({ projectKey: P, sector: "B2" }, ctx);
   assert.match(r.error, /The person has been found/);
@@ -520,7 +520,7 @@ test("Rovo record-search-result closes the sector's assignment at the given POD 
   const m = await mission.getMission(P);
   const b2 = m.sectors.find((s) => s.sector === "B2");
   assert.equal(b2.assignment.status, "searched");
-  assert.ok(m.events.some((e) => e.what === "Sector B2 searched at 70% POD, nobody found" && e.by === ME));
+  assert.ok(m.events.some((e) => e.what === "Sector B2 searched at 70% POD, nobody found (through the Rovo agent)" && e.by === ME));
   assert.match(site.text(a.issueKey), /through the Rovo agent/);
 
   r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod: 90 }, ctx);

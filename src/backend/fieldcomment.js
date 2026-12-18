@@ -114,14 +114,13 @@ export function commentText(body) {
 const pc = (x) => (x == null ? '?' : `${Math.round(x * 1000) / 10}%`);
 const seenKey = (id) => `fc:${id}`;
 
-/** Post the one answer, always as the app, so the platform's ignoreSelf filter skips it. */
+/**
+ * Post the one answer, always as the app (a trigger has no user behind it), so the platform's
+ * ignoreSelf filter skips it. This is the only comment Sightline posts for a field comment: the
+ * mission code is told the action came from a comment and leaves the comment to this reply.
+ */
 async function reply(issueKey, ...content) {
-  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body: { type: 'doc', version: 1, content: [jira.adf.p(jira.adf.strong(`${REPLY_MARK}: `), ...content)] } }),
-  });
-  if (!res.ok) throw new Error(`Jira ${res.status} when replying on ${issueKey}`);
+  await jira.addComment(issueKey, [jira.adf.p(jira.adf.strong(`${REPLY_MARK}: `), ...content)], { asApp: true });
 }
 
 /** The comment's body if the event did not carry it. */
@@ -226,7 +225,7 @@ export async function handleFieldComment(event) {
       jira.adf.text(` as searched at ${pc(pod)} POD from the comment by `),
       ...who,
       jira.adf.text(
-        `.${effortNote} Chance the person is in ${sector}: ${pc(poa(before))} before, ${pc(poa(after))} now. Nobody was found there; the sector is not declared empty.${nextLine(after)}`,
+        `.${effortNote} Nobody was found there, so the map moves probability to other sectors; the sector is not declared empty. Chance the person is in ${sector}: ${pc(poa(before))} before, ${pc(poa(after))} now.${nextLine(after)}`,
       ),
     );
     return { handled: true, did: 'search', sector, pod, poaBefore: poa(before), poaAfter: poa(after), next: after?.recommendations?.[0]?.sector ?? null };

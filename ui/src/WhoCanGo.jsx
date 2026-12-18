@@ -3,11 +3,15 @@
  * already has. From the Teamwork Graph (the user's teams) or, when that is not available, from Jira's
  * assignable users. The card says which, and why.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from './api.js';
 import { Btn } from './panels.jsx';
 
-export default function WhoCanGo() {
+/**
+ * assignmentsKey changes whenever the mission's assignments change (opened, searched, closed), so the
+ * open-assignment counts reload by themselves instead of waiting for Refresh.
+ */
+export default function WhoCanGo({ assignmentsKey = '' }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -24,7 +28,23 @@ export default function WhoCanGo() {
       live = false;
     };
   }, []);
-  useEffect(() => load(), [load]);
+  // Counts come from a Jira search, which can lag a new issue by a few seconds, so after a change load
+  // once now and once more shortly after.
+  const first = useRef(true);
+  useEffect(() => {
+    const stop = load();
+    if (first.current) {
+      first.current = false;
+      return stop;
+    }
+    let stopLater = null;
+    const t = setTimeout(() => (stopLater = load()), 5000);
+    return () => {
+      stop();
+      clearTimeout(t);
+      stopLater?.();
+    };
+  }, [load, assignmentsKey]);
 
   const fromGraph = data?.source === 'teamwork-graph';
   return (
