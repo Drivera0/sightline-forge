@@ -1,30 +1,33 @@
 modules:
-  jira:globalPage:
-    - key: jira-global-page
-      resource: main-ui-kit/entry
+  jira:projectPage:
+    - key: sightline-mission
+      resource: ui/mission
       resolver:
         function: resolver
       render: native
       title: Sightline mission
   jira:issuePanel:
-    - key: jira-issue-panel
-      resource: main-ui-kit/entry-2
+    - key: sightline-panel
+      resource: ui/panel
       resolver:
-        function: resolver-2
+        function: resolver
       render: native
       title: Sightline detection
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   function:
     - key: resolver
-      handler: jira-global-page.handler
-    - key: resolver-2
-      handler: jira-issue-panel.handler
+      handler: index.handler
 resources:
-  - key: main-ui-kit
-    path: src/frontend/main-ui-kit
+  - key: ui
+    path: src/frontend
     entry:
-      entry: jira-global-page.jsx
-      entry-2: jira-issue-panel.jsx
+      mission: mission-page.jsx
+      panel: issue-panel.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
 app:
   runtime:
     name: nodejs26.x
