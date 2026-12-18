@@ -177,11 +177,9 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record. Detections, reports, assignments and the after-action report are standard Jira
   tasks with labels and issue properties: no custom fields, issue types or project setup.
 
-**Forge modules:** `jira:projectPage`, `jira:issuePanel`, `rovo:agent`, sixteen `action` modules, one
-`trigger` (`avi:jira:updated:issue`, which notices an assignment moved to done in Jira), `function`.
+**Forge modules:** `jira:projectPage` (Custom UI, React) for the mission page; `jira:issuePanel` (UI Kit) for the detection and assignment panel; `rovo:agent` (the Search Coordinator) with sixteen `action` modules; a reusable `rovo:skill` (skills/search-theory) that teaches any agent the search-theory rules; an `automation:actionProvider` offering two of the actions to Jira Automation; two `trigger` modules, on `avi:jira:updated:issue` (an assignment moved to done on the board) and `avi:jira:commented:issue` (field reports typed as comments, including from the Jira mobile app); and a `scheduledTrigger` that runs hourly and reminds teams out over 3 hours with no search result.
 
-**Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user`, `storage:app`. `read:jira-user` is
-used to show display names in the decision log.
+**Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names in the decision log, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members from the Teamwork Graph, for Who can go).
 
 ### The search model
 
