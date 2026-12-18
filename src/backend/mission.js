@@ -1546,11 +1546,23 @@ export async function resetMission(projectKey, accountId) {
   }
   const stored = await listByPrefix(`${missionKey(projectKey)}:`);
   let deleted = 0;
+  let keptUnrecognised = 0;
   const failed = [];
   if (!mission || mission.kind !== 'live') {
     const keys = await jira.searchKeys(`project = "${projectKey}" AND labels = "${LABEL_TRAINING}"`);
-    const storedIssueKeys = stored.map((r) => r.value?.issueKey).filter(Boolean);
-    const all = [...new Set([...keys, ...storedIssueKeys])];
+    const storedIssueKeys = new Set(stored.map((r) => r.value?.issueKey).filter(Boolean));
+    // The label alone is not proof: someone may have put it on their own issue. Delete a labelled
+    // issue only if the app's own property marks it as part of a training mission.
+    const labelled = keys.filter((k) => !storedIssueKeys.has(k));
+    const ours = [];
+    for (let i = 0; i < labelled.length; i += 10) {
+      const props = await Promise.all(labelled.slice(i, i + 10).map((k) => jira.getIssueProperty(k, PROPERTY).catch(() => null)));
+      props.forEach((p, j) => {
+        if (p?.mission === 'training') ours.push(labelled[i + j]);
+      });
+    }
+    keptUnrecognised = labelled.length - ours.length;
+    const all = [...storedIssueKeys, ...ours];
     for (let i = 0; i < all.length; i += 5) {
       await Promise.all(
         all.slice(i, i + 5).map((k) =>
@@ -1567,7 +1579,7 @@ export async function resetMission(projectKey, accountId) {
     }
   }
   await Promise.all([...stored.map((r) => kvs.delete(r.key)), kvs.delete(missionKey(projectKey))]);
-  return { kind: mission?.kind ?? null, deleted, failed };
+  return { kind: mission?.kind ?? null, deleted, failed, ...(keptUnrecognised ? { keptUnrecognised } : {}) };
 }
 
 /**

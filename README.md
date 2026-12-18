@@ -193,7 +193,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 61 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 62 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
@@ -208,7 +208,7 @@ needed.
   current top recommendation; the running chance equals the exact chance of a find and never falls;
   `exclude` and `first` are respected; planning never changes its inputs; repeated looks combine as a
   product of misses up to the POD cap; one photo credits a shared cell once.
-- **Mission, resolvers, agent and export (29):** an assignment is assigned to its creator, moved to in progress
+- **Mission, resolvers, agent and export (30):** an assignment is assigned to its creator, moved to in progress
   and linked to the sector's pending detections; decisions move the detection's issue; a site where
   transitions, assignees and links all fail still runs the mission; marking the person found, from a
   detection or from a sector, ends the search and shows in the page data, the agent's answers and the

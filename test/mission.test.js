@@ -773,3 +773,16 @@ test("each pending photo detection shows how Not a person would move its sector,
   assert.ok(Math.abs(now - d.ifNotAPerson.poaAfter) < 1e-9, "the preview matches the real update");
   assert.equal(m.detections.find((x) => x.id === d.id).ifNotAPerson, undefined);
 });
+
+test("reset deletes the training mission's issues but keeps someone's own issue that only has the label", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const theirs = `${P}-${site.nextIssue++}`;
+  site.issues.set(theirs, { summary: "My own task", labels: ["sightline-training"], properties: {}, status: "new", assignee: null, comments: [] });
+  const r = await mission.resetMission(P, ME);
+  assert.ok(r.deleted > 0);
+  assert.equal(r.keptUnrecognised, 1);
+  assert.ok(site.issues.has(theirs), "an issue the app did not create is kept");
+  assert.equal([...site.issues.values()].filter((i) => i.properties?.sightline).length, 0);
+});
