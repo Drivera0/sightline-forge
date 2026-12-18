@@ -59,7 +59,7 @@ function Preflight({ state, onRetry }) {
   );
 }
 
-export default function Start({ busy, totalWaves, onTraining, onLive }) {
+export default function Start({ busy, totalWaves, onTraining, onLive, onSample }) {
   const mode = useColorMode();
   const [pre, recheck] = usePreflight();
   // Only a failed blocking check stops a start; a check that could not run does not.
@@ -88,6 +88,16 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
               {open ? 'Hide real mission form' : 'Start a real mission'}
             </Btn>
           </div>
+          {onSample && (
+            <p className="hint sample-start">
+              <button type="button" className="linklike" disabled={!!busy || blocked} aria-busy={busy === 'sample'} onClick={onSample}>
+                {busy === 'sample' ? 'Starting the sample mission…' : 'Try a sample real mission'}
+              </button>{' '}
+              A real mission, not the training replay: it starts from a sample last known point and imports 8 sample detections from a CSV, the same way you
+              would import your own detector's output. No real person is missing. End it like any real mission; its issues are labelled{' '}
+              <span className="mono">sightline-mission</span> and are kept.
+            </p>
+          )}
           <p className="hint">
             The training mission takes about a minute. It replays a simulated drone sweep placed on a map of Mount Seymour, British Columbia: 36 detections from real aerial test
             photos (taken elsewhere, for research) arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled <span className="mono">sightline-training</span>, and Reset

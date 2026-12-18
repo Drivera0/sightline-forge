@@ -207,7 +207,7 @@ export const markPersonFound = action(
 
 export const reportSighting = action(
   async ({ payload, projectKey, accountId }) => {
-    const r = await mission.reportSighting(projectKey, accountId, payload);
+    const r = await mission.reportSighting(projectKey, accountId, payload, 'rovo');
     return { created: true, ...r, message: `Created ${r.issueKey}: report ${r.id} in sector ${r.sector}. Someone should review it.` };
   },
   { write: true },

@@ -32,8 +32,10 @@ import {
   planTeams as planSectors,
 } from '../lib/searchmap.js';
 import { compareStrategies } from '../lib/strategy.js';
+import { SAMPLE } from '../lib/sample-mission.js';
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
+import { agentAccountability, accountabilitySection } from './accountability.js';
 
 const LABEL = 'sightline';
 const LABEL_TRAINING = 'sightline-training';
@@ -347,6 +349,7 @@ function scorecardOf(scn, detections) {
     // Ids of decided detections whose label differs from the decision, to go back and look.
     mistakes: decided.filter((d) => (d.decision === 'confirmed') !== truth(d)).map((d) => ({ id: d.id, issueKey: d.issueKey, decision: d.decision, person: truth(d) })),
     // A published human reference (not measured on these exact photos): an average person searching by eye.
+    detectorRecall: scn.params.detectorRecall,
     baseline: { precision: 0.59, recall: 0.68, secondsPerPhoto: 33, source: 'Pyrrö, Naseri and Jung 2021 (arXiv:2111.09406), quoting an average human on photos like these' },
   };
 }
@@ -835,7 +838,7 @@ async function createDetectionIssue(projectKey, issueTypeId, id, waveNumber) {
 }
 
 /** A searcher or member of the public reports a sighting or a clue at a location. */
-export async function reportSighting(projectKey, accountId, { kind, lat, lon, note }) {
+export async function reportSighting(projectKey, accountId, { kind, lat, lon, note }, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
@@ -859,7 +862,7 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
     n += 1;
   }
   const at = new Date().toISOString();
-  const report = { kind: k, lat: la, lon: lo, sector, note: text, reportedBy: accountId, reportedAt: at };
+  const report = { kind: k, lat: la, lon: lo, sector, note: text, reportedBy: accountId, reportedAt: at, ...(via ? { via } : {}) };
   await kvs.set(detKey(projectKey, id), { report });
   const fromLkp = `${km(distanceM(scn.lkp, report))} ${bearing(scn.lkp, report).word} of the last known point`;
   const issueKey = await jira.createIssue({
@@ -1011,6 +1014,13 @@ export async function importDetections(projectKey, accountId, text) {
   return { created, skipped };
 }
 
+/** Start the one-click sample real mission: the same startLive and importDetections as any real mission, with sample input. */
+export async function startSample(projectKey, accountId) {
+  const started = await startLive(projectKey, accountId, SAMPLE.form);
+  const imported = await importDetections(projectKey, accountId, SAMPLE.detectionsCsv);
+  return { ...started, imported };
+}
+
 /** Record a decision on a detection or report. `issueKey` must be the detection's issue. */
 export async function decide(projectKey, issueKey, decision, accountId, via) {
   if (!DECISION_LABELS[decision]) throw new Error(`Unknown decision "${decision}"`);
@@ -1027,7 +1037,7 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
   // The training score counts the first Person / Not a person call: the label shows right after it,
   // so a changed call afterwards is kept on the record but cannot improve the score.
   const firstDecision = prev.firstDecision ?? (decision === 'confirmed' || decision === 'dismissed' ? decision : undefined);
-  await kvs.set(key, { ...prev, issueKey, decision, decidedBy: accountId, decidedAt: at, ...(firstDecision ? { firstDecision } : {}), ...(via ? { via } : {}) });
+  await kvs.set(key, { ...prev, issueKey, decision, decidedBy: accountId, decidedAt: at, ...(firstDecision ? { firstDecision } : {}), via: via ?? null });
 
   const det = detailOf(prop.id, prev);
   const reviewPod = Math.min(scenarioOf(mission).params.reviewPod, scenarioOf(mission).params.podCap);
@@ -1158,7 +1168,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
   const earlier = existing
     ? [
         ...(existing.earlier ?? []),
-        { issueKey: existing.issueKey, pod: existing.pod, searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}) },
+        { issueKey: existing.issueKey, pod: existing.pod, searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
       ]
     : [];
   await kvs.set(asgKey(projectKey, sec), {
@@ -1489,7 +1499,7 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   if (!a || a.issueKey !== issueKey) throw new Error('This assignment is not part of the current mission.');
   if (a.status === 'searched') throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
   const at = new Date().toISOString();
-  await kvs.set(key, { ...a, status: 'searched', pod, searchedBy: accountId, searchedAt: at });
+  await kvs.set(key, { ...a, status: 'searched', pod, searchedBy: accountId, searchedAt: at, ...(via ? { searchedVia: via } : {}) });
   await Promise.all([
     jira.addComment(issueKey, [
       jira.adf.p(
@@ -1535,6 +1545,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
   const sectors = sectorLabels(map.sectorsPerSide).sort((a, b) => poa[b] - poa[a]);
   const top = s.ranked[0];
   const score = scorecardOf(scn, detections);
+  const accountability = agentAccountability({ mission, decisions: s.decisions, assignments, thisReport: { by: accountId, via } });
   const pc0 = (x) => (x == null ? 'n/a' : `${Math.round(x * 100)}%`);
 
   const content = [
@@ -1613,7 +1624,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
             ],
           ),
           jira.adf.p(
-            jira.adf.text(`Reference: ${score.baseline.source}, searching whole photos by eye at about ${score.baseline.secondsPerPhoto} s a photo. Here the team reviews only the detector's candidates, so the numbers are a guide, not a like-for-like comparison.`),
+            jira.adf.text(`Reference: ${score.baseline.source}, searching whole photos by eye at about ${score.baseline.secondsPerPhoto} s a photo. Here the team reviews only the detector's candidates, so the numbers are a guide, not a like-for-like comparison. Recall counts only the people the detector flagged; people it never flagged are not in this score (the detector found about 86% of labelled people on the HERIDAL test set).`),
           ),
         ]
       : []),
@@ -1625,6 +1636,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
         .slice(-60)
         .map((e) => [jira.adf.text(`${new Date(e.at).toUTCString()} — `), mention(e.by), jira.adf.text(` — ${e.what}`), ...(e.issueKey ? [jira.adf.text(' '), issueLink(e.issueKey)] : [])]),
     ),
+    ...accountabilitySection(accountability),
     ADF.heading(2, 'Method and limits'),
     ADF.bullets([
       [jira.adf.text('The map starts from a prior that falls off with distance from the last known point and is updated with Bayes’ rule after every search that finds nobody: flown photo coverage, photo reviews that found no person, and team searches at their reported POD.')],

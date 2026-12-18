@@ -75,6 +75,7 @@ resolver.define('strategyCheck', read(({ context }) => mission.strategyCheck(pro
 
 resolver.define('startTraining', write(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
 resolver.define('startLive', write(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})));
+resolver.define('startSample', write(({ context }) => mission.startSample(projectOf(context), context.accountId)));
 resolver.define('whatIf', read(({ payload, context }) => mission.whatIf(projectOf(context), payload?.sector, payload?.pod)));
 resolver.define('nextSteps', read(({ payload, context }) => mission.nextSteps(projectOf(context), payload?.overdueHours)));
 resolver.define('handover', read(({ payload, context }) => mission.handover(projectOf(context), payload?.since ?? null)));

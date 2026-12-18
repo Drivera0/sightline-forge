@@ -10,6 +10,7 @@ import { podFromEffort } from '../../src/lib/searchmap.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
 import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard, StrategyCard } from './panels.jsx';
+import GeoJsonImport from './GeoJsonImport.jsx';
 
 const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 let toastId = 0;
@@ -385,6 +386,7 @@ export default function App() {
           totalWaves={data.totalWaves}
           onTraining={() => run('start', () => call('startTraining'), false)}
           onLive={(form) => run('live', () => call('startLive', form), false)}
+          onSample={() => run('sample', () => call('startSample'), false)}
         />
       </div>
     );
@@ -894,6 +896,7 @@ export default function App() {
               {importDlg.result.skipped.length > 0 && `Skipped ${importDlg.result.skipped.length}: ${importDlg.result.skipped.slice(0, 4).map((x) => `line ${x.line} ${x.reason}`).join('; ')}${importDlg.result.skipped.length > 4 ? '; …' : ''}.`}
             </p>
           )}
+          <GeoJsonImport disabled={!free} onDone={(r) => { refresh(false); toast(r.message); }} />
           <footer>
             <Btn kind="ghost" onClick={() => setImportDlg(null)}>Close</Btn>
             <Btn

@@ -416,9 +416,9 @@ export function Scorecard({ score, onSelect }) {
               </div>
             </div>
             {bar('Precision: confirmed that were people', score.precision, score.baseline.precision)}
-            {bar('Recall: people you confirmed', score.recall, score.baseline.recall)}
+            {bar('Recall: flagged people you confirmed', score.recall, score.baseline.recall)}
             <p className="hint">
-              The tick on each bar is a published human reference: an average person searching whole photos by eye, about {score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021). You review only the detector's candidates, so this is a guide, not a like-for-like test.
+              The tick on each bar is a published human reference: an average person searching whole photos by eye, about {score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021). You review only the detector's candidates, so this is a guide, not a like-for-like test. Recall here counts only people the detector flagged for review; people it never flagged are not in this score{score.detectorRecall ? ` (on the HERIDAL test set the detector found about ${Math.round(score.detectorRecall * 100)}% of labelled people)` : ''}.
             </p>
             {score.mistakes.length > 0 && (
               <div className="score-miss">

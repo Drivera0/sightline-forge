@@ -2279,3 +2279,53 @@ abbr[title] {
   margin: 2px 0 0;
   color: var(--text-2);
 }
+
+/* ---------- start page: one-click sample real mission ---------- */
+.sample-start button.linklike {
+  font: inherit;
+  font-weight: 600;
+}
+button.linklike:disabled {
+  color: var(--text-2);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+/* GeoJSON import (GeoJsonImport.jsx), inside the Import detections dialog */
+.geojson-import {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-strong);
+}
+.geojson-import-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.geojson-import-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.geojson-import-file {
+  position: relative;
+  cursor: pointer;
+}
+.geojson-import-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.geojson-import-file:focus-within {
+  outline: 2px solid var(--focus, #4c9aff);
+  outline-offset: 2px;
+}
+.geojson-import-box {
+  min-height: 110px;
+}
+.geojson-import-error {
+  color: var(--danger);
+  font-weight: 600;
+}
