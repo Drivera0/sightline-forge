@@ -188,6 +188,13 @@ export default function MapView({
   const lines = Array.from({ length: n + 1 }, (_, k) => (k / n) * 1000);
   const hovered = tip?.kind === 'sector' ? tip.sector : hoverSector;
   const src = basemap && BASEMAPS[basemap]?.[mode];
+  // Map furniture: a scale bar and distance rings in round metres, so the plain grid of a real
+  // mission reads as a map. 1000 SVG units span the whole map width.
+  const widthM = grid.cellM * grid.cols;
+  const step = [100, 200, 250, 500, 1000, 2000, 2500, 5000].find((m) => m >= widthM / 6) ?? 5000;
+  const unit = 1000 / widthM;
+  const rings = [1, 2, 3].map((k) => k * step).filter((m) => m * unit < 1000);
+  const fmtM = (m) => (m >= 1000 ? `${m / 1000} km` : `${m} m`);
 
   return (
     <div
@@ -266,6 +273,29 @@ export default function MapView({
             <rect className="scan-band" x="0" y="-180" width="1000" height="180" fill="url(#scan-g)" />
           </g>
         )}
+        <g className="map-furniture" aria-hidden="true">
+          {rings.map((m) => (
+            <g key={m}>
+              <circle className="ring" cx={lx * 1000} cy={ly * 1000} r={m * unit} />
+              <text className="ring-label" x={lx * 1000 + m * unit * 0.7071 + 4} y={ly * 1000 - m * unit * 0.7071 - 4} fontSize="17">
+                {fmtM(m)}
+              </text>
+            </g>
+          ))}
+          <g transform="translate(962 930)">
+            <path d="M0 -30 L12 6 L0 0 L-12 6 Z" className="north" />
+            <text y="28" textAnchor="middle" fontSize="19" fontWeight="700">
+              N
+            </text>
+          </g>
+          <g transform="translate(24 968)">
+            <rect className="scale-bg" x="-8" y="-30" width={step * unit + 90} height="42" rx="6" />
+            <path d={`M0 0 H${step * unit} M0 -8 V0 M${step * unit} -8 V0`} className="scale" />
+            <text x={step * unit + 10} y="5" fontSize="18" fontWeight="600">
+              {fmtM(step)}
+            </text>
+          </g>
+        </g>
         {/* Last known point */}
         <g transform={`translate(${lx * 1000} ${ly * 1000})`}>
           <path d="M0 -17 L15 12 L-15 12 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />

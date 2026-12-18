@@ -1910,3 +1910,39 @@ abbr[title] {
   list-style: none;
   padding-left: 0 !important;
 }
+/* Map furniture: distance rings from the last known point, scale bar and north arrow. */
+.map-furniture {
+  pointer-events: none;
+}
+.map-furniture .ring {
+  fill: none;
+  stroke: var(--map-ink);
+  stroke-opacity: 0.35;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 7;
+  vector-effect: non-scaling-stroke;
+}
+.map-wrap svg text.ring-label {
+  font-weight: 600;
+  fill-opacity: 0.8;
+  stroke-width: 4px;
+}
+.map-furniture .north {
+  fill: var(--map-ink);
+  stroke: var(--map-halo);
+  stroke-width: 3;
+}
+.map-furniture .scale {
+  stroke: var(--map-ink);
+  stroke-width: 4;
+  fill: none;
+}
+.map-furniture .scale-bg {
+  fill: var(--map-halo);
+  fill-opacity: 0.75;
+}
+.review .impact {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}

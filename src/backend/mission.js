@@ -345,6 +345,23 @@ function scorecardOf(scn, detections) {
   };
 }
 
+/**
+ * For each pending photo detection: what "Not a person" would do to its sector's chance, using the
+ * same review credit the map applies. Shown on the review card so a reviewer sees what the call moves.
+ */
+function withReviewImpact(s) {
+  const reviewPod = Math.min(s.scn.params.reviewPod, s.scn.params.podCap);
+  const { grid, sectorsPerSide } = s.map;
+  return (d) => {
+    if (d.decision !== 'pending' || d.source !== 'drone') return d;
+    const cells = detailOf(d.id, s.decisions[d.id])?.cells ?? [];
+    if (!cells.length) return d;
+    const credited = capLook(s.map.missed, cells.map((c) => [c, reviewPod]), s.scn.params.podCap ?? 1);
+    const after = sectorProbabilities(applyNegativeSearch(s.map.state, credited), grid, sectorsPerSide);
+    return { ...d, ifNotAPerson: { sector: d.sector, poaNow: s.poa[d.sector], poaAfter: after[d.sector] } };
+  };
+}
+
 export async function getMission(projectKey) {
   const s = await snapshot(projectKey);
   if (!s) return { started: false, trainingName: training.name, totalWaves: training.waves.length };
@@ -388,7 +405,7 @@ export async function getMission(projectKey) {
       coverage: coverage[sec],
       assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, returned: !!assignments[sec].returnedAt } : null,
     })),
-    detections: detections.map(({ fromLkp, ...d }) =>
+    detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
       scn.kind === 'training' && d.source === 'drone' && (d.decision === 'confirmed' || d.decision === 'dismissed') && trainingDetections.get(d.id)?.truePerson !== undefined
         ? { ...d, labelledPerson: trainingDetections.get(d.id).truePerson }

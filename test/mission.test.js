@@ -758,3 +758,18 @@ test("what-if shows how a search would move the map without recording anything",
   assert.match(r.hypothetical, /70% POD/);
   await assert.rejects(mission.whatIf(P, "Z9", 50), /not a sector/);
 });
+
+test("each pending photo detection shows how Not a person would move its sector, and the map does exactly that", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  let m = await mission.getMission(P);
+  const d = m.detections.find((x) => x.ifNotAPerson && x.issueKey);
+  assert.ok(d, "a pending detection carries its impact");
+  assert.ok(d.ifNotAPerson.poaAfter < d.ifNotAPerson.poaNow);
+  await mission.decide(P, d.issueKey, "dismissed", ME);
+  m = await mission.getMission(P);
+  const now = m.sectors.find((s) => s.sector === d.sector).poa;
+  assert.ok(Math.abs(now - d.ifNotAPerson.poaAfter) < 1e-9, "the preview matches the real update");
+  assert.equal(m.detections.find((x) => x.id === d.id).ifNotAPerson, undefined);
+});

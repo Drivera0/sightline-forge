@@ -258,6 +258,11 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
                 <i style={{ width: `${current.confidence * 100}%` }} />
               </div>
             )}
+            {current.ifNotAPerson && (
+              <div className="impact" title="What the map does with this call: Not a person counts the photo as searched; Person makes the sector a lead">
+                Not a person moves {current.ifNotAPerson.sector} from {pct(current.ifNotAPerson.poaNow)} to {pct(current.ifNotAPerson.poaAfter)}. Person makes {current.ifNotAPerson.sector} a lead.
+              </div>
+            )}
           </div>
         </div>
         <div className="answer">
