@@ -105,8 +105,8 @@ const Detection = ({ view, busy, act }) => {
         </Stack>
       ) : (
         <Text>
-          Detector confidence {pct(view.confidence)}. Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)},{' '}
-          {Math.round(view.fromLkp.distanceM)} m {view.fromLkp.bearing} of the last known point. Photo {view.frame}.
+          {view.confidence == null ? 'Confidence not given' : `Detector confidence ${pct(view.confidence)}`}. Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)},{' '}
+          {Math.round(view.fromLkp.distanceM)} m {view.fromLkp.bearing} of the last known point. {view.frame ? `Photo ${view.frame}.` : 'Imported detection, no photo in the app.'}
         </Text>
       )}
       <Text>{report ? 'Is this a credible lead?' : 'Is this a person?'}</Text>

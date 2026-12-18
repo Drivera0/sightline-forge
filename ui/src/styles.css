@@ -1840,3 +1840,21 @@ abbr[title] {
   font-size: 13px;
   animation: rise 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.import-box {
+  width: 100%;
+  min-height: 160px;
+  font: 12.5px/18px var(--mono, ui-monospace, monospace);
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--card);
+  color: var(--text);
+  resize: vertical;
+}
+.no-photo {
+  padding: 12px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--text-2);
+  text-align: center;
+}

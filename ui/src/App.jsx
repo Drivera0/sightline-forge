@@ -38,6 +38,7 @@ export default function App() {
   const [wroteReport, setWroteReport] = useState(false);
   const [sweepStalled, setSweepStalled] = useState(null);
   const [plan, setPlan] = useState(null);
+  const [importDlg, setImportDlg] = useState(null); // { text, result }
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
   const releasing = useRef(false);
   const prev = useRef(null);
@@ -230,7 +231,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || confirmEnd || help), found: !!data?.found };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || confirmEnd || help), found: !!data?.found };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -410,6 +411,11 @@ export default function App() {
           <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
             {training ? 'Reset mission' : 'End mission'}
           </Btn>
+          {!found && !training && (
+            <Btn onClick={() => setImportDlg({ text: '', result: null })} title="Add detections from any detector's output">
+              Import detections
+            </Btn>
+          )}
           {!found && (
             <>
               <Btn busy={busy === 'aar'} disabled={!free} onClick={writeReport}>
@@ -622,6 +628,44 @@ export default function App() {
             </Btn>
             <Btn kind={training ? 'danger' : 'primary'} onClick={endMission}>
               {training ? 'Delete and reset' : 'End mission'}
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {importDlg && (
+        <Dialog title="Import detections" onClose={() => setImportDlg(null)}>
+          <p className="hint">
+            Paste the output of any person detector: one detection per line as <code>lat, lon, confidence, note</code> (a header row is fine), or a JSON array of
+            objects with those fields. Up to 50 at a time. Each becomes a detection issue for a person to review.
+          </p>
+          <textarea
+            className="import-box"
+            value={importDlg.text}
+            onChange={(e) => setImportDlg({ ...importDlg, text: e.target.value })}
+            placeholder={`lat, lon, confidence, note\n${data.lkp.lat.toFixed(5)}, ${data.lkp.lon.toFixed(5)}, 0.82, frame 0412 red jacket`}
+            aria-label="Detections to import"
+          />
+          {importDlg.result && (
+            <p className="hint" role="status">
+              Created {importDlg.result.created.length}.{' '}
+              {importDlg.result.skipped.length > 0 && `Skipped ${importDlg.result.skipped.length}: ${importDlg.result.skipped.slice(0, 4).map((x) => `line ${x.line} ${x.reason}`).join('; ')}${importDlg.result.skipped.length > 4 ? '; …' : ''}.`}
+            </p>
+          )}
+          <footer>
+            <Btn kind="ghost" onClick={() => setImportDlg(null)}>Close</Btn>
+            <Btn
+              kind="primary"
+              busy={busy === 'import'}
+              disabled={!free || !importDlg.text.trim()}
+              onClick={async () => {
+                const r = await run('import', () => call('importDetections', { text: importDlg.text }));
+                if (r) {
+                  setImportDlg((d) => d && { text: r.skipped.length ? d.text : '', result: r });
+                  if (r.created.length) toast(`Imported ${r.created.length} detection${r.created.length > 1 ? 's' : ''} for review.`);
+                }
+              }}
+            >
+              Import
             </Btn>
           </footer>
         </Dialog>

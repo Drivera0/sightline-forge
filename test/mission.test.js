@@ -619,3 +619,47 @@ test("Rovo brief-team gives a radio briefing by sector or from the assignment is
   assert.match(r.error, /No sector/);
   assert.doesNotMatch(JSON.stringify(await rovo.briefTeam({ projectKey: P }, ctx)), /\bclear(ed)?\b/i);
 });
+
+test("a real mission imports detections from any detector and reviews them like drone detections", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const { lkp } = await mission.getMission(P);
+  const csv = [
+    "lat,lon,confidence,note",
+    `${lkp.lat + 0.001},${lkp.lon + 0.001},0.91,frame 12 red jacket`,
+    `${lkp.lat - 0.002},${lkp.lon},73%,`,
+    `${lkp.lat},${lkp.lon - 0.001}`,
+    "not,a,number",
+    "10,10,0.5,far away",
+  ].join("\n");
+  const r = await mission.importDetections(P, ME, csv);
+  assert.equal(r.created.length, 3);
+  assert.deepEqual(r.skipped.map((x) => x.line).sort(), [5, 6]);
+  assert.match(r.skipped.find((x) => x.line === 6).reason, /outside the mapped search area/);
+  let m = await mission.getMission(P);
+  const imported = m.detections.filter((d) => d.id.startsWith("I-"));
+  assert.equal(imported.length, 3);
+  assert.equal(imported.find((d) => d.id === "I-01").confidence, 0.91);
+  assert.equal(imported.find((d) => d.id === "I-02").confidence, 0.73);
+  assert.equal(imported.find((d) => d.id === "I-03").confidence, null);
+  assert.equal(m.queue.id, "I-01", "the most confident imported detection is reviewed first");
+  assert.equal(m.queue.crop, null);
+  assert.match(site.text(imported[0].issueKey, "description"), /From the detector: .*frame 12 red jacket/);
+
+  // Dismissing one credits its cell; the panel view works without a photo.
+  const before = m.overallPod;
+  await mission.decide(P, imported.find((d) => d.id === "I-01").issueKey, "dismissed", ME);
+  m = await mission.getMission(P);
+  assert.ok(m.overallPod > before);
+  const view = await mission.getIssueView(P, imported[1].issueKey);
+  assert.equal(view.kind, "detection");
+  assert.equal(view.frame, null);
+
+  // JSON works too, and the training mission refuses imports.
+  const j = await mission.importDetections(P, ME, JSON.stringify([{ latitude: lkp.lat, longitude: lkp.lon, score: 0.4 }]));
+  assert.equal(j.created[0].id, "I-04");
+  const t = fresh();
+  await mission.startTraining(t.projectKey, ME);
+  await assert.rejects(mission.importDetections(t.projectKey, ME, "1,2,0.5"), /training mission has its own detections/);
+});

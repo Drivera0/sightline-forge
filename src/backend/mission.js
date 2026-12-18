@@ -91,7 +91,9 @@ async function load(projectKey) {
   // existed; it may lag a few seconds, which is why it is only a backstop.
   const queried = (await listByPrefix(`${missionKey(projectKey)}:det:R-`)).map((r) => r.key.split(':det:')[1]);
   const reportIds = [...new Set([...(mission.reportIds ?? []), ...queried])];
-  const detIds = [...scn.waves.slice(0, mission.wavesReleased).flatMap((w) => w.detections), ...reportIds];
+  const importedQueried = (await listByPrefix(`${missionKey(projectKey)}:det:I-`)).map((r) => r.key.split(':det:')[1]);
+  const importIds = [...new Set([...(mission.importIds ?? []), ...importedQueried])];
+  const detIds = [...scn.waves.slice(0, mission.wavesReleased).flatMap((w) => w.detections), ...importIds, ...reportIds];
   const sectors = sectorLabels(scn.sectorsPerSide);
   const [dets, asgs] = await Promise.all([
     Promise.all(detIds.map((id) => kvs.get(detKey(projectKey, id)))),
@@ -119,9 +121,15 @@ function scenarioOf(mission) {
  * Where a detection or report is and what it is. Training detections come from the bundle; field
  * reports carry their own details in their record.
  */
+/** Review order: field reports first, then detections by confidence; a detection with no confidence last. */
+const reviewRank = (d) => d.confidence ?? (d.source === 'report' ? 1.01 : -1);
+
 function detailOf(id, rec) {
   const t = trainingDetections.get(id);
   if (t) return { source: 'drone', ...t };
+  // A detection imported from any detector's output: reviewed like a drone detection, with no photo
+  // in the app (the detector's own link, if given, is in the note and on the issue).
+  if (rec?.imported) return { source: 'drone', id, frame: id, imported: true, ...rec.imported };
   const r = rec?.report;
   if (!r) return null;
   return { source: 'report', id, ...r, cells: [] };
@@ -177,11 +185,15 @@ function computeMap(mission, scn, decisions, assignments) {
 
 function releasedIds(mission, scn, decisions) {
   const drone = scn.waves.slice(0, mission.wavesReleased).flatMap((w) => w.detections);
+  const imported = Object.entries(decisions)
+    .filter(([, r]) => r.imported)
+    .sort((a, b) => (a[1].imported.importedAt < b[1].imported.importedAt ? -1 : a[1].imported.importedAt > b[1].imported.importedAt ? 1 : a[0] < b[0] ? -1 : 1))
+    .map(([id]) => id);
   const reports = Object.entries(decisions)
     .filter(([, r]) => r.report)
     .sort((a, b) => (a[1].report.reportedAt < b[1].report.reportedAt ? -1 : 1))
     .map(([id]) => id);
-  return [...drone, ...reports];
+  return [...drone, ...imported, ...reports];
 }
 
 /** Everything about a mission at this moment, computed once and shared by the UI, agent and report. */
@@ -332,7 +344,7 @@ export async function getMission(projectKey) {
   const s = await snapshot(projectKey);
   if (!s) return { started: false, trainingName: training.name, totalWaves: training.waves.length };
   const { mission, scn, detections, assignments, map, poa, coverage } = s;
-  const pendingList = detections.filter((d) => d.decision === 'pending' && d.issueKey).sort((a, b) => (b.confidence ?? 1.01) - (a.confidence ?? 1.01));
+  const pendingList = detections.filter((d) => d.decision === 'pending' && d.issueKey).sort((a, b) => reviewRank(b) - reviewRank(a));
   const next = pendingList[0];
   const queue = next
     ? {
@@ -343,7 +355,7 @@ export async function getMission(projectKey) {
         note: next.note,
         confidence: next.confidence,
         sector: next.sector,
-        crop: next.source === 'drone' ? `data:image/jpeg;base64,${trainingDetections.get(next.id).crop}` : null,
+        crop: trainingDetections.get(next.id)?.crop ? `data:image/jpeg;base64,${trainingDetections.get(next.id).crop}` : null,
         remaining: pendingList.length,
         highConfidence: pendingList.filter((d) => (d.confidence ?? 1) >= 0.5).length,
       }
@@ -416,8 +428,8 @@ export async function getIssueView(projectKey, issueKey) {
       ...d,
       kind: 'detection',
       reportKind: d.source === 'report' ? d.kind : null,
-      crop: d.source === 'drone' ? `data:image/jpeg;base64,${trainingDetections.get(d.id).crop}` : null,
-      frame: d.source === 'drone' ? trainingDetections.get(d.id).frame : null,
+      crop: trainingDetections.get(d.id)?.crop ? `data:image/jpeg;base64,${trainingDetections.get(d.id).crop}` : null,
+      frame: trainingDetections.get(d.id)?.frame ?? null,
       reviewPod: Math.min(s.scn.params.reviewPod, s.scn.params.podCap),
       simulatedPath: !!s.scn.simulatedPath,
       attribution: s.scn.kind === 'training' ? s.scn.attribution : null,
@@ -776,6 +788,129 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   return { id, issueKey, sector };
 }
 
+const MAX_IMPORT = 50;
+
+
+/**
+ * Parse detections pasted from any detector: CSV with lat, lon, confidence and an optional note
+ * (a header row is optional), or a JSON array of objects with those fields. Confidence may be 0-1
+ * or a percentage. Returns rows and the lines that could not be read.
+ */
+export function parseDetections(text) {
+  const src = String(text ?? '').trim();
+  if (!src) throw new Error('Paste detections first: one per line as lat, lon, confidence, note.');
+  let raw = [];
+  if (src.startsWith('[') || src.startsWith('{')) {
+    let data;
+    try {
+      data = JSON.parse(src);
+    } catch {
+      throw new Error('That looks like JSON but it does not parse.');
+    }
+    const list = Array.isArray(data) ? data : data.detections;
+    if (!Array.isArray(list)) throw new Error('JSON must be an array of detections, or an object with a "detections" array.');
+    raw = list.map((d, i) => ({ line: i + 1, lat: d.lat ?? d.latitude, lon: d.lon ?? d.lng ?? d.longitude, confidence: d.confidence ?? d.conf ?? d.score, note: d.note ?? d.label ?? d.url ?? '' }));
+  } else {
+    raw = src
+      .split(/\r?\n/)
+      .map((l, i) => ({ l: l.trim(), i }))
+      .filter(({ l }) => l && !l.startsWith('#'))
+      .filter(({ l }, k) => !(k === 0 && /[a-z]/i.test(l.split(/[,;\t]/)[0])))
+      .map(({ l, i }) => {
+        const [lat, lon, confidence, ...rest] = l.split(/[,;\t]/).map((x) => x.trim());
+        return { line: i + 1, lat, lon, confidence, note: rest.join(', ') };
+      });
+  }
+  const rows = [];
+  const skipped = [];
+  for (const r of raw) {
+    const lat = Number(r.lat);
+    const lon = Number(r.lon);
+    let conf = r.confidence === undefined || r.confidence === '' ? null : Number(String(r.confidence).replace('%', ''));
+    if (conf !== null && conf > 1) conf /= 100;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      skipped.push({ line: r.line, reason: 'latitude and longitude must be numbers' });
+      continue;
+    }
+    if (conf !== null && !(conf >= 0 && conf <= 1)) {
+      skipped.push({ line: r.line, reason: 'confidence must be between 0 and 1, or a percentage' });
+      continue;
+    }
+    rows.push({ line: r.line, lat, lon, confidence: conf, note: String(r.note ?? '').slice(0, 300) });
+  }
+  return { rows, skipped };
+}
+
+/**
+ * Import detections from any detector into a real mission. Each becomes a detection issue that a
+ * person reviews like a drone detection; dismissing one credits the cell it is in at the review POD.
+ */
+export async function importDetections(projectKey, accountId, text) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.found) throw new Error(FOUND_MESSAGE);
+  if (mission.kind !== 'live') throw new Error('The training mission has its own detections. Start a real mission to import a detector\'s output.');
+  const scn = scenarioOf(mission);
+  const { rows, skipped } = parseDetections(text);
+  if (rows.length > MAX_IMPORT) throw new Error(`Import at most ${MAX_IMPORT} detections at a time; this has ${rows.length}.`);
+  const inside = [];
+  for (const r of rows) {
+    const cell = cellAt(scn.grid, r.lat, r.lon);
+    if (cell < 0) skipped.push({ line: r.line, reason: 'outside the mapped search area' });
+    else inside.push({ ...r, cell, sector: sectorOfCell(scn.grid, scn.sectorsPerSide, cell) });
+  }
+  const started = Date.now();
+  const created = [];
+  let n = (mission.importIds?.length ?? 0) + 1;
+  for (const r of inside) {
+    if (Date.now() - started > 17000) {
+      skipped.push({ line: r.line, reason: 'Sightline ran out of time before this one. Import the rest again.' });
+      continue;
+    }
+    let id;
+    for (;;) {
+      id = `I-${String(n).padStart(2, '0')}`;
+      n += 1;
+      if (!(await kvs.get(detKey(projectKey, id)))) break;
+    }
+    const at = new Date().toISOString();
+    const imported = { lat: r.lat, lon: r.lon, confidence: r.confidence, note: r.note || null, sector: r.sector, cells: [r.cell], importedBy: accountId, importedAt: at };
+    await kvs.set(detKey(projectKey, id), { imported });
+    const conf = r.confidence == null ? 'confidence not given' : `${Math.round(r.confidence * 100)}% confidence`;
+    const fromLkp = `${km(distanceM(scn.lkp, r))} ${bearing(scn.lkp, r).word} of the last known point`;
+    try {
+      const issueKey = await jira.createIssue({
+        projectKey,
+        issueTypeId: mission.issueTypeId,
+        summary: `Detection ${id}: possible person, ${conf}, sector ${r.sector}`,
+        labels: [LABEL, LABEL_LIVE, LABEL_DETECTION],
+        properties: { [PROPERTY]: { kind: 'detection', id, sector: r.sector, mission: 'live' } },
+        description: {
+          type: 'doc',
+          version: 1,
+          content: [
+            jira.adf.p(jira.adf.strong('Imported detection. '), jira.adf.text(`Location ${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}, sector ${r.sector}, ${fromLkp}; ${conf}.`)),
+            ...(r.note ? [jira.adf.p(jira.adf.strong('From the detector: '), jira.adf.text(r.note))] : []),
+            jira.adf.p(jira.adf.text('Imported by '), accountId ? jira.adf.mention(accountId) : jira.adf.text('a team member'), jira.adf.text('. Review it on the Sightline mission page or in the Sightline panel: Person, Not a person, or Unsure.')),
+          ],
+        },
+      });
+      await kvs.set(detKey(projectKey, id), { imported, issueKey });
+      created.push({ id, issueKey, sector: r.sector });
+    } catch (e) {
+      await kvs.delete(detKey(projectKey, id));
+      skipped.push({ line: r.line, reason: `the issue could not be created: ${e.message}` });
+    }
+  }
+  if (created.length) {
+    const latest = await kvs.get(missionKey(projectKey));
+    if (latest && latest.startedAt === mission.startedAt) {
+      await kvs.set(missionKey(projectKey), { ...latest, importIds: [...new Set([...(latest.importIds ?? []), ...created.map((c) => c.id)])] });
+    }
+  }
+  return { created, skipped };
+}
+
 /** Record a decision on a detection or report. `issueKey` must be the detection's issue. */
 export async function decide(projectKey, issueKey, decision, accountId, via) {
   if (!DECISION_LABELS[decision]) throw new Error(`Unknown decision "${decision}"`);
@@ -879,7 +1014,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via) {
   // What the team should look at: this sector's detections and reports that nobody has decided yet.
   const toReview = s.detections
     .filter((d) => d.sector === sec && d.issueKey && (d.decision === 'pending' || d.decision === 'unsure'))
-    .sort((a, b) => Number(a.decision !== 'pending') - Number(b.decision !== 'pending') || (b.confidence ?? 1.01) - (a.confidence ?? 1.01))
+    .sort((a, b) => Number(a.decision !== 'pending') - Number(b.decision !== 'pending') || reviewRank(b) - reviewRank(a))
     .slice(0, MAX_LINKS);
   const confirmedHere = s.detections.filter((d) => d.sector === sec && d.decision === 'confirmed');
   const fromLkp = { distanceM: distanceM(scn.lkp, centre), bearing: bearing(scn.lkp, centre).word };
@@ -1061,7 +1196,7 @@ export async function teamBriefing(projectKey, ref) {
   const a = s.assignments[sector];
   const toCheck = s.detections
     .filter((d) => d.sector === sector && (d.decision === 'pending' || d.decision === 'unsure' || d.decision === 'confirmed'))
-    .sort((x, y) => Number(y.decision === 'confirmed') - Number(x.decision === 'confirmed') || (y.confidence ?? 1.01) - (x.confidence ?? 1.01))
+    .sort((x, y) => Number(y.decision === 'confirmed') - Number(x.decision === 'confirmed') || reviewRank(y) - reviewRank(x))
     .slice(0, 8)
     .map((d) => ({ id: d.id, issueKey: d.issueKey, status: d.decision === 'confirmed' ? 'confirmed sighting or credible lead' : d.decision === 'unsure' ? 'unsure' : 'not reviewed yet', lat: d.lat, lon: d.lon, note: d.note ?? undefined }));
   const dist = Math.round(distanceM(s.scn.lkp, centre));

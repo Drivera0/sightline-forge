@@ -87,6 +87,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 |---|---|
 | Detections | Each drone detection is a Jira task with the photo crop attached, its id, sector and mission kind in an issue property, and the labels `sightline` and `sightline-detection`. |
 | Review | Person / Not a person / Unsure from the page's **Review** card (buttons or the P, N, U keys), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue in the project's workflow: confirmed and dismissed go to a done status, unsure to an in-progress status. A decision made through the agent says so in the comment. |
+| Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
 | Field reports | Sightings and clues become issues, placed by clicking the map or typing coordinates. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
 | Assignments | "Search sector B2" is an ordinary Jira task with the sector's centre, area and the reason it was chosen. It is assigned to the person who created it, moved to in progress, and linked to the undecided detections and reports in its sector (up to 10). Its description carries a team briefing in the fields of an ICS 204 assignment list: sector and location, area, work assignment, probability when assigned, special instructions and how to report back. Recording the team's POD (30%, 50%, 70% or 90%) from the sector panel under the map, or from the issue panel, updates the map and moves the issue to done. If someone moves the assignment to done in Jira itself, Sightline comments on it, marks the team as back and asks for the POD; the map does not change until the POD is recorded. A sector can be searched again; its earlier searches stay on the map and in the log. |
 | Plan for several teams | **Plan N teams** (2, 3 or 4 on the page) picks the best sector, assumes that team finds nobody, re-ranks and picks again. It shows each team's chance of a find and the running chance for the plan. **Assign all N** creates the assignments. Sectors with a team out are skipped and a sector with a confirmed lead goes first. |
@@ -187,7 +188,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 53 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 54 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 

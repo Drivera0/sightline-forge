@@ -204,7 +204,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
   useEffect(() => {
     let live = true;
     setImg(null);
-    if (current?.source === 'drone') crop(current.id).then((uri) => live && setImg(uri));
+    if (current?.source === 'drone') crop(current.id).then((uri) => live && setImg(uri ?? 'none'));
     return () => {
       live = false;
     };
@@ -242,7 +242,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
       <div className="body">
         <div className="review slide-in" key={current.id}>
           <div className={`crop${report ? ' note' : ''}`}>
-            {report ? `“${current.note}”` : img ? <img src={img} alt={`Aerial photo crop around detection ${current.id}`} /> : <span className="spin" />}
+            {report ? `“${current.note}”` : img === 'none' ? <span className="no-photo">{current.note ? `From the detector: ${current.note}` : 'Imported detection: no photo in the app. Check the detector’s own output.'}</span> : img ? <img src={img} alt={`Aerial photo crop around detection ${current.id}`} /> : <span className="spin" />}
           </div>
           <div>
             <h3>
@@ -250,10 +250,10 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
               <span className={`badge ${info.cls}`}>{info.text}</span>
             </h3>
             <div className="facts">
-              {report ? `Field report (${current.kind})` : `Drone detection · ${pct(current.confidence)} detector confidence`} · sector {current.sector} ·{' '}
+              {report ? `Field report (${current.kind})` : current.confidence == null ? 'Imported detection · confidence not given' : `Drone detection · ${pct(current.confidence)} detector confidence`} · sector {current.sector} ·{' '}
               <IssueLink k={current.issueKey} />
             </div>
-            {!report && (
+            {!report && current.confidence != null && (
               <div className="meter accent" title="Detector confidence">
                 <i style={{ width: `${current.confidence * 100}%` }} />
               </div>
@@ -436,7 +436,7 @@ export function Detections({ data, selectedId, onSelect }) {
   const [filter, setFilter] = useState('all');
   const rows = data.detections
     .filter((d) => filter === 'all' || d.decision === filter)
-    .sort((a, b) => (b.confidence ?? 1.01) - (a.confidence ?? 1.01));
+    .sort((a, b) => (b.confidence ?? (b.source === 'report' ? 1.01 : -1)) - (a.confidence ?? (a.source === 'report' ? 1.01 : -1)));
   return (
     <section className="card">
       <header>
