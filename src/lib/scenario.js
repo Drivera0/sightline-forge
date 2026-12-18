@@ -16,8 +16,47 @@ export const LIMITS = {
 
 const mPerDegLon = (lat) => M_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180);
 
+/** The share of subjects found within each distance ring: 25%, 50%, 75% and 95%. */
+export const RING_QUANTILES = [0.25, 0.5, 0.75, 0.95];
+const RING_LABELS = ['25%', '50%', '75%', '95%'];
+
+/**
+ * Optional lost-person-behaviour distance rings: four distances in metres from the LKP within which
+ * 25%, 50%, 75% and 95% of subjects of this kind are found, from the team's own reference. Accepts an
+ * array or a comma/space separated string. Returns null when none were given. Throws a readable error.
+ */
+export function validateRings(rings, radiusM) {
+  if (rings == null) return null;
+  const parts = Array.isArray(rings) ? rings : String(rings).split(/[\s,;]+/);
+  const raw = parts.map((v) => String(v ?? '').trim());
+  if (raw.every((v) => v === '')) return null;
+  if (raw.length !== 4 || raw.some((v) => v === '')) {
+    throw new Error('Distance rings need all four distances (25%, 50%, 75% and 95%), or leave all four empty.');
+  }
+  const d = raw.map(Number);
+  d.forEach((v, i) => {
+    if (!Number.isFinite(v) || v <= 0) throw new Error(`The ${RING_LABELS[i]} ring must be a positive number of metres.`);
+  });
+  for (let i = 1; i < 4; i++) {
+    if (!(d[i] > d[i - 1])) {
+      throw new Error(`Distance rings must increase: the ${RING_LABELS[i]} ring (${d[i]} m) must be farther than the ${RING_LABELS[i - 1]} ring (${d[i - 1]} m).`);
+    }
+  }
+  if (d[3] > radiusM) {
+    const fix =
+      d[3] <= LIMITS.radiusM.max
+        ? `Raise the search radius to at least ${Math.ceil(d[3])} m.`
+        : `The largest search radius is ${LIMITS.radiusM.max} m, so check the rings or use the typical travel distance instead.`;
+    throw new Error(
+      `The 95% ring (${d[3]} m) must fit inside the search radius (${radiusM} m): the map has to hold every ring and still have room ` +
+        `for the 5% of subjects found beyond the 95% ring. ${fix}`,
+    );
+  }
+  return d;
+}
+
 /** Check and normalise what a person typed for a new mission. Throws a readable error. */
-export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM }) {
+export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rings }) {
   const n = String(name ?? '').trim();
   if (n.length < 3 || n.length > 80) throw new Error('Give the mission a name of 3 to 80 characters.');
   const la = Number(lat);
@@ -32,15 +71,81 @@ export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM }) {
   if (!(s >= LIMITS.priorScaleM.min && s <= LIMITS.priorScaleM.max)) {
     throw new Error(`Typical travel distance must be between ${LIMITS.priorScaleM.min} and ${LIMITS.priorScaleM.max} m.`);
   }
-  return { name: n, lat: la, lon: lo, radiusM: r, priorScaleM: s };
+  const d = validateRings(rings, r);
+  return { name: n, lat: la, lon: lo, radiusM: r, priorScaleM: s, ...(d ? { rings: d } : {}) };
+}
+
+/**
+ * Exact area of the disc of radius rho centred on the origin that lies inside the rectangle
+ * [x0, x1] × [y0, y1]. Integrates the disc's vertical chord, clipped to [y0, y1], piece by piece
+ * between the points where the clipping changes, using the antiderivative of sqrt(rho² - x²).
+ */
+export function discRectArea(rho, x0, x1, y0, y1) {
+  const a = Math.max(x0, -rho);
+  const b = Math.min(x1, rho);
+  if (!(rho > 0) || a >= b || y0 >= y1) return 0;
+  const rr = rho * rho;
+  const G = (x) => {
+    const t = Math.max(-rho, Math.min(rho, x));
+    return 0.5 * (t * Math.sqrt(Math.max(0, rr - t * t)) + rr * Math.asin(t / rho));
+  };
+  const xs = [a, b];
+  for (const y of [y0, y1]) {
+    if (Math.abs(y) < rho) {
+      const k = Math.sqrt(rr - y * y);
+      if (k > a && k < b) xs.push(k);
+      if (-k > a && -k < b) xs.push(-k);
+    }
+  }
+  xs.sort((p, q) => p - q);
+  let area = 0;
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const u = xs[i];
+    const v = xs[i + 1];
+    if (v <= u) continue;
+    const m = (u + v) / 2;
+    const h = Math.sqrt(Math.max(0, rr - m * m));
+    if (Math.min(y1, h) - Math.max(y0, -h) <= 0) continue;
+    const intH = G(v) - G(u);
+    const top = y1 < h ? y1 * (v - u) : intH;
+    const bottom = y0 > -h ? y0 * (v - u) : -intH;
+    area += top - bottom;
+  }
+  return area;
+}
+
+/**
+ * Prior from distance rings: the share of the mapped mass inside each ring radius equals its
+ * quantile (25/50/75/95%), the last 5% lies beyond the 95% ring on the rest of the map, and the mass of
+ * each band is spread evenly by area (exact cell-by-band areas, so thin rings and rings smaller than a
+ * cell still work). Returns raw weights that sum to 1; buildScenario scales them to 1 - outsidePrior.
+ */
+function ringWeights(rings, n, cellM, radiusM) {
+  const share = RING_QUANTILES.map((q, i) => q - (i ? RING_QUANTILES[i - 1] : 0)).concat(1 - RING_QUANTILES[3]);
+  const cellArea = cellM * cellM;
+  const bands = [];
+  const bandTotals = new Array(share.length).fill(0);
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const x0 = c * cellM - radiusM;
+      const y0 = r * cellM - radiusM;
+      const inside = rings.map((rho) => discRectArea(rho, x0, x0 + cellM, y0, y0 + cellM));
+      const b = inside.map((v, k) => v - (k ? inside[k - 1] : 0)).concat(cellArea - inside[3]);
+      const clean = b.map((v) => Math.max(0, v));
+      clean.forEach((v, k) => (bandTotals[k] += v));
+      bands.push(clean);
+    }
+  }
+  return bands.map((b) => b.reduce((sum, v, k) => sum + (bandTotals[k] > 0 ? (share[k] * v) / bandTotals[k] : 0), 0));
 }
 
 /**
  * A square grid centred on the LKP, 2 × radius wide, with a prior that falls off with distance from
  * the LKP: p ∝ exp(-d / priorScaleM). The mapped cells hold 1 - outsidePrior; the rest is the chance
- * the person is outside the mapped area, which the app always shows.
+ * the person is outside the mapped area, which the app always shows. With distance rings, the shape
+ * comes from the rings instead (see ringWeights) and priorScaleM is not used for the prior.
  */
-export function buildScenario({ name, lat, lon, radiusM, priorScaleM }) {
+export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings }) {
   const n = LIMITS.cellsPerSide;
   const cellM = (2 * radiusM) / n;
   const originNW = {
@@ -48,8 +153,9 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM }) {
     lon: lon - radiusM / mPerDegLon(lat),
   };
   const grid = { originNW, cellM, rows: n, cols: n };
-  const raw = [];
-  for (let r = 0; r < n; r++) {
+  const useRings = Array.isArray(rings) && rings.length === 4;
+  const raw = useRings ? ringWeights(rings, n, cellM, radiusM) : [];
+  for (let r = 0; !useRings && r < n; r++) {
     for (let c = 0; c < n; c++) {
       const east = (c + 0.5) * cellM - radiusM;
       const south = (r + 0.5) * cellM - radiusM;
@@ -64,7 +170,7 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM }) {
     grid,
     sectorsPerSide: LIMITS.sectorsPerSide,
     prior: raw.map((v) => (v / total) * inside),
-    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM },
+    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}) },
   };
 }
 

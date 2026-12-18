@@ -543,26 +543,97 @@ export function Timeline({ events }) {
 }
 
 /** First-run guide: the four things worth trying, ticking off as they happen. */
-export function Goals({ data, wroteReport }) {
-  const goals = [
-    ['Review a detection', data.detections.some((d) => d.decision !== 'pending')],
-    ['Assign a team', data.sectors.some((s) => s.assignment)],
-    ['Record a search result', data.sectors.some((s) => s.assignment?.status === 'searched')],
-    ['Mark the person found', !!data.found],
-    ['Write the after-action report', wroteReport || !!data.report],
+const QUICKSTART_KEY = 'sightline.quickstart.hidden';
+// Forge iframes can block storage, so every access is guarded; without it the guide just shows again.
+const readHidden = () => {
+  try {
+    return window.localStorage.getItem(QUICKSTART_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+const writeHidden = () => {
+  try {
+    window.localStorage.setItem(QUICKSTART_KEY, '1');
+  } catch {
+    // Storage blocked: hidden for this visit only.
+  }
+};
+
+/**
+ * Quick start: seven steps that tick themselves from the mission, with the next one highlighted and
+ * a line saying where to click. Asking Rovo cannot be seen from here, so that step is a tip: it ticks
+ * when the To do button (the same list Rovo gives) has been used, and is never what holds up the guide.
+ */
+export function Goals({ data, wroteReport, planned, askedTodo }) {
+  const [hidden, setHidden] = useState(readHidden);
+  const training = data.kind === 'training';
+  const steps = [
+    {
+      label: training ? 'Review a detection' : 'Review a detection or report',
+      done: data.detections.some((d) => d.decision !== 'pending'),
+      hint: data.detections.length
+        ? 'In Review, answer Person, Not a person or Unsure (keys P, N, U).'
+        : training
+          ? 'Detections arrive with the drone sweep; answer them in Review.'
+          : 'Use Report a sighting or clue, or Import detections, then answer it in Review.',
+    },
+    { label: 'Assign a team', done: data.sectors.some((s) => s.assignment), hint: 'In Where to search next, click Assign a team.' },
+    {
+      label: 'Record a search result (POD)',
+      done: data.sectors.some((s) => s.assignment?.status === 'searched'),
+      hint: 'Click a sector with a team out, on the map or in Sectors, then pick how thoroughly it was searched.',
+    },
+    { label: 'Plan several teams', done: !!planned, hint: 'Under Several teams ready?, pick 2 to 4 and click Plan.' },
+    {
+      label: 'Ask Rovo “What needs doing now?”',
+      done: !!askedTodo,
+      tip: true,
+      hint: 'Open Rovo chat, pick the Search Coordinator agent and ask. The To do button shows the same list.',
+    },
+    { label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
+    { label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report.' },
   ];
-  const next = goals.findIndex(([, done]) => !done);
-  if (next === -1) return null;
+  // The tip step only leads while nothing after it is done, so skipping it never stalls the guide.
+  const next = steps.findIndex((s, i) => !s.done && !(s.tip && steps.slice(i + 1).some((x) => x.done)));
+  const doneCount = steps.filter((s) => s.done).length;
+  if (hidden || next === -1) return null;
+  const hide = () => {
+    writeHidden();
+    setHidden(true);
+  };
   return (
-    <div className="goals" aria-label="Things to try">
-      <span>Try:</span>
-      {goals.map(([label, done], i) => (
-        <span key={label} className={`goal${done ? ' done' : i === next ? ' next' : ''}`}>
-          <i>✓</i>
-          {label}
+    <section className="card quickstart" aria-labelledby="qs-title">
+      <header>
+        <h2 id="qs-title">Quick start</h2>
+        <span className="muted">
+          {doneCount} of {steps.length} done
         </span>
-      ))}
-    </div>
+        <span className="qs-meter" aria-hidden="true">
+          <i style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+        </span>
+        <span className="spacer" />
+        <button className="qs-hide" onClick={hide} aria-label="Hide the quick start guide" title="Hide the quick start guide">
+          Hide
+        </button>
+      </header>
+      <ol className="qs-steps">
+        {steps.map((s, i) => (
+          <li key={s.label} className={`qs-step${s.done ? ' done' : i === next ? ' next' : ''}${s.tip ? ' qs-tip' : ''}`} aria-current={i === next ? 'step' : undefined}>
+            <span className="qs-mark" aria-hidden="true">
+              {s.done ? '✓' : i + 1}
+            </span>
+            <span className="qs-label">
+              {s.label}
+              {s.done && <span className="sr"> (done)</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="qs-hint" aria-live="polite">
+        <b>Next:</b> {steps[next].hint}
+      </p>
+    </section>
   );
 }
 

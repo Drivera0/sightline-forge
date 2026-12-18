@@ -56,7 +56,7 @@ const action =
 
 export const getSituation = action(({ projectKey }) => mission.situation(projectKey));
 
-export const getDetections = action(({ payload, projectKey }) => mission.detectionList(projectKey, payload.decision));
+export const getDetections = action(({ payload, projectKey }) => mission.detectionList(projectKey, payload.decision, payload.order));
 
 export const getProbabilityMap = action(({ projectKey }) => mission.probabilityMap(projectKey));
 

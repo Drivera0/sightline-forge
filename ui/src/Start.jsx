@@ -14,8 +14,10 @@ const STEPS = [
 export default function Start({ busy, totalWaves, onTraining, onLive }) {
   const mode = useColorMode();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400' });
+  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''] });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const setRing = (i) => (e) => setForm({ ...form, rings: form.rings.map((v, j) => (j === i ? e.target.value : v)) });
+  const usingRings = form.rings.some((v) => v.trim());
   const ready = form.name.trim() && form.lat && form.lon;
   return (
     <>
@@ -38,6 +40,9 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
             The training mission takes about a minute. It replays a simulated drone sweep placed on a map of Mount Seymour, British Columbia: 36 detections from real aerial test
             photos (taken elsewhere, for research) arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled <span className="mono">sightline-training</span>, and Reset
             mission deletes it. No real person is missing.
+          </p>
+          <p className="hint">
+            Opening this page once is what lets the Search Coordinator agent in Rovo act for you: if Jira asks you to allow access, allow it, and the agent can then review, assign and record searches with your approval.
           </p>
         </div>
         <div className="art" aria-hidden="true">
@@ -109,13 +114,29 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
               </label>
               <label>
                 Typical travel distance (m)
-                <input type="text" value={form.priorScaleM} onChange={set('priorScaleM')} />
+                <input type="text" value={form.priorScaleM} onChange={set('priorScaleM')} disabled={usingRings} />
               </label>
             </div>
             <p className="hint">
               Typical travel distance sets how fast the starting probability falls off. Use your agency's lost-person statistics for this kind of subject; a
               larger number spreads the search wider.
             </p>
+            <fieldset className="rings-fieldset">
+              <legend>Distance rings (optional)</legend>
+              <div className="form-grid">
+                {['25%', '50%', '75%', '95%'].map((q, i) => (
+                  <label key={q}>
+                    {q} of subjects found within (m)
+                    <input type="text" inputMode="decimal" value={form.rings[i]} onChange={setRing(i)} />
+                  </label>
+                ))}
+              </div>
+              <p className="hint">
+                Use your team's lost-person-behaviour reference for this kind of subject. When all four are filled in, they replace the typical travel distance:
+                the starting map puts 25%, 50%, 75% and 95% of the mapped probability inside each ring, spread evenly by area, and the last 5% beyond the 95%
+                ring. The 95% ring must fit inside the search radius.
+              </p>
+            </fieldset>
             <div>
               <Btn kind="primary" busy={busy === 'live'} disabled={!!busy || !ready} onClick={() => onLive(form)}>
                 Start real mission

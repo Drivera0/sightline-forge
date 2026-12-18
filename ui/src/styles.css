@@ -2081,3 +2081,141 @@ abbr[title] {
 .strategy .hint {
   margin-top: 10px;
 }
+
+/* ---------- quick start (first-visit checklist on the mission page) ---------- */
+.quickstart > header .muted {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.qs-meter {
+  width: 72px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--sunken);
+  overflow: hidden;
+}
+.qs-meter > i {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+  border-radius: inherit;
+  transition: width 0.4s ease;
+}
+.qs-hide {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.qs-hide:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.qs-hide:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.qs-steps {
+  list-style: none;
+  margin: 0;
+  padding: 10px 16px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qs-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--text-2);
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.qs-step.qs-tip {
+  border-style: dashed;
+}
+.qs-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  background: var(--sunken);
+  color: var(--text-3);
+}
+.qs-step.done {
+  color: var(--text-3);
+  background: var(--ok-bg);
+  border-color: color-mix(in srgb, var(--ok) 35%, transparent);
+  border-style: solid;
+}
+.qs-step.done .qs-label {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 50%, transparent);
+}
+.qs-step.done .qs-mark {
+  background: var(--ok);
+  color: var(--ok-bg);
+}
+.qs-step.next {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  border-style: solid;
+}
+.qs-step.next .qs-mark {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.qs-hint {
+  margin: 10px 16px 12px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--sunken);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+.qs-hint b {
+  color: var(--text);
+  font-weight: 650;
+}
+@media (prefers-reduced-motion: reduce) {
+  .qs-meter > i,
+  .qs-step {
+    transition: none;
+  }
+}
+
+/* ---------- start form: optional distance rings ---------- */
+.rings-fieldset {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+}
+.rings-fieldset legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.rings-fieldset .hint {
+  margin: 0;
+}

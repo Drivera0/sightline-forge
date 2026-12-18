@@ -345,7 +345,7 @@ test("UI resolvers check what the signed-in user may do in the project", async (
   assert.ok(site.userCalls.at(-1).includes(`projectKey=${P}`));
 
   // Create but not delete: can run a training mission, cannot reset it; can end a real one.
-  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, DELETE_ISSUES: false };
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true, DELETE_ISSUES: false };
   res = await invoke(site, "startTraining", {}, as("member"));
   assert.equal(res.ok, true, res.error);
   res = await invoke(site, "planTeams", { teams: 2 }, as("member"));
@@ -412,7 +412,7 @@ test("Rovo actions: plan-teams returns the plan with numbers, mark-person-found 
   let r = await rovo.markPersonFound({ projectKey: P }, ctx);
   assert.match(r.error, /Say where the person was found/);
 
-  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, DELETE_ISSUES: false };
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, TRANSITION_ISSUES: true, DELETE_ISSUES: false };
   r = await rovo.markPersonFound({ projectKey: P, sector: "C3" }, ctx);
   assert.match(r.error, /You cannot create issues/);
   assert.equal((await mission.getMission(P)).found, null);

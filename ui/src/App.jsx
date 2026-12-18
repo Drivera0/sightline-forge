@@ -40,6 +40,7 @@ export default function App() {
   const [wroteReport, setWroteReport] = useState(false);
   const [sweepStalled, setSweepStalled] = useState(null);
   const [plan, setPlan] = useState(null);
+  const [tried, setTried] = useState({ plan: false, todo: false }); // quick start steps the mission itself does not record
   const [briefing, setBriefing] = useState(null); // { sector, text } radio briefing for the selected sector
   const [importDlg, setImportDlg] = useState(null);
   const [exportDlg, setExportDlg] = useState(null);
@@ -277,7 +278,10 @@ export default function App() {
     setBusy('plan');
     try {
       const made = await call('planTeams', { teams });
-      if (made.plan.length) setPlan(made);
+      if (made.plan.length) {
+        setPlan(made);
+        setTried((t) => ({ ...t, plan: true }));
+      }
       if (made.message) toast(made.message, { error: !made.plan.length });
     } catch (e) {
       toast(e.message, { error: true });
@@ -425,7 +429,10 @@ export default function App() {
             title="What needs doing now, most urgent first"
             onClick={async () => {
               const t = await run('todo', () => call('nextSteps', {}), false);
-              if (t?.steps) setTodo(t);
+              if (t?.steps) {
+                setTodo(t);
+                setTried((x) => ({ ...x, todo: true }));
+              }
             }}
           >
             To do
@@ -485,7 +492,7 @@ export default function App() {
           </div>
         </div>
       )}
-      {training && <Goals data={data} wroteReport={wroteReport} />}
+      <Goals data={data} wroteReport={wroteReport} planned={tried.plan} askedTodo={tried.todo} />
 
       <Stats data={data} />
 

@@ -18,7 +18,7 @@ issues. Rovo is needed only for step 10; every agent action also has a button on
 1. **Install** with the installation link in the Devpost entry and pick your site.
 2. **Open the page.** Open any project and choose **Sightline mission** in the project's tab bar. If it
    is not visible, look under **More**. If Jira asks you to allow access, allow it: the app checks your
-   own project permissions before every action.
+   own project permissions before every action. Open this page once before using the Rovo agent: that one-time allow is what lets the agent act for you.
 3. Click **Start the training mission**.
    - Expect: a "Drone sweep in progress" bar, and 36 detections arriving as Jira issues in 6 waves within
      about a minute. The sweep runs on the server clock, so it keeps going if you close the page, and
@@ -92,6 +92,9 @@ British Columbia is the motivating example; it is not a partner and has not used
 | POD from effort | Next to the 30/50/70/90 buttons, **From spacing…** takes the track spacing and an effective sweep width in metres and gives POD = 1 − e^(−W/S) (Koopman's random-search formula). It records the largest preset that does not overstate the result: 20 m spacing with a 20 m sweep width is 63%, recorded as 50%. The agent accepts the same two numbers. The sweep width is the team's own estimate for the terrain and subject; Sightline never guesses it. |
 | Does re-ranking help? | A card on the mission page compares, exactly on this mission's own starting map, sending each team to the top sector of the updated map against a plan ranked once and a sweep in grid order: the chance of a find after each team and the teams needed to reach 50%. It says plainly that the ranking rule is textbook and that this is a simulation, not field evidence. |
 | Comments by the person | Review and search-result comments are posted as the person who made the call, so Jira's activity shows them as the author. Where Forge cannot act as them (no consent yet, or an automation trigger) the app posts the comment with their name in the text. |
+| Distance rings | When starting a real mission, a search manager can enter the distances from the last known point within which 25%, 50%, 75% and 95% of subjects of this kind are found, from their own lost-person-behaviour reference. The starting map then puts those shares of the mapped probability inside each ring, spread evenly by area within each band. Sightline ships no lost-person statistics; the numbers are the manager's. |
+| Quick start | A checklist on the mission page walks a first-time user through review, assign, record a search, plan several teams, ask the agent, person found and the report, ticking each step as it happens. It can be hidden. |
+| Review impact for the agent | The agent's detection list carries the same "Not a person moves B3 from 13% to 9.8%" line as the review card, and can order the backlog by that impact. |
 | Handover | **Handover** shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map** gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
 | Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
@@ -198,7 +201,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 99 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 116 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
@@ -226,6 +229,8 @@ needed.
   sector; the training score hides labels until a decision and counts only the first call; ICS 204
   briefings on assignments; importing detections from CSV or JSON; absolute links in the after-action
   report; and the GeoJSON export.
+- **Moving subject (4):** the strategy comparison rerun with the person drifting 10% per team into neighbouring sectors, which the map does not model. Sightline was never behind the grid sweep, and at most 0.2 percentage points behind the plan ranked once; the guarantee that it never falls behind that plan only holds when the person stays put.
+- **Distance rings (9) and review impact (3):** `test/rings.test.js`, `test/impact.test.js`.
 - **Added in the last build round (34):** sweep waves released from the server clock, once each, even
   with two readers at once (`test/waves.test.js`); comments posted as the person who acted, falling back
   to the app without consent (`test/comments.test.js`); a plain consent message from the agent

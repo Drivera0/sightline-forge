@@ -551,14 +551,24 @@ export async function situation(projectKey) {
   };
 }
 
-export async function detectionList(projectKey, decision) {
+/**
+ * Detections for the agent. Each pending photo detection carries `ifNotAPerson`: what a "Not a person"
+ * decision would do to its sector's chance, from the same withReviewImpact the review card uses, so
+ * the agent quotes the page's numbers. `order: 'impact'` puts the largest drop first.
+ */
+export async function detectionList(projectKey, decision, order) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
   const want = decision && decision !== 'all' ? decision : null;
   if (want && !DECISIONS.concat('pending').includes(want)) throw new Error(`decision must be one of pending, confirmed, dismissed, unsure, all`);
+  const orderBy = order ? String(order).trim().toLowerCase() : 'confidence';
+  if (!['impact', 'confidence'].includes(orderBy)) throw new Error('order must be impact or confidence');
+  const drop = (d) => (d.ifNotAPerson ? d.ifNotAPerson.poaNow - d.ifNotAPerson.poaAfter : -1);
+  const byConfidence = (a, b) => (b.confidence ?? 0) - (a.confidence ?? 0);
   const list = s.detections
     .filter((d) => !want || d.decision === want)
-    .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
+    .map(withReviewImpact(s))
+    .sort(orderBy === 'impact' ? (a, b) => drop(b) - drop(a) || byConfidence(a, b) : byConfidence)
     .slice(0, 40)
     .map((d) => ({
       id: d.id,
@@ -570,8 +580,27 @@ export async function detectionList(projectKey, decision) {
       location: `${d.lat.toFixed(5)}, ${d.lon.toFixed(5)}`,
       fromLastKnownPoint: `${km(d.fromLkp.distanceM)} ${d.fromLkp.bearing}`,
       decision: d.decision,
+      ...(d.ifNotAPerson
+        ? {
+            ifNotAPerson: {
+              sector: d.ifNotAPerson.sector,
+              chanceHereNow: pct(d.ifNotAPerson.poaNow),
+              chanceHereAfter: pct(d.ifNotAPerson.poaAfter),
+              dropInPercentagePoints: Math.round((d.ifNotAPerson.poaNow - d.ifNotAPerson.poaAfter) * 1000) / 10,
+              says: `Not a person moves ${d.ifNotAPerson.sector} from ${pct(d.ifNotAPerson.poaNow)} to ${pct(d.ifNotAPerson.poaAfter)}`,
+            },
+          }
+        : {}),
     }));
-  return { mission: s.mission.name ?? s.scn.name, count: list.length, detections: list };
+  return {
+    mission: s.mission.name ?? s.scn.name,
+    count: list.length,
+    order: orderBy,
+    detections: list,
+    ...(list.some((d) => d.ifNotAPerson)
+      ? { howToRead: 'ifNotAPerson is what deciding "Not a person" on that photo would do to its sector\'s chance (POA), the same figures the review card shows. Quote them as given. A larger drop means the decision moves the map more.' }
+      : {}),
+  };
 }
 
 export async function probabilityMap(projectKey) {
@@ -1317,7 +1346,7 @@ export async function whatIf(projectKey, sectorIn, podIn) {
   if (s.found) return { personFound: foundForAgent(s.found), message: 'The person has been found and the search is over, so there is no sector to search. Offer the after-action report instead.' };
   const sector = String(sectorIn ?? s.ranked[0]?.sector ?? '').trim().toUpperCase();
   if (!(sector in s.poa)) throw new Error(`"${sectorIn}" is not a sector on this map.`);
-  let pod = parseFloat(String(podIn ?? '0.6'));
+  let pod = parseFloat(String(podIn ?? '0.7'));
   if (pod > 1) pod /= 100;
   if (!(pod > 0 && pod < 1)) throw new Error('Give the POD as a fraction or a percentage, for example 70.');
   const { grid, sectorsPerSide } = s.map;

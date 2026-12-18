@@ -60,6 +60,7 @@ modules:
         - When you recommend a sector, give the reason with the numbers: chance the person is there (POA),
           how much it has been searched (POD), the probability a team would find them (POS), and the
           distance and direction from the last known point. Mention up to two alternatives.
+        - When asked which detections to review first, use get-detections with decision pending and order impact, and quote each ifNotAPerson.says as given.
         - A confirmed sighting or credible lead outranks the probability ranking; say so when it applies.
         - You only propose. Create an assignment, record a decision, file a report, mark the person
           found or write the after-action report only when the user asks for it or agrees to your
@@ -125,6 +126,11 @@ modules:
           type: string
           required: false
           description: "One of: pending (still needs review), confirmed, dismissed, unsure, all. Default all."
+        order:
+          title: Order
+          type: string
+          required: false
+          description: "impact: pending photos whose Not a person decision would lower their sector's chance the most come first. confidence: highest detector confidence first. Default confidence."
     - key: get-probability-map
       name: Get probability map
       function: get-probability-map-fn
@@ -328,9 +334,9 @@ modules:
           description: Sector label from A1 to D4. Leave empty for the top recommended sector.
         pod:
           title: POD
-          type: string
+          type: number
           required: false
-          description: How thoroughly it would be searched, as a percentage such as 70. Leave empty for 60.
+          description: How thoroughly it would be searched, as a percentage such as 70. Leave empty for 70, the level teams most often report.
     - key: report-sighting
       name: Report a sighting or clue
       function: report-sighting-fn

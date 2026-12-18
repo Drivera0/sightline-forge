@@ -22,7 +22,7 @@ export function install(projectKey = "SAR") {
     userCalls: [], // every permission check made as the user
     commentsBy: [], // [issueKey, "user" | "app"] for every comment posted, in order
     userCommentStatus: null, // a status (e.g. 403) that Jira answers to a comment posted as the user
-    permissions: { BROWSE_PROJECTS: true, CREATE_ISSUES: true, DELETE_ISSUES: true },
+    permissions: { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true, DELETE_ISSUES: true },
     linkTypes: [{ name: "Blocks" }, { name: "Relates" }],
     transitions: [
       { id: "11", to: { statusCategory: { key: "indeterminate" } } },

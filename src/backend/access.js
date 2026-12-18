@@ -4,7 +4,7 @@
  * The app itself (asApp) can read and write any project it is installed on, so every entry point,
  * the page, the issue panel and the Rovo agent, first asks Jira what the calling user may do, as that
  * user (asUser). Reading needs Browse projects; anything that changes the mission needs Create
- * issues; resetting a training mission deletes its practice issues, so it also needs Delete issues.
+ * issues and Transition issues (decisions and searches move issues between statuses); resetting a training mission deletes its practice issues, so it also needs Delete issues.
  */
 import api, { route } from '@forge/api';
 
@@ -23,7 +23,7 @@ export const isConsentNeeded = (e) => e?.name === 'NEEDS_AUTHENTICATION_ERR';
  *   Forge shows its own "Allow access" prompt.
  */
 export async function checkAccess(projectKey, { write = false, del = false, accountId = null, passConsent = false } = {}) {
-  const perms = ['BROWSE_PROJECTS', ...(write || del ? ['CREATE_ISSUES'] : []), ...(del ? ['DELETE_ISSUES'] : [])].join(',');
+  const perms = ['BROWSE_PROJECTS', ...(write || del ? ['CREATE_ISSUES', 'TRANSITION_ISSUES'] : []), ...(del ? ['DELETE_ISSUES'] : [])].join(',');
   const cacheKey = accountId ? `${accountId}|${projectKey}|${perms}` : null;
   if (cacheKey && Date.now() - (allowed.get(cacheKey) ?? 0) < TTL_MS) return;
   let res;
@@ -42,6 +42,9 @@ export async function checkAccess(projectKey, { write = false, del = false, acco
   if (!p.BROWSE_PROJECTS?.havePermission) throw new Error(`You do not have access to project ${projectKey}.`);
   if ((write || del) && !p.CREATE_ISSUES?.havePermission) {
     throw new Error(`You cannot create issues in project ${projectKey}, so you can view this mission but not change it. Ask a project admin for the Create issues permission.`);
+  }
+  if ((write || del) && !p.TRANSITION_ISSUES?.havePermission) {
+    throw new Error(`You cannot move issues between statuses in project ${projectKey}, and recording a decision or a search does that. Ask a project admin for the Transition issues permission.`);
   }
   if (del && !p.DELETE_ISSUES?.havePermission) {
     throw new Error(`You cannot delete issues in project ${projectKey}. Resetting a training mission deletes its practice issues, so ask someone with the Delete issues permission to reset it.`);
