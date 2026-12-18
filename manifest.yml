@@ -1,10 +1,9 @@
 modules:
   jira:projectPage:
     - key: sightline-mission
-      resource: ui/mission
+      resource: mission-ui
       resolver:
         function: resolver
-      render: native
       title: Sightline mission
   jira:issuePanel:
     - key: sightline-panel
@@ -212,15 +211,17 @@ modules:
     - key: write-aar-fn
       handler: index.writeAfterActionReport
 resources:
+  - key: mission-ui
+    path: ui/dist
   - key: ui
     path: src/frontend
     entry:
-      mission: mission-page.jsx
       panel: issue-panel.jsx
 permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    - read:jira-user
     - storage:app
 app:
   runtime:

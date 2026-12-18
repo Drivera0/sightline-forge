@@ -84,7 +84,7 @@ const Detection = ({ view, busy, act }) => {
       <Inline space="space.100" alignBlock="center">
         <Strong>{view.id}</Strong>
         <Lozenge appearance={DECISION[view.decision].appearance}>{labels[view.decision]}</Lozenge>
-        {report && <Lozenge>{view.kind === 'clue' ? 'Clue' : 'Sighting'} report</Lozenge>}
+        {report && <Lozenge>{view.reportKind === 'clue' ? 'Clue' : 'Sighting'} report</Lozenge>}
       </Inline>
       {view.crop && <Image src={view.crop} alt={`Photo crop around detection ${view.id}`} size="large" />}
       {report ? (

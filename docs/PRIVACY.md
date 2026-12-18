@@ -20,15 +20,10 @@ photos and plan which areas to search next. It is built and maintained by an ind
   which is hosted by Atlassian on its Forge platform.
 - The app does not copy Atlassian account IDs, names or email addresses to any system outside Atlassian.
 
-## Optional live detection
+## Nothing leaves Atlassian
 
-If you use live detection, a photo you attach to a mission issue is sent over HTTPS to the Sightline detection
-service, hosted on Amazon Web Services in the us-west-2 region. The service runs a person-detection model on the
-photo and returns the detections, which the app adds to your Jira project. Only the photo is sent: no Jira user
-data goes with it. Photos are used only to run detection for your mission. They are not sold, shared, or used to
-train models.
-
-Training missions use sample photos bundled with the app and send nothing outside Atlassian.
+The app makes no network requests to any service outside Atlassian. It has no external backend. Training
+missions use sample photos bundled with the app. Person detection on new photos is not part of this app.
 
 ## Removing data
 

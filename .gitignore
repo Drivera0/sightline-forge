@@ -6,6 +6,7 @@ CLAUDE.local.md
 # Node / Forge
 node_modules/
 dist/
+!ui/dist/
 build/
 .forge/
 *.log

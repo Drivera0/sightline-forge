@@ -1,0 +1,124 @@
+/** Shown before a mission exists: what Sightline does, the one-click training mission, and the real mission form. */
+import React, { useState } from 'react';
+import { Btn } from './panels.jsx';
+import { useColorMode } from './MapView.jsx';
+import seymourLight from './assets/seymour-light.png';
+import seymourDark from './assets/seymour-dark.png';
+
+const STEPS = [
+  ['Detections become issues', 'Each drone detection and field report is a Jira issue with its photo, position and sector. A person decides what it is; the decision is logged with their name.'],
+  ['The map answers “where next?”', 'Every search that finds nobody moves probability elsewhere. Sightline ranks sectors by the chance a team would find the person there, and shows its numbers.'],
+  ['Teams and the record stay in Jira', 'Assignments are issues. Teams record how thoroughly they searched, and the after-action report is written from the log. The Rovo agent can do all of it, with your approval.'],
+];
+
+export default function Start({ busy, totalWaves, onTraining, onLive }) {
+  const mode = useColorMode();
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400' });
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const ready = form.name.trim() && form.lat && form.lon;
+  return (
+    <>
+      <section className="card hero">
+        <div className="copy">
+          <h2>Know where to send the next search team.</h2>
+          <p className="lede">
+            Sightline runs a search for a missing person as Jira work. It keeps one probability map of where the person may be, updates it with every photo
+            reviewed and every sector searched, and never calls an area empty: it tells you how thoroughly each one was searched.
+          </p>
+          <div className="cta">
+            <Btn kind="primary lg" busy={busy === 'start'} disabled={!!busy} onClick={onTraining}>
+              Start the training mission
+            </Btn>
+            <Btn kind="lg" disabled={!!busy} onClick={() => setOpen(!open)}>
+              {open ? 'Hide real mission form' : 'Start a real mission'}
+            </Btn>
+          </div>
+          <p className="hint">
+            The training mission takes about a minute. It replays a drone sweep over Mount Seymour, British Columbia: 36 detections from real aerial test
+            photos arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled <span className="mono">sightline-training</span>, and Reset
+            mission deletes it. No real person is missing.
+          </p>
+        </div>
+        <div className="art" aria-hidden="true">
+          <img src={mode === 'dark' ? seymourDark : seymourLight} alt="" />
+          <svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <radialGradient id="heat">
+                <stop offset="0" stopColor="#c82430" stopOpacity="0.75" />
+                <stop offset="0.45" stopColor="#f77f00" stopOpacity="0.5" />
+                <stop offset="1" stopColor="#ffd666" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="50" cy="48" r="34" fill="url(#heat)" />
+            {[25, 50, 75].map((v) => (
+              <g key={v} stroke="var(--map-ink)" strokeOpacity="0.3" strokeWidth="0.25">
+                <line x1={v} y1="0" x2={v} y2="100" />
+                <line x1="0" y1={v} x2="100" y2={v} />
+              </g>
+            ))}
+            <path d="M50 44.5 L53 50 L47 50 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="0.5" />
+            {[[58, 41], [44, 56], [61, 58], [39, 43], [53, 63]].map(([x, y]) => (
+              <circle key={`${x}-${y}`} cx={x} cy={y} r="1.3" fill="var(--review)" stroke="var(--map-halo)" strokeWidth="0.4" />
+            ))}
+          </svg>
+        </div>
+      </section>
+
+      {open && (
+        <section className="card">
+          <header>
+            <h2>Start a real mission</h2>
+          </header>
+          <div className="body" style={{ display: 'grid', gap: 12 }}>
+            <p className="hint">
+              Sightline maps a square around the last known point in 16 sectors. The starting map falls off with distance from that point. Issues are labelled{' '}
+              <span className="mono">sightline-mission</span> and are kept when the mission ends.
+            </p>
+            <div className="form-grid">
+              <label className="wide">
+                Mission name
+                <input type="text" value={form.name} onChange={set('name')} placeholder="Overdue hiker, Lynn Peak" />
+              </label>
+              <label>
+                Last known point, latitude
+                <input type="text" className="mono" value={form.lat} onChange={set('lat')} placeholder="49.37000" />
+              </label>
+              <label>
+                Longitude
+                <input type="text" className="mono" value={form.lon} onChange={set('lon')} placeholder="-122.94500" />
+              </label>
+              <label>
+                Search radius (m)
+                <input type="text" value={form.radiusM} onChange={set('radiusM')} />
+              </label>
+              <label>
+                Typical travel distance (m)
+                <input type="text" value={form.priorScaleM} onChange={set('priorScaleM')} />
+              </label>
+            </div>
+            <p className="hint">
+              Typical travel distance sets how fast the starting probability falls off. Use your agency's lost-person statistics for this kind of subject; a
+              larger number spreads the search wider.
+            </p>
+            <div>
+              <Btn kind="primary" busy={busy === 'live'} disabled={!!busy || !ready} onClick={() => onLive(form)}>
+                Start real mission
+              </Btn>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <div className="steps">
+        {STEPS.map(([title, text], i) => (
+          <div className="card step" key={title}>
+            <div className="n">{i + 1}</div>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

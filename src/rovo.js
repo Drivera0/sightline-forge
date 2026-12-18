@@ -17,7 +17,8 @@ function projectFrom(payload) {
   const fromContext = payload?.context?.jira?.projectKey;
   const fromInput = typeof payload?.projectKey === 'string' ? payload.projectKey.trim().toUpperCase() : null;
   const fromIssue = typeof payload?.issueKey === 'string' ? payload.issueKey.trim().toUpperCase().split('-')[0] : null;
-  const key = fromContext ?? fromInput ?? fromIssue;
+  // A project the user named wins over the page they happen to be on. Access is checked either way.
+  const key = fromInput ?? fromIssue ?? fromContext;
   if (!key || !PROJECT_RE.test(key)) {
     throw new Error('Which Jira project is the mission in? Give its project key, for example MOBL, or ask from an issue in that project.');
   }

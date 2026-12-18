@@ -29,6 +29,7 @@ const safe = (fn) => async (req) => {
 };
 
 resolver.define('getMission', safe(({ context }) => mission.getMission(projectOf(context))));
+resolver.define('getCrop', safe(({ payload }) => mission.getCrop(payload?.id)));
 resolver.define('startTraining', safe(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
 resolver.define(
   'startLive',
@@ -43,7 +44,7 @@ resolver.define(
   safe(({ context }) => mission.createAfterActionReport(projectOf(context), context.accountId)),
 );
 resolver.define('releaseNextWave', safe(({ context }) => mission.releaseNextWave(projectOf(context))));
-resolver.define('resetMission', safe(({ context }) => mission.resetMission(projectOf(context))));
+resolver.define('resetMission', safe(({ context }) => mission.resetMission(projectOf(context), context.accountId)));
 resolver.define(
   'createAssignment',
   safe(({ payload, context }) => mission.createAssignment(projectOf(context), String(payload.sector), context.accountId)),
@@ -58,6 +59,17 @@ resolver.define(
     if (!issueKey.startsWith(`${projectKey}-`)) throw new Error('That issue is not in this project.');
     await mission.decide(projectKey, issueKey, String(payload.decision), context.accountId);
     return mission.getMission(projectKey);
+  }),
+);
+
+// Record a team's result from the mission page. The issue must belong to this page's project.
+resolver.define(
+  'completeFromPage',
+  safe(({ payload, context }) => {
+    const projectKey = projectOf(context);
+    const issueKey = String(payload.issueKey);
+    if (!issueKey.startsWith(`${projectKey}-`)) throw new Error('That issue is not in this project.');
+    return mission.completeAssignment(projectKey, issueKey, Number(payload.pod), context.accountId);
   }),
 );
 

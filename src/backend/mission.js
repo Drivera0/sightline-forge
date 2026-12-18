@@ -29,7 +29,6 @@ import {
 } from '../lib/searchmap.js';
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
-import { renderMapSvg } from './mapsvg.js';
 
 const LABEL = 'sightline';
 const LABEL_TRAINING = 'sightline-training';
@@ -188,7 +187,14 @@ async function snapshot(projectKey) {
       };
     })
     .filter(Boolean);
-  const confirmedSectors = new Set(detections.filter((d) => d.decision === 'confirmed').map((d) => d.sector));
+  // A confirmed person or credible lead puts its sector first, until a team has searched that sector
+  // after the confirmation. From then on the sector is ranked on its numbers like any other.
+  const confirmedSectors = new Set(
+    detections
+      .filter((d) => d.decision === 'confirmed')
+      .filter((d) => !(assignments[d.sector]?.status === 'searched' && assignments[d.sector].searchedAt > (d.decidedAt ?? '')))
+      .map((d) => d.sector),
+  );
   const openSectors = Object.entries(assignments)
     .filter(([, a]) => a.status !== 'searched')
     .map(([s]) => s);
@@ -273,17 +279,28 @@ export async function getMission(projectKey) {
       assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null } : null,
     })),
     detections: detections.map(({ fromLkp, ...d }) => d),
-    recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, reason: reasonFor(r) })),
-    events: s.events.slice(0, 15),
-    mapSvg: renderMapSvg({
-      state: map.state,
+    // Raw map for the interactive view: per-cell probability and the share of each cell's starting
+    // probability that searches so far would have missed. Rounded to keep the response small.
+    map: {
       grid: map.grid,
       sectorsPerSide: map.sectorsPerSide,
-      lkp: scn.lkp,
-      detections,
-      assignments,
-    }),
+      p: map.state.p.map((v) => Number(v.toPrecision(4))),
+      missed: map.missed.map((v) => Math.round(v * 1000) / 1000),
+      basemap: scn.kind === 'training' ? 'seymour' : null,
+    },
+    // Chance that the searching done so far would have found the person, wherever the starting map
+    // put them. It can never reach 100%: some probability is outside the map.
+    overallPod: scn.prior.reduce((a, v, i) => a + v * (1 - map.missed[i]), 0),
+    queueIds: pendingList.map((d) => d.id),
+    recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, reason: reasonFor(r) })),
+    events: s.events.slice(0, 40),
   };
+}
+
+/** Photo crop of one drone detection as a data URI, or null (field reports have no photo). */
+export function getCrop(id) {
+  const det = trainingDetections.get(String(id));
+  return det?.crop ? `data:image/jpeg;base64,${det.crop}` : null;
 }
 
 /** What the issue panel needs for one issue. */
@@ -297,8 +314,9 @@ export async function getIssueView(projectKey, issueKey) {
     const d = s.detections.find((x) => x.id === prop.id);
     if (!d) return { kind: 'stale' };
     return {
-      kind: 'detection',
       ...d,
+      kind: 'detection',
+      reportKind: d.source === 'report' ? d.kind : null,
       crop: d.source === 'drone' ? `data:image/jpeg;base64,${trainingDetections.get(d.id).crop}` : null,
       frame: d.source === 'drone' ? trainingDetections.get(d.id).frame : null,
       reviewPod: Math.min(s.scn.params.reviewPod, s.scn.params.podCap),
@@ -457,19 +475,26 @@ export async function releaseNextWave(projectKey) {
   const scn = scenarioOf(mission);
   if (mission.wavesReleased >= scn.waves.length) return { done: true, wavesReleased: mission.wavesReleased };
   const wave = scn.waves[mission.wavesReleased];
-  await kvs.set(missionKey(projectKey), { ...mission, wavesReleased: mission.wavesReleased + 1 });
   const created = [];
   // Three at a time keeps well inside the resolver time limit and Jira's rate limits.
   for (let i = 0; i < wave.detections.length; i += 3) {
     const batch = wave.detections.slice(i, i + 3);
     created.push(...(await Promise.all(batch.map((id) => createDetectionIssue(projectKey, mission.issueTypeId, id, wave.wave)))));
   }
-  return { done: mission.wavesReleased + 1 >= scn.waves.length, wavesReleased: mission.wavesReleased + 1, created };
+  // Advance the counter only once the issues exist, on the latest copy of the record (a field report
+  // may have been filed meanwhile). If a batch failed above, the same wave is retried next time and
+  // detections that already have an issue are skipped.
+  const latest = (await kvs.get(missionKey(projectKey))) ?? mission;
+  const wavesReleased = Math.max(latest.wavesReleased, mission.wavesReleased + 1);
+  await kvs.set(missionKey(projectKey), { ...latest, wavesReleased });
+  return { done: wavesReleased >= scn.waves.length, wavesReleased, created };
 }
 
 const kindLabel = (mission) => (mission.kind === 'live' ? LABEL_LIVE : LABEL_TRAINING);
 
 async function createDetectionIssue(projectKey, issueTypeId, id, waveNumber) {
+  const existing = await kvs.get(detKey(projectKey, id));
+  if (existing?.issueKey) return existing.issueKey; // already created by an earlier or parallel run
   const d = trainingDetections.get(id);
   const conf = Math.round(d.confidence * 100);
   const issueKey = await jira.createIssue({
@@ -529,8 +554,6 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   const at = new Date().toISOString();
   const report = { kind: k, lat: la, lon: lo, sector, note: text, reportedBy: accountId, reportedAt: at };
   await kvs.set(detKey(projectKey, id), { report });
-  const latest = await kvs.get(missionKey(projectKey));
-  await kvs.set(missionKey(projectKey), { ...latest, reportIds: [...new Set([...(latest.reportIds ?? []), id])] });
   const fromLkp = `${km(distanceM(scn.lkp, report))} ${bearing(scn.lkp, report).word} of the last known point`;
   const issueKey = await jira.createIssue({
     projectKey,
@@ -545,11 +568,16 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
         ...(mission.kind === 'training' ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Practice report, no real search.'))] : []),
         jira.adf.p(jira.adf.strong(k === 'clue' ? 'Clue reported: ' : 'Sighting reported: '), jira.adf.text(text)),
         jira.adf.p(jira.adf.text(`Location ${la.toFixed(5)}, ${lo.toFixed(5)}, sector ${sector}, ${fromLkp}.`)),
-        jira.adf.p(jira.adf.text('Reported by '), jira.adf.mention(accountId), jira.adf.text('. Open the Sightline detection panel to mark it credible, not credible, or unsure.')),
+        jira.adf.p(jira.adf.text('Reported by '), accountId ? jira.adf.mention(accountId) : jira.adf.text('a team member'), jira.adf.text('. Open the Sightline panel on this issue, or the mission page, to mark it credible, not credible, or unsure.')),
       ],
     },
+  }).catch(async (e) => {
+    await kvs.delete(detKey(projectKey, id)); // no issue, so no report: free the id
+    throw e;
   });
   await kvs.set(detKey(projectKey, id), { report, issueKey });
+  const latest = await kvs.get(missionKey(projectKey));
+  if (latest) await kvs.set(missionKey(projectKey), { ...latest, reportIds: [...new Set([...(latest.reportIds ?? []), id])] });
   return { id, issueKey, sector };
 }
 
@@ -558,6 +586,8 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
   if (!DECISION_LABELS[decision]) throw new Error(`Unknown decision "${decision}"`);
   const prop = await jira.getIssueProperty(issueKey, PROPERTY);
   if (prop?.kind !== 'detection' && prop?.kind !== 'report') throw new Error('This issue is not a Sightline detection or report.');
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission) throw new Error('This issue belongs to a mission that has ended or was reset.');
   const key = detKey(projectKey, prop.id);
   const previous = await kvs.get(key);
   if (!previous && prop.kind === 'report') throw new Error('This report is not part of the current mission.');
@@ -567,7 +597,6 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
   await kvs.set(key, { ...prev, issueKey, decision, decidedBy: accountId, decidedAt: at, ...(via ? { via } : {}) });
 
   const det = detailOf(prop.id, prev);
-  const mission = await kvs.get(missionKey(projectKey));
   const reviewPod = Math.min(scenarioOf(mission).params.reviewPod, scenarioOf(mission).params.podCap);
   const isReport = det.source === 'report';
   const effect = {
@@ -777,8 +806,13 @@ export async function createAfterActionReport(projectKey, accountId, via) {
  * Training: delete every issue the training mission created and all its stored data.
  * Live: keep every issue (they are the mission's record) and delete only the stored mission state.
  */
-export async function resetMission(projectKey) {
+export async function resetMission(projectKey, accountId) {
   const mission = await kvs.get(missionKey(projectKey));
+  // A training mission holds only sample data, so anyone on the page may reset it. A real mission
+  // is someone's record: only the person who started it may end it.
+  if (mission?.kind === 'live' && mission.startedBy && accountId !== mission.startedBy) {
+    throw new Error('Only the person who started this mission can end it.');
+  }
   const stored = await listByPrefix(`${missionKey(projectKey)}:`);
   let deleted = 0;
   const failed = [];

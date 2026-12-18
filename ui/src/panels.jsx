@@ -1,0 +1,444 @@
+/** The cards around the map: stats, next move, review, sectors, detections, decision log. */
+import React, { useEffect, useState } from 'react';
+import { openIssue, crop, userNames } from './api.js';
+import { pct, ago, decisionInfo, avatarColor, initials } from './format.js';
+
+export const Btn = ({ kind = '', busy, children, keyHint, ...rest }) => (
+  <button className={`btn ${kind}`} disabled={rest.disabled || busy} {...rest}>
+    {busy && <span className="spin" aria-hidden="true" />}
+    {children}
+    {keyHint && <span className="kbd">{keyHint}</span>}
+  </button>
+);
+
+export const IssueLink = ({ k }) =>
+  k ? (
+    <a
+      className="mono"
+      onClick={(e) => {
+        e.stopPropagation();
+        openIssue(k);
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && openIssue(k)}
+      tabIndex={0}
+      role="link"
+    >
+      {k}
+    </a>
+  ) : null;
+
+/** Four numbers that answer "where do we stand?". */
+export function Stats({ data }) {
+  const count = (d) => data.detections.filter((x) => x.decision === d).length;
+  const searched = data.sectors.filter((s) => s.assignment?.status === 'searched').length;
+  const out = data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched').length;
+  return (
+    <div className="stats">
+      <div className="card stat">
+        <div className="k">Needs review</div>
+        <div className="v">
+          {count('pending')} <small>of {data.detections.length}</small>
+        </div>
+        <div className="d">detections and field reports</div>
+      </div>
+      <div className="card stat">
+        <div className="k">Confirmed leads</div>
+        <div className="v">{count('confirmed')}</div>
+        <div className="d">{count('unsure')} marked unsure</div>
+      </div>
+      <div className="card stat">
+        <div className="k">Teams</div>
+        <div className="v">
+          {out} <small>out</small>
+        </div>
+        <div className="d">{searched} of {data.sectors.length} sectors searched by a team</div>
+      </div>
+      <div className="card stat">
+        <div className="k">Search effort so far</div>
+        <div className="v">{pct(data.overallPod)}</div>
+        <div className="meter" title="Chance the searching so far would have found the person">
+          <i style={{ width: `${Math.min(100, data.overallPod * 100)}%` }} />
+        </div>
+        <div className="d">chance the person would have been found by now</div>
+      </div>
+    </div>
+  );
+}
+
+/** The top recommendation, with the numbers behind it, and two alternatives. */
+export function NextMove({ data, busy, free, onAssign, onHover, onSelect }) {
+  const [top, ...rest] = data.recommendations;
+  if (!top) {
+    return (
+      <section className="card">
+        <header>
+          <h2>Where to search next</h2>
+        </header>
+        <div className="body empty">Every sector has a team out. Record their results to get the next recommendation.</div>
+      </section>
+    );
+  }
+  return (
+    <section className="card">
+      <header>
+        <h2>Where to search next</h2>
+        <span className="spacer" />
+        {top.confirmedSighting && <span className="badge lead">Confirmed lead here</span>}
+      </header>
+      <div className="body move" onMouseEnter={() => onHover(top.sector)} onMouseLeave={() => onHover(null)}>
+        <div className="lead-line">
+          <span className="big">Sector {top.sector}</span>
+          <a onClick={() => onSelect(top.sector)}>Show on map</a>
+        </div>
+        <div className="trio">
+          <div>
+            <div className="k">Chance person is here</div>
+            <div className="v">{pct(top.poa)}</div>
+          </div>
+          <div>
+            <div className="k">Searched so far</div>
+            <div className="v">{pct(top.coverage)}</div>
+          </div>
+          <div>
+            <div className="k">Chance a team finds them</div>
+            <div className="v">{pct(top.pos)}</div>
+          </div>
+        </div>
+        <p className="hint">{top.reason}</p>
+        <div>
+          <Btn kind="primary" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
+            Assign a team to {top.sector}
+          </Btn>
+        </div>
+        {rest.map((r) => (
+          <div className="alt" key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
+            <div className="grow">
+              <b>Sector {r.sector}</b> · {pct(r.poa)} chance here · {pct(r.coverage)} searched
+            </div>
+            <Btn busy={busy === `assign-${r.sector}`} disabled={!free} onClick={() => onAssign(r.sector)}>
+              Assign
+            </Btn>
+          </div>
+        ))}
+        <p className="note-line">Or ask the Search Coordinator agent in Rovo chat: “Where should we send the next team?”</p>
+      </div>
+    </section>
+  );
+}
+
+/** One detection or report at a time, with the decision buttons. P / N / U answer, J / K move. */
+export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp }) {
+  const [img, setImg] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setImg(null);
+    if (current?.source === 'drone') crop(current.id).then((uri) => live && setImg(uri));
+    return () => {
+      live = false;
+    };
+  }, [current?.id]);
+
+  if (!current) {
+    return (
+      <section className="card">
+        <header>
+          <h2>Review</h2>
+        </header>
+        <div className="body empty">
+          {data.detections.length ? 'Every detection and report has a decision. Click a marker on the map to change one.' : 'Nothing to review yet. Detections and field reports will show here.'}
+        </div>
+      </section>
+    );
+  }
+  const report = current.source === 'report';
+  const info = decisionInfo(current);
+  const answers = [
+    ['confirmed', report ? 'Credible lead' : 'Person', 'P', 'yes'],
+    ['dismissed', report ? 'Not credible' : 'Not a person', 'N', 'no'],
+    ['unsure', 'Unsure', 'U', 'maybe'],
+  ];
+  return (
+    <section className="card">
+      <header>
+        <h2>Review</h2>
+        <span className="muted">{position ? `${position} of ${total} waiting` : 'already decided'}</span>
+        <span className="spacer" />
+        <button className="chip" onClick={onHelp} aria-label="Keyboard shortcuts">
+          Shortcuts ?
+        </button>
+      </header>
+      <div className="body">
+        <div className="review">
+          <div className={`crop${report ? ' note' : ''}`}>
+            {report ? `“${current.note}”` : img ? <img src={img} alt={`Aerial photo crop around detection ${current.id}`} /> : <span className="spin" />}
+          </div>
+          <div>
+            <h3>
+              {current.id}
+              <span className={`badge ${info.cls}`}>{info.text}</span>
+            </h3>
+            <div className="facts">
+              {report ? `Field report (${current.kind})` : `Drone detection · ${pct(current.confidence)} detector confidence`} · sector {current.sector} ·{' '}
+              <IssueLink k={current.issueKey} />
+            </div>
+            {!report && (
+              <div className="meter accent" title="Detector confidence">
+                <i style={{ width: `${current.confidence * 100}%` }} />
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="answer">
+            <div className="q">{report ? 'Is this a credible lead?' : 'Is this a person?'}</div>
+            <div className="decide">
+              {answers.map(([decision, label, key, cls]) => (
+                <Btn key={decision} kind={cls} keyHint={key} busy={deciding === `${current.id}:${decision}`} disabled={!current.issueKey} onClick={() => onDecide(current, decision)}>
+                  {label}
+                </Btn>
+              ))}
+            </div>
+            <p className="hint" style={{ marginTop: 8 }}>
+              {report
+                ? 'A credible lead puts its sector first. Dismissing a report gives no search credit.'
+                : 'Not a person counts as a search of that spot. Your answer is logged on the issue with your name.'}
+            </p>
+        </div>
+        <div className="thumbs">
+          <button onClick={() => onStep(-1)} aria-label="Previous">
+            ← K
+          </button>
+          <button onClick={() => onStep(1)} aria-label="Next">
+            J →
+          </button>
+          <span className="note-line">Most confident first; field reports before photos.</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Sectors ranked by how useful a search would be, with bars for POA and cumulative POD. */
+export function Sectors({ data, selected, onSelect, onHover }) {
+  const rows = [...data.sectors].sort((a, b) => b.poa - a.poa);
+  const max = Math.max(...rows.map((r) => r.poa), 0.0001);
+  return (
+    <section className="card">
+      <header>
+        <h2>Sectors</h2>
+        <span className="muted">most likely first</span>
+      </header>
+      <div className="body scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Sector</th>
+              <th>Chance person is here</th>
+              <th>Searched so far (POD)</th>
+              <th>Team</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
+                <td>
+                  <b>{s.sector}</b>
+                </td>
+                <td>
+                  <div className="bar">
+                    <span>{pct(s.poa)}</span>
+                    <i>
+                      <b style={{ width: `${(s.poa / max) * 100}%` }} />
+                    </i>
+                  </div>
+                </td>
+                <td>
+                  <div className="bar pod">
+                    <span>{pct(s.coverage)}</span>
+                    <i>
+                      <b style={{ width: `${s.coverage * 100}%` }} />
+                    </i>
+                  </div>
+                </td>
+                <td>
+                  {s.assignment ? (
+                    <>
+                      <IssueLink k={s.assignment.issueKey} />{' '}
+                      <span className={`badge ${s.assignment.status === 'searched' ? 'unsure' : 'accent'}`}>
+                        {s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : 'team out'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="muted">none</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+const FILTERS = [
+  ['all', 'All'],
+  ['pending', 'Needs review'],
+  ['confirmed', 'Confirmed'],
+  ['unsure', 'Unsure'],
+  ['dismissed', 'Dismissed'],
+];
+
+export function Detections({ data, selectedId, onSelect }) {
+  const [filter, setFilter] = useState('all');
+  const rows = data.detections
+    .filter((d) => filter === 'all' || d.decision === filter)
+    .sort((a, b) => (b.confidence ?? 1.01) - (a.confidence ?? 1.01));
+  return (
+    <section className="card">
+      <header>
+        <h2>Detections and reports</h2>
+        <span className="spacer" />
+        <div className="chips">
+          {FILTERS.map(([k, label]) => (
+            <button key={k} className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {label}
+              {k !== 'all' ? ` ${data.detections.filter((d) => d.decision === k).length}` : ''}
+            </button>
+          ))}
+        </div>
+      </header>
+      <div className="body scroll">
+        {rows.length === 0 ? (
+          <div className="empty">{data.detections.length ? 'None with this decision.' : 'None yet.'}</div>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Source</th>
+                <th>Sector</th>
+                <th className="num">Confidence</th>
+                <th>Decision</th>
+                <th>Issue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={d.id} className={selectedId === d.id ? 'sel' : ''} onClick={() => onSelect(d.id)}>
+                  <td className="mono">{d.id}</td>
+                  <td>{d.source === 'report' ? `Report (${d.kind})` : 'Drone'}</td>
+                  <td>{d.sector}</td>
+                  <td className="num">{d.confidence == null ? '' : pct(d.confidence)}</td>
+                  <td>
+                    <span className={`badge ${decisionInfo(d).cls}`}>{decisionInfo(d).text}</span>
+                  </td>
+                  <td>
+                    <IssueLink k={d.issueKey} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function Timeline({ events }) {
+  const [names, setNames] = useState({});
+  const ids = [...new Set(events.map((e) => e.by).filter(Boolean))].join(',');
+  useEffect(() => {
+    if (ids) userNames(ids.split(',')).then(setNames);
+  }, [ids]);
+  return (
+    <section className="card">
+      <header>
+        <h2>Decision log</h2>
+        <span className="muted">who decided what, and when</span>
+      </header>
+      <div className="body scroll">
+        {events.length === 0 ? (
+          <div className="empty">No decisions yet.</div>
+        ) : (
+          <ul className="timeline">
+            {events.map((e, i) => {
+              const name = names[e.by] ?? (e.by ? 'Team member' : 'Sightline');
+              return (
+                <li key={i}>
+                  <span className="avatar" style={{ background: e.by ? avatarColor(e.by) : undefined }} aria-hidden="true">
+                    {e.by ? initials(names[e.by]) : 'S'}
+                  </span>
+                  <div>
+                    <div className="what">
+                      <b>{name}</b> · {e.what} <IssueLink k={e.issueKey} />
+                    </div>
+                    <div className="when" title={new Date(e.at).toLocaleString()}>
+                      {ago(e.at)}
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** First-run guide: the four things worth trying, ticking off as they happen. */
+export function Goals({ data, wroteReport }) {
+  const goals = [
+    ['Review a detection', data.detections.some((d) => d.decision !== 'pending')],
+    ['Assign a team', data.sectors.some((s) => s.assignment)],
+    ['Record a search result', data.sectors.some((s) => s.assignment?.status === 'searched')],
+    ['Write the after-action report', wroteReport || data.events.some((e) => /after-action/i.test(e.what))],
+  ];
+  const next = goals.findIndex(([, done]) => !done);
+  if (next === -1) return null;
+  return (
+    <div className="goals" aria-label="Things to try">
+      <span>Try:</span>
+      {goals.map(([label, done], i) => (
+        <span key={label} className={`goal${done ? ' done' : i === next ? ' next' : ''}`}>
+          <i>✓</i>
+          {label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function Toasts({ items, dismiss }) {
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {items.map((t) => (
+        <div key={t.id} className={`toast${t.error ? ' error' : ''}`}>
+          <div className="grow">
+            {t.text} {t.issueKey && <IssueLink k={t.issueKey} />}
+          </div>
+          <button onClick={() => dismiss(t.id)} aria-label="Dismiss">
+            ✕
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function Dialog({ title, children, onClose }) {
+  useEffect(() => {
+    const esc = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}

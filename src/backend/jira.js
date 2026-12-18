@@ -32,7 +32,9 @@ export async function pickIssueType(projectKey) {
   const res = await call(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes?maxResults=50`);
   const types = (res.issueTypes ?? res.values ?? []).filter((t) => !t.subtask);
   const byName = (n) => types.find((t) => t.name.toLowerCase() === n);
-  const chosen = byName('task') ?? types.find((t) => t.name.toLowerCase() !== 'epic') ?? types[0];
+  // "Task" where the site names it so; otherwise any standard-level type (level 0 excludes epics,
+  // whatever language the site uses for their names).
+  const chosen = byName('task') ?? types.find((t) => (t.hierarchyLevel ?? 0) === 0 && t.name.toLowerCase() !== 'epic') ?? types[0];
   if (!chosen) throw new Error(`Project ${projectKey} has no issue type the app can use`);
   return chosen.id;
 }

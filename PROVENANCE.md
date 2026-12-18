@@ -20,3 +20,4 @@ textbook Bayesian search update. Sightline's own versions (`web/src/search/updat
 | What | Source and licence |
 |---|---|
 | Photo crops in `src/data/training-mission.js` | HERIDAL dataset (Božić-Štulić, Marušić & Gotovac, IJCV 2019), from the VOC-format copy by Pyrrö (2021, [Zenodo 5662351](https://zenodo.org/records/5662351)), licensed CC BY 3.0. Cropped and resized. The original dataset's own terms have not been checked. |
+| Basemap images `ui/src/assets/seymour-light.png`, `seymour-dark.png` | Rendered for this app with MapLibre GL JS and the Protomaps basemap style from `web/public/basemap/northshore.pmtiles` in Sightline, a Protomaps extract of OpenStreetMap. Map data © OpenStreetMap contributors, [ODbL](https://opendatacommons.org/licenses/odbl/). Shown with that attribution under the map. Two static images of the 1 km training area; no tiles are fetched. |
