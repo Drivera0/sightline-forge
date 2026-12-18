@@ -1,0 +1,24 @@
+# Personal planning notes (not committed)
+.documents/
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Node / Forge
+node_modules/
+dist/
+build/
+.forge/
+*.log
+npm-debug.log*
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+CLAUDE.md
