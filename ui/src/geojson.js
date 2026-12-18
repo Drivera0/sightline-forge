@@ -18,7 +18,7 @@ export function missionGeoJSON(data, now = new Date()) {
   const sectors = data.sectors.map((s) => {
     const b = sectorBox(n, s.sector);
     const a = s.assignment;
-    const status = !a ? 'not assigned' : a.status === 'searched' ? `searched at ${pct(a.pod)} POD` : a.returned ? 'team back, result needed' : 'team out';
+    const status = !a ? 'not assigned' : a.status === 'searched' ? `searched at ${pct(a.pod)} POD` : a.status === 'recalled' ? 'recalled after the person was found' : a.returned ? 'team back, result needed' : 'team out';
     return {
       type: 'Feature',
       geometry: { type: 'Polygon', coordinates: [[corner(b.x, b.y), corner(b.x + b.w, b.y), corner(b.x + b.w, b.y + b.w), corner(b.x, b.y + b.w), corner(b.x, b.y)]] },

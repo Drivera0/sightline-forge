@@ -56,6 +56,7 @@ export const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 export const MAX_PLAN_TEAMS = 6;
 const MAX_LINKS = 10;
 const FOUND_MESSAGE = 'The person has been found. Start a new mission to search again.';
+export const EARLIER_MISSION_MESSAGE = 'This issue belongs to an earlier Sightline mission in this project, not the one running now. It is kept as part of that record. Nothing was changed.';
 
 const missionKey = (p) => `m:${p}`;
 const detKey = (p, id) => `m:${p}:det:${id}`;
@@ -138,6 +139,36 @@ function detailOf(id, rec) {
   return { source: 'report', id, ...r, cells: [] };
 }
 
+/**
+ * Is a team still out on this assignment? 'searched' (result recorded) and 'recalled' (called back
+ * after the person was found, no result) both close it.
+ */
+export const isTeamOut = (a) => !!a && a.status !== 'searched' && a.status !== 'recalled';
+
+/** A mission's id: set when it starts; a mission started before ids existed uses its start time. */
+const missionIdOf = (mission) => mission?.id ?? mission?.startedAt ?? null;
+
+/**
+ * Does this Sightline issue belong to the mission running now? Every issue property Sightline writes
+ * carries the mission's id (`missionId`). Report and import ids (R-01, I-01) restart with every
+ * mission, so the id is what tells an old issue from a new one. An older issue without it counts as
+ * this mission's only if the stored record points back at this very issue.
+ * @param {object|null} mission the current mission record
+ * @param {object} prop the issue's Sightline property
+ * @param {object|null|undefined} rec the stored record the issue maps to (detection or assignment)
+ * @param {string} issueKey
+ */
+export function issueInMission(mission, prop, rec, issueKey) {
+  if (!mission || !prop) return false;
+  if (prop.missionId) return prop.missionId === missionIdOf(mission);
+  if (!rec) return false;
+  if (rec.issueKey === issueKey) return true;
+  return (rec.earlier ?? []).some((x) => x.issueKey === issueKey);
+}
+
+/** The issue property for a new Sightline issue of this mission. */
+const propFor = (mission, fields) => ({ ...fields, missionId: missionIdOf(mission) });
+
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
   const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
@@ -150,6 +181,11 @@ function dispatchesOf(a) {
 /** How an action reached Sightline, for the decision log: nothing for the Sightline page itself. */
 const channelNote = (via) => (via === 'rovo' ? ' (through the Rovo agent)' : via === 'comment' ? ' (from a field team comment)' : '');
 const lastSearchedAt = (a) => searchesOf(a ?? {}).reduce((m, x) => (x.searchedAt > m ? x.searchedAt : m), '');
+/**
+ * A confirmed detection or credible lead still to be verified: no team has searched its sector since
+ * it was confirmed. Once one has, the lead is handled and its sector is ranked on its numbers.
+ */
+const leadActive = (d, assignments) => d.decision === 'confirmed' && !(lastSearchedAt(assignments[d.sector]) > (d.decidedAt ?? ''));
 /** Chance that the searching so far would have found the person, wherever the starting map put them. */
 const overallPodOf = (prior, missed) => prior.reduce((sum, v, i) => sum + v * (1 - missed[i]), 0);
 
@@ -206,8 +242,10 @@ function releasedIds(mission, scn, decisions) {
  * Any drone sweep waves that are due by now are released first, so every reader (the mission page,
  * the issue panel, Rovo, a second user) sees the sweep move on even when no mission page is open.
  */
-async function snapshot(projectKey) {
-  await releaseDueWaves(projectKey);
+async function snapshot(projectKey, { release = false } = {}) {
+  // Releasing a wave creates issues, so only callers that may create issues ask for it (the mission
+  // page of someone with Create issues, write actions, and the hourly scheduled trigger).
+  if (release) await releaseDueWaves(projectKey);
   const { mission, decisions, assignments } = await load(projectKey);
   if (!mission) return null;
   const scn = scenarioOf(mission);
@@ -245,14 +283,9 @@ async function snapshot(projectKey) {
     .filter(Boolean);
   // A confirmed person or credible lead puts its sector first, until a team has searched that sector
   // after the confirmation. From then on the sector is ranked on its numbers like any other.
-  const confirmedSectors = new Set(
-    detections
-      .filter((d) => d.decision === 'confirmed')
-      .filter((d) => !(lastSearchedAt(assignments[d.sector]) > (d.decidedAt ?? '')))
-      .map((d) => d.sector),
-  );
+  const confirmedSectors = new Set(detections.filter((d) => leadActive(d, assignments)).map((d) => d.sector));
   const openSectors = Object.entries(assignments)
-    .filter(([, a]) => a.status !== 'searched')
+    .filter(([, a]) => isTeamOut(a))
     .map(([s]) => s);
   const ranked = rankSectors(map.state, map.missed, scn.prior, map.grid, map.sectorsPerSide, {
     teamPod: TEAM_POD_DEFAULT,
@@ -277,6 +310,7 @@ async function snapshot(projectKey) {
     ...Object.entries(assignments).flatMap(([s, a]) => [
       ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : ''}`, issueKey: x.issueKey })),
       ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD, nobody found${channelNote(x.searchedVia)}`, issueKey: x.issueKey })),
+      ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} recalled after the person was found${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
     ]),
     ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: `After-action report written${channelNote(mission.report.via)}`, issueKey: mission.report.issueKey }] : []),
     ...(mission.found
@@ -376,8 +410,12 @@ function withReviewImpact(s) {
   };
 }
 
-export async function getMission(projectKey) {
-  const s = await snapshot(projectKey);
+/**
+ * Everything the mission page shows. `release` lets this read release any due sweep waves (which
+ * creates issues): the page resolver sets it only for someone who may create issues.
+ */
+export async function getMission(projectKey, { release = true } = {}) {
+  const s = await snapshot(projectKey, { release });
   if (!s) return { started: false, trainingName: training.name, totalWaves: training.waves.length };
   const { mission, scn, detections, assignments, map, poa, coverage } = s;
   const pendingList = detections.filter((d) => d.decision === 'pending' && d.issueKey).sort((a, b) => reviewRank(b) - reviewRank(a));
@@ -408,6 +446,13 @@ export async function getMission(projectKey) {
     startedAt: mission.startedAt,
     // Set once someone marks the person found; null while the search is still on.
     found: s.found,
+    // Confirmed sightings and credible leads: those no team has searched since they were confirmed
+    // (the same rule that puts a sector first), and those whose sector a team has searched since.
+    leads: (() => {
+      const confirmed = detections.filter((d) => d.decision === 'confirmed');
+      const toVerify = confirmed.filter((d) => leadActive(d, assignments)).length;
+      return { toVerify, searchedSince: confirmed.length - toVerify, unsure: detections.filter((d) => d.decision === 'unsure').length };
+    })(),
     // The latest after-action report issue, or null.
     report: mission.report ? { issueKey: mission.report.issueKey, at: mission.report.at } : null,
     // Quick start, kept across reloads: when several teams were first planned at once (ISO time or
@@ -421,7 +466,7 @@ export async function getMission(projectKey) {
       sector: sec,
       poa: poa[sec],
       coverage: coverage[sec],
-      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, returned: !!assignments[sec].returnedAt } : null,
+      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
     })),
     detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
@@ -461,6 +506,11 @@ export async function getIssueView(projectKey, issueKey) {
   if (prop.kind === 'report-document') return { kind: 'document' };
   const s = await snapshot(projectKey);
   if (!s) return { kind: 'stale' };
+  // An issue from an ended mission must not show the running mission's numbers.
+  const rec = prop.kind === 'assignment' ? s.assignments[prop.sector] : s.decisions[prop.id];
+  if ((prop.kind === 'detection' || prop.kind === 'report' || prop.kind === 'assignment') && !issueInMission(s.mission, prop, rec, issueKey)) {
+    return { kind: 'stale', earlierMission: true };
+  }
   if (prop.kind === 'detection' || prop.kind === 'report') {
     const d = s.detections.find((x) => x.id === prop.id);
     if (!d) return { kind: 'stale' };
@@ -482,7 +532,8 @@ export async function getIssueView(projectKey, issueKey) {
       sector: prop.sector,
       status: a.status ?? 'open',
       // Moved to done in Jira before anyone recorded the team's POD.
-      returned: a.status !== 'searched' && !!a.returnedAt,
+      returned: isTeamOut(a) && !!a.returnedAt,
+      recalledAt: a.status === 'recalled' ? (a.recalledAt ?? null) : null,
       pod: a.pod ?? null,
       searchedBy: a.searchedBy ?? null,
       searchedAt: a.searchedAt ?? null,
@@ -707,6 +758,9 @@ async function startMission(projectKey, accountId, record) {
   const issueTypeId = await jira.pickIssueType(projectKey);
   await kvs.set(missionKey(projectKey), {
     ...record,
+    // Written into every issue this mission creates, so an issue from an ended mission is never
+    // mistaken for one of this mission's.
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     startedAt: new Date().toISOString(),
     startedBy: accountId,
     wavesReleased: 0,
@@ -794,7 +848,7 @@ export async function releaseNextWave(projectKey) {
   // Three at a time keeps well inside the resolver time limit and Jira's rate limits.
   for (let i = 0; i < wave.detections.length; i += 3) {
     const batch = wave.detections.slice(i, i + 3);
-    created.push(...(await Promise.all(batch.map((id) => createDetectionIssue(projectKey, mission.issueTypeId, id, wave.wave)))));
+    created.push(...(await Promise.all(batch.map((id) => createDetectionIssue(projectKey, mission, id, wave.wave)))));
   }
   // Advance the counter only once the issues exist, on the latest copy of the record (a field report
   // may have been filed meanwhile). If a batch failed above, the same wave is retried next time and
@@ -810,7 +864,8 @@ export async function releaseNextWave(projectKey) {
 
 const kindLabel = (mission) => (mission.kind === 'live' ? LABEL_LIVE : LABEL_TRAINING);
 
-async function createDetectionIssue(projectKey, issueTypeId, id, waveNumber) {
+async function createDetectionIssue(projectKey, mission, id, waveNumber) {
+  const { issueTypeId } = mission;
   const existing = await kvs.get(detKey(projectKey, id));
   if (existing?.issueKey) return existing.issueKey; // already created by an earlier or parallel run
   const d = trainingDetections.get(id);
@@ -820,7 +875,7 @@ async function createDetectionIssue(projectKey, issueTypeId, id, waveNumber) {
     issueTypeId,
     summary: `Detection ${d.id}: possible person, ${conf}% confidence, sector ${d.sector}`,
     labels: [LABEL, LABEL_TRAINING, LABEL_DETECTION],
-    properties: { [PROPERTY]: { kind: 'detection', id: d.id, sector: d.sector, mission: 'training' } },
+    properties: { [PROPERTY]: propFor(mission, { kind: 'detection', id: d.id, sector: d.sector, mission: 'training' }) },
     description: {
       type: 'doc',
       version: 1,
@@ -879,7 +934,7 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
     issueTypeId: mission.issueTypeId,
     summary: `Report ${id}: ${k} in sector ${sector}: ${text.slice(0, 80)}`,
     labels: [LABEL, kindLabel(mission), LABEL_REPORT],
-    properties: { [PROPERTY]: { kind: 'report', id, sector, mission: mission.kind } },
+    properties: { [PROPERTY]: propFor(mission, { kind: 'report', id, sector, mission: mission.kind }) },
     description: {
       type: 'doc',
       version: 1,
@@ -996,7 +1051,7 @@ export async function importDetections(projectKey, accountId, text) {
         issueTypeId: mission.issueTypeId,
         summary: `Detection ${id}: possible person, ${conf}, sector ${r.sector}`,
         labels: [LABEL, LABEL_LIVE, LABEL_DETECTION],
-        properties: { [PROPERTY]: { kind: 'detection', id, sector: r.sector, mission: 'live' } },
+        properties: { [PROPERTY]: propFor(mission, { kind: 'detection', id, sector: r.sector, mission: 'live' }) },
         description: {
           type: 'doc',
           version: 1,
@@ -1039,6 +1094,9 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
   if (!mission) throw new Error('This issue belongs to a mission that has ended or was reset.');
   const key = detKey(projectKey, prop.id);
   const previous = await kvs.get(key);
+  // Ids (R-01, I-01, D-07) restart with every mission: an old issue must never write over the
+  // record of the same id in the mission running now.
+  if (!issueInMission(mission, prop, previous, issueKey)) throw new Error(EARLIER_MISSION_MESSAGE);
   if (!previous && prop.kind === 'report') throw new Error('This report is not part of the current mission.');
   const prev = previous ?? { issueKey };
   if (prev.decision === decision) return getIssueView(projectKey, issueKey);
@@ -1125,7 +1183,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const sec = String(sector ?? '').trim().toUpperCase();
   if (!sectorLabels(scn.sectorsPerSide).includes(sec)) throw new Error(`No sector "${sector}". Sectors are A1 to D4.`);
   const existing = await kvs.get(asgKey(projectKey, sec));
-  if (existing && existing.status !== 'searched') {
+  if (isTeamOut(existing)) {
     throw new Error(`Sector ${sec} already has an open assignment: ${existing.issueKey}`);
   }
   const s = await snapshot(projectKey);
@@ -1145,7 +1203,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
     issueTypeId: mission.issueTypeId,
     summary: `Search sector ${sec}${existing ? ' (again)' : ''}`,
     labels: [LABEL, kindLabel(mission), LABEL_ASSIGNMENT],
-    properties: { [PROPERTY]: { kind: 'assignment', sector: sec, mission: mission.kind } },
+    properties: { [PROPERTY]: propFor(mission, { kind: 'assignment', sector: sec, mission: mission.kind }) },
     description: {
       type: 'doc',
       version: 1,
@@ -1295,6 +1353,7 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
     if (new RegExp(`^${projectKey}-\\d+$`).test(ref)) {
       const prop = await jira.getIssueProperty(ref, PROPERTY);
       if (prop?.kind !== 'detection' && prop?.kind !== 'report') throw new Error(`${ref} is not a Sightline detection or report.`);
+      if (!issueInMission(mission, prop, await kvs.get(detKey(projectKey, prop.id)), ref)) throw new Error(EARLIER_MISSION_MESSAGE);
       id = prop.id;
     }
     const rec = await kvs.get(detKey(projectKey, id));
@@ -1330,6 +1389,74 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
   return found;
 }
 
+/**
+ * Recall every team still out once the person has been found. Each open assignment gets one comment
+ * saying the team was recalled and that no search result is recorded, and its issue moves to a done
+ * status where the workflow allows. The assignment is marked 'recalled': it gets no POD, so the map
+ * does not change. Only allowed after the person is found. Calling it again recalls nobody new.
+ * @returns {Promise<{recalled: {sector: string, issueKey: string}[], alreadyClosed: number}>}
+ */
+export async function recallTeams(projectKey, accountId, via) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission) throw new Error(NO_MISSION);
+  if (!mission.found) throw new Error('Teams can be recalled only after the person is marked found. While the search is on, record each team\'s result instead.');
+  const scn = scenarioOf(mission);
+  const sectors = sectorLabels(scn.sectorsPerSide);
+  const records = await Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec))));
+  const recalled = [];
+  let alreadyClosed = 0;
+  for (const [i, a] of records.entries()) {
+    if (!a) continue;
+    if (!isTeamOut(a)) {
+      alreadyClosed += 1;
+      continue;
+    }
+    const sector = sectors[i];
+    // Read the record again just before writing: a result may have been recorded meanwhile.
+    const latest = await kvs.get(asgKey(projectKey, sector));
+    if (!isTeamOut(latest) || latest.issueKey !== a.issueKey) continue;
+    // The record is written before the issue moves, so the status trigger sees a recalled team and
+    // does not ask for a POD.
+    await kvs.set(asgKey(projectKey, sector), { ...latest, status: 'recalled', recalledAt: new Date().toISOString(), recalledBy: accountId ?? null, ...(via ? { recalledVia: via } : {}) });
+    await Promise.all([
+      jira
+        .addComment(a.issueKey, [
+          jira.adf.p(
+            jira.adf.strong('Sightline: '),
+            ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
+            jira.adf.text(` recalled this team: the person was found in sector ${mission.found.sector}. No search result is recorded for this sector.`),
+          ),
+        ])
+        .catch((e) => console.warn(`recall comment on ${a.issueKey} failed: ${e.message}`)),
+      jira.transitionToCategory(a.issueKey, 'done'),
+    ]);
+    recalled.push({ sector, issueKey: a.issueKey });
+  }
+  return { recalled, alreadyClosed };
+}
+
+/**
+ * Release the due sweep waves of every mission on the site, as the app. Run by the hourly scheduled
+ * trigger, so a sweep keeps moving when nobody who may create issues has the mission page open.
+ */
+export async function releaseAllDueWaves() {
+  const projects = (await listByPrefix('m:')).map((r) => /^m:([^:]+)$/.exec(r.key)?.[1]).filter(Boolean);
+  for (const p of projects) await releaseDueWaves(p);
+  return projects.length;
+}
+
+/** The current mission record, or null. */
+export async function missionRecord(projectKey) {
+  return (await kvs.get(missionKey(projectKey))) ?? null;
+}
+
+/** The stored record a Sightline issue property maps to: its detection or report, or its sector's assignment. */
+export async function recordForIssue(projectKey, prop) {
+  if (prop?.kind === 'assignment') return kvs.get(asgKey(projectKey, prop.sector));
+  if (prop?.kind === 'detection' || prop?.kind === 'report') return kvs.get(detKey(projectKey, prop.id));
+  return null;
+}
+
 /** 'training', 'live', or null when no mission is running. */
 export async function missionKind(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
@@ -1348,7 +1475,11 @@ export async function teamBriefing(projectKey, ref) {
   let sector = /^[A-Z]\d{1,2}$/.test(r0) ? r0 : null;
   if (!sector && r0.startsWith(`${projectKey}-`)) {
     const prop = await jira.getIssueProperty(r0, PROPERTY);
-    if (prop?.sector) sector = prop.sector;
+    if (prop?.sector) {
+      const rec = prop.kind === 'assignment' ? s.assignments[prop.sector] : s.decisions[prop.id];
+      if (!issueInMission(s.mission, prop, rec, r0)) throw new Error(EARLIER_MISSION_MESSAGE);
+      sector = prop.sector;
+    }
   }
   if (!sector) sector = s.ranked[0]?.sector ?? null;
   if (!sector || !sectorLabels(s.map.sectorsPerSide).includes(sector)) throw new Error(`No sector "${ref}". Sectors are A1 to D4.`);
@@ -1445,7 +1576,7 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   const now = Date.now();
   const steps = [];
   for (const [sec, a] of Object.entries(s.assignments)) {
-    if (a.status === 'searched') continue;
+    if (!isTeamOut(a)) continue;
     const hours = (now - Date.parse(a.createdAt)) / 3600e3;
     if (a.returnedAt) steps.push({ priority: 1, what: `Team for ${sec} is back (${a.issueKey}). Record how thoroughly they searched.`, sector: sec, issueKey: a.issueKey, action: 'record-search-result' });
     else if (hours >= overdueHours) steps.push({ priority: 2, what: `Team for ${sec} has been out ${hours.toFixed(1)} h, longer than ${overdueHours} h. Check in by radio.`, sector: sec, issueKey: a.issueKey, action: 'brief-team' });
@@ -1502,7 +1633,7 @@ export async function handover(projectKey, since) {
     .slice(0, 6)
     .map((x) => ({ sector: x.sector, chancePersonIsHere: `${pct(x.poaThen)} -> ${pct(x.poaNow)}`, searchedPod: `${pct(x.podThen)} -> ${pct(x.podNow)}` }));
   const teamsOut = Object.entries(s.assignments)
-    .filter(([, a]) => a.status !== 'searched')
+    .filter(([, a]) => isTeamOut(a))
     .map(([sec, a]) => ({ sector: sec, issueKey: a.issueKey, sentAt: a.createdAt, backAndWaitingForPod: !!a.returnedAt }));
   const events = s.events.filter((e) => e.at > cutIso).reverse();
   const count = (dec) => s.detections.filter((d) => d.decision === dec).length;
@@ -1528,10 +1659,13 @@ export async function resolveAssignment(projectKey, ref) {
     // Only an issue of this project: the property is read as the app, so never look outside it.
     const prop = /^[A-Z][A-Z0-9_]+-\d+$/.test(r) && r.startsWith(`${projectKey}-`) ? await jira.getIssueProperty(r, PROPERTY) : null;
     if (prop?.kind !== 'assignment') throw new Error(`"${ref}" is not a sector label or a Sightline assignment issue.`);
+    const mission = await kvs.get(missionKey(projectKey));
+    if (mission && !issueInMission(mission, prop, await kvs.get(asgKey(projectKey, prop.sector)), r)) throw new Error(EARLIER_MISSION_MESSAGE);
     sector = prop.sector;
   }
   const a = await kvs.get(asgKey(projectKey, sector));
   if (!a) throw new Error(`Sector ${sector} has no team assignment in this mission. Create one first.`);
+  if (a.status === 'recalled') throw new Error(`The team for sector ${sector} was recalled after the person was found (${a.issueKey}). No search result can be recorded for it.`);
   if (r !== sector && a.issueKey !== r) throw new Error(`${r} is an earlier assignment for sector ${sector}; the open one is ${a.issueKey}.`);
   if (a.status === 'searched') throw new Error(`Sector ${sector} was already recorded as searched (${a.issueKey}). Assign a new team to search it again.`);
   return { sector, issueKey: a.issueKey };
@@ -1543,8 +1677,11 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   if (prop?.kind !== 'assignment') throw new Error('This issue is not a Sightline assignment.');
   const key = asgKey(projectKey, prop.sector);
   const a = await kvs.get(key);
+  const current = await kvs.get(missionKey(projectKey));
+  if (current && a && !issueInMission(current, prop, a, issueKey)) throw new Error(EARLIER_MISSION_MESSAGE);
   if (!a || a.issueKey !== issueKey) throw new Error('This assignment is not part of the current mission.');
   if (a.status === 'searched') throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
+  if (a.status === 'recalled') throw new Error(`The team for sector ${prop.sector} was recalled after the person was found. No search result can be recorded for it.`);
   const at = new Date().toISOString();
   await kvs.set(key, { ...a, status: 'searched', pod, searchedBy: accountId, searchedAt: at, ...(via ? { searchedVia: via } : {}) });
   await Promise.all([
@@ -1645,7 +1782,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
         sec,
         pct(poa[sec]),
         pct(coverage[sec]),
-        assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}` : ' open')] : '-',
+        assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}` : assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
       ]),
     ),
     ADF.heading(2, 'Confirmed sightings and credible leads'),
@@ -1675,7 +1812,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
             ],
           ),
           jira.adf.p(
-            jira.adf.text(`Reference: ${score.baseline.source}, searching whole photos by eye at about ${score.baseline.secondsPerPhoto} s a photo. Here the team reviews only the detector's candidates, so the numbers are a guide, not a like-for-like comparison. Recall counts only the people the detector flagged; people it never flagged are not in this score (the detector found about 86% of labelled people on the HERIDAL test set).`),
+            jira.adf.text(`Reference: ${score.baseline.source}, searching whole photos by eye at about ${score.baseline.secondsPerPhoto} s a photo. Here the team reviews only the detector's candidates, so the numbers are a guide, not a like-for-like comparison. Recall counts only the people the detector flagged; people it never flagged are not in this score (the detector found about ${Math.round((score.detectorRecall ?? 0.86) * 100)}% of labelled people on the HERIDAL test set, measured on the public HERIDAL copy, whose split has been reported to leak; treat it as an upper bound).`),
           ),
         ]
       : []),
@@ -1776,7 +1913,10 @@ export async function onAssignmentStatus(projectKey, issueKey, statusCategory) {
   if (prop?.kind !== 'assignment') return { handled: false };
   const key = asgKey(projectKey, prop.sector);
   const a = await kvs.get(key);
-  if (!a || a.issueKey !== issueKey || a.status === 'searched' || a.returnedAt) return { handled: false };
+  // A recalled team's issue is moved to done by Sightline itself: that is not a team coming back.
+  if (!a || a.issueKey !== issueKey || !isTeamOut(a) || a.returnedAt) return { handled: false };
+  const current = await kvs.get(missionKey(projectKey));
+  if (!issueInMission(current, prop, a, issueKey)) return { handled: false };
   await kvs.set(key, { ...a, returnedAt: new Date().toISOString() });
   await jira.addComment(issueKey, [
     jira.adf.p(

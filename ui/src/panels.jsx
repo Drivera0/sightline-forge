@@ -44,7 +44,10 @@ export const IssueLink = ({ k }) =>
 export function Stats({ data }) {
   const count = (d) => data.detections.filter((x) => x.decision === d).length;
   const searched = data.sectors.filter((s) => s.assignment?.status === 'searched').length;
-  const out = data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched').length;
+  const recalled = data.sectors.filter((s) => s.assignment?.status === 'recalled').length;
+  const out = data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched' && s.assignment.status !== 'recalled').length;
+  // A lead counts until a team has searched its sector after it was confirmed (the server's rule).
+  const leads = data.leads ?? { toVerify: count('confirmed'), searchedSince: 0, unsure: count('unsure') };
   return (
     <div className="stats">
       <div className="card stat">
@@ -57,16 +60,28 @@ export function Stats({ data }) {
       <div className="card stat">
         <div className="k">Leads to verify</div>
         <div className="v">
-          <Num value={count('confirmed')} />
+          <Num value={leads.toVerify} />
         </div>
-        <div className="d">{count('unsure')} marked unsure</div>
+        <div className="d">
+          {leads.unsure} marked unsure
+          {leads.searchedSince > 0 && (
+            <>
+              <br />
+              {leads.searchedSince} {leads.searchedSince === 1 ? 'lead' : 'leads'} searched since, nobody found
+            </>
+          )}
+        </div>
       </div>
       <div className="card stat">
         <div className="k">Teams</div>
         <div className="v">
           {out} <small>out</small>
         </div>
-        <div className="d">{data.found && out > 0 ? 'still out when the person was found: recall them' : `${searched} of ${data.sectors.length} sectors searched by a team`}</div>
+        <div className="d">
+          {data.found && out > 0
+            ? 'still out when the person was found: recall them'
+            : `${searched} of ${data.sectors.length} sectors searched by a team${recalled ? `, ${recalled} recalled` : ''}`}
+        </div>
       </div>
       <div className="card stat">
         <div className="k">Search effort so far</div>
@@ -353,8 +368,8 @@ export function Sectors({ data, selected, onSelect, onHover }) {
                   {s.assignment ? (
                     <>
                       <IssueLink k={s.assignment.issueKey} />{' '}
-                      <span className={`badge ${s.assignment.status === 'searched' ? 'unsure' : 'accent'}`}>
-                        {s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.returned ? 'back, result needed' : 'team out'}
+                      <span className={`badge ${s.assignment.status === 'searched' || s.assignment.status === 'recalled' ? 'unsure' : 'accent'}`}>
+                        {s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'back, result needed' : 'team out'}
                       </span>
                     </>
                   ) : (
@@ -421,7 +436,7 @@ export function Scorecard({ score, onSelect }) {
             {bar('Precision: confirmed that were people', score.precision, score.baseline.precision)}
             {bar('Recall: flagged people you confirmed', score.recall, score.baseline.recall)}
             <p className="hint">
-              The tick on each bar is a published human reference: an average person searching whole photos by eye, about {score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021). You review only the detector's candidates, so this is a guide, not a like-for-like test. Recall here counts only people the detector flagged for review; people it never flagged are not in this score{score.detectorRecall ? ` (on the HERIDAL test set the detector found about ${Math.round(score.detectorRecall * 100)}% of labelled people)` : ''}.
+              The tick on each bar is a published human reference: an average person searching whole photos by eye, about {score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021). You review only the detector's candidates, so this is a guide, not a like-for-like test. Recall here counts only people the detector flagged for review; people it never flagged are not in this score{score.detectorRecall ? ` (on the HERIDAL test set the detector found about ${Math.round(score.detectorRecall * 100)}% of labelled people, measured on the public HERIDAL copy, whose split has been reported to leak; treat it as an upper bound)` : ''}.
             </p>
             {score.mistakes.length > 0 && (
               <div className="score-miss">
@@ -701,7 +716,7 @@ export function Dialog({ title, children, onClose }) {
 }
 
 /** Shown once someone marks the person found: the outcome and how the search went. */
-export function FoundBanner({ found, report, busy, onReport }) {
+export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRecall }) {
   const mins = Math.max(0, Math.round(found.minutesFromStart ?? 0));
   const took = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
   return (
@@ -730,12 +745,23 @@ export function FoundBanner({ found, report, busy, onReport }) {
         {found.note && <p className="hint">“{found.note}”</p>}
       </div>
       <div className="found-act">
+        {teamsOut > 0 && onRecall && (
+          <Btn
+            kind="primary"
+            busy={busy === 'recall'}
+            disabled={!!busy}
+            onClick={onRecall}
+            title="Comment on each open assignment that the team is recalled and move it to done. No search result is recorded, so the map does not change."
+          >
+            Recall {teamsOut} {teamsOut === 1 ? 'team' : 'teams'}
+          </Btn>
+        )}
         {report && (
           <span className="hint">
             Report <IssueLink k={report.issueKey} />
           </span>
         )}
-        <Btn kind={report ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
+        <Btn kind={report || teamsOut > 0 ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
           {report ? 'Write it again' : 'Write after-action report'}
         </Btn>
       </div>

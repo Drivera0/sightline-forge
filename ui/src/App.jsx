@@ -334,6 +334,14 @@ export default function App() {
     }
   };
 
+  const recallTeams = async () => {
+    const r = await run('recall', () => call('recallTeams'), false);
+    if (r) {
+      const n = r.recalled?.length ?? 0;
+      toast(n ? `${n} ${n === 1 ? 'team' : 'teams'} recalled: sectors ${r.recalled.map((x) => x.sector).join(', ')}. No search result was recorded for ${n === 1 ? 'it' : 'them'}.` : 'No team was still out.');
+    }
+  };
+
   const endMission = async () => {
     const training = data.kind === 'training';
     setConfirmEnd(false);
@@ -475,7 +483,16 @@ export default function App() {
 
       <Toasts items={toasts} dismiss={dismiss} />
 
-      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} />}
+      {found && (
+        <FoundBanner
+          found={found}
+          report={data.report}
+          busy={busy}
+          onReport={writeReport}
+          teamsOut={data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched' && s.assignment.status !== 'recalled').length}
+          onRecall={recallTeams}
+        />
+      )}
       {sweeping && !found && sweepStalled && (
         <div className="sweep" role="alert">
           <div className="grow">

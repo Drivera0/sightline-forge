@@ -65,7 +65,23 @@ const issueInProject = (payload, projectKey) => {
 
 // ---------- mission page: reads ----------
 
-resolver.define('getMission', read(({ context }) => mission.getMission(projectOf(context))));
+// A page load releases any due sweep waves, which creates issues, only for someone who may create
+// and move issues. A Browse-only viewer still gets the read. One permission call answers both for
+// someone who may write (the write check includes Browse projects).
+resolver.define(
+  'getMission',
+  safe(async ({ context }) => {
+    let canWrite = true;
+    try {
+      await check(context, 'write');
+    } catch (e) {
+      if (isConsentNeeded(e)) throw e;
+      canWrite = false;
+      await check(context, 'read');
+    }
+    return mission.getMission(projectOf(context), { release: canWrite });
+  }),
+);
 resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
 // Where to send several teams at once. Creates nothing.
 resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(projectOf(context), payload?.teams)));
@@ -110,6 +126,15 @@ resolver.define(
     const projectKey = projectOf(context);
     await mission.markFound(projectKey, { detectionId: payload?.detectionId, sector: payload?.sector, note: payload?.note }, context.accountId);
     return mission.getMission(projectKey);
+  }),
+);
+
+// After the person is found: call back every team still out. Records no search result.
+resolver.define(
+  'recallTeams',
+  write(async ({ context }) => {
+    const projectKey = projectOf(context);
+    return mission.recallTeams(projectKey, context.accountId);
   }),
 );
 

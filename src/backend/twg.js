@@ -33,6 +33,17 @@ const Q_MEMBERS = `query sightline_teamMembers($teamAri: ID!, $after: String) {
   }
 }`;
 
+/**
+ * An app or bot account, never someone to send into the field. Jira marks apps with accountType
+ * 'app' and service-desk customers with 'customer'. When only a name is known, a name ending in
+ * "-bot", "_bot" or the separate word "bot" (as in "config-fy26-bot" or "(Automation bot)") counts as
+ * a bot. Names that merely contain the letters, such as "Talbot" or "Abbott", are kept.
+ */
+export function isBotAccount({ accountType, name } = {}) {
+  if (accountType === 'app' || accountType === 'customer') return true;
+  return /(?:^|[\s\-_(\[])bot[\s)\]]*$/i.test(String(name ?? '').trim());
+}
+
 const userAri = (accountId) => `ari:cloud:identity::user/${accountId}`;
 const accountFromAri = (ari) => /identity::user\/(.+)$/.exec(String(ari ?? ''))?.[1] ?? null;
 
@@ -96,6 +107,7 @@ async function fromGraph(accountId, notes) {
     if (r.value.more) notes.push(`Team ${teamName} has more than ${MAX_PAGES * 25} members; only the first ${MAX_PAGES * 25} were read.`);
     for (const n of r.value.nodes) {
       if (n.__typename && n.__typename !== 'AtlassianUser') continue;
+      if (isBotAccount({ accountType: n.accountType, name: n.name })) continue;
       const id = n.accountId ?? accountFromAri(n.id);
       if (!id) continue;
       const p = people.get(id) ?? { accountId: id, name: n.name || null, teams: [], openAssignments: 0 };
@@ -123,7 +135,7 @@ async function jiraJson(path, options) {
 async function fromJira(projectKey) {
   const users = await jiraJson(route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=100`, { headers: { Accept: 'application/json' } });
   return (Array.isArray(users) ? users : [])
-    .filter((u) => u?.accountId && u.active !== false && (u.accountType ?? 'atlassian') === 'atlassian')
+    .filter((u) => u?.accountId && u.active !== false && (u.accountType ?? 'atlassian') === 'atlassian' && !isBotAccount({ accountType: u.accountType, name: u.displayName }))
     .map((u) => ({ accountId: u.accountId, name: u.displayName || null, teams: [], openAssignments: 0 }));
 }
 

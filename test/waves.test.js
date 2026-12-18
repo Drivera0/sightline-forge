@@ -65,19 +65,40 @@ test("after every wave is due, one getMission read releases them all, with no pa
   assert.equal(creates(site), allDetections.length);
 });
 
-test("Rovo's situation read and the issue panel also move the sweep on", async () => {
+test("Rovo's situation read and the issue panel create no issues; the hourly trigger moves the sweep on", async () => {
   const site = fresh();
   const P = site.projectKey;
   await mission.startTraining(P, ME);
   age(site, mission.WAVE_SPACING_MS * 2);
+  const issuesBefore = site.issues.size;
   const s = await mission.situation(P);
-  assert.equal(s.droneSweep, `3 of ${TOTAL} waves flown`);
-
-  age(site, mission.WAVE_SPACING_MS * TOTAL);
+  assert.equal(s.droneSweep, `1 of ${TOTAL} waves flown`, "a read action releases nothing");
   const firstKey = [...site.issues.keys()][0];
   const view = await mission.getIssueView(P, firstKey);
   assert.equal(view.kind, "detection");
-  assert.equal((await mission.getMission(P)).wavesReleased, TOTAL);
+  assert.equal((await mission.getMission(P, { release: false })).wavesReleased, 1, "a Browse-only page read releases nothing");
+  assert.equal(site.issues.size, issuesBefore);
+
+  age(site, mission.WAVE_SPACING_MS * TOTAL);
+  const { onNudgeSchedule } = await import("../src/nudge-trigger.js");
+  await onNudgeSchedule();
+  assert.equal((await mission.situation(P)).droneSweep, `${TOTAL} of ${TOTAL} waves flown`, "the hourly trigger released the rest");
+});
+
+test("the page resolver releases due waves only for someone who may create issues", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  const { handler } = await import("../src/resolvers/index.js");
+  const call = (accountId) => handler({ call: { functionKey: "getMission", payload: {} }, context: { extension: { project: { key: P } } } }, { principal: { accountId } });
+  await mission.startTraining(P, ME);
+  age(site, mission.WAVE_SPACING_MS * TOTAL);
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, TRANSITION_ISSUES: false };
+  let res = await call("viewer-w");
+  assert.equal(res.ok, true);
+  assert.equal(res.data.wavesReleased, 1, "a viewer's read creates no issues");
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true };
+  res = await call("manager-w");
+  assert.equal(res.data.wavesReleased, TOTAL);
 });
 
 test("two concurrent reads do not create duplicate issues", async () => {

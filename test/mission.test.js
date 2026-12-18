@@ -315,6 +315,7 @@ test("UI resolvers check what the signed-in user may do in the project", async (
     ["createAssignment", { sector: "B2" }],
     ["assignPlan", { sectors: ["B2"] }],
     ["markFound", { sector: "B2" }],
+    ["recallTeams", {}],
     ["decideFromPage", { issueKey: `${P}-1`, decision: "dismissed" }],
     ["completeFromPage", { issueKey: `${P}-1`, pod: 0.5 }],
     ["createAfterActionReport", {}],
@@ -377,10 +378,17 @@ test("a passed permission check is reused for a short while, per user and level"
   await invoke(site, "getMission", {}, { accountId: "poller" });
   await invoke(site, "getMission", {}, { accountId: "poller" });
   assert.equal(site.userCalls.length, 1);
-  await invoke(site, "startLive", LIVE, { accountId: "poller" }); // a write is checked on its own
-  assert.equal(site.userCalls.length, 2);
+  // getMission asks whether the user may write (it decides whether the read may release sweep
+  // waves), so a write right after it reuses that check.
+  await invoke(site, "startLive", LIVE, { accountId: "poller" });
+  assert.equal(site.userCalls.length, 1);
   await invoke(site, "getMission", {}, { accountId: "someone-else" });
-  assert.equal(site.userCalls.length, 3);
+  assert.equal(site.userCalls.length, 2);
+  // A Browse-only viewer: the write check fails, then the read check passes.
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, TRANSITION_ISSUES: false };
+  const res = await invoke(site, "getMission", {}, { accountId: "viewer-2" });
+  assert.equal(res.ok, true);
+  assert.equal(site.userCalls.length, 4);
 });
 
 test("Forge's consent prompt is let through instead of being shown as an error", async () => {

@@ -154,3 +154,39 @@ test("the Rovo action refuses a project the user cannot browse and reads nothing
   assert.equal(site.graphCalls.length, 0);
   assert.equal(site.calls.length, 0);
 });
+
+// ---------- bots and apps are not searchers ----------
+
+test("isBotAccount: app and customer accounts, and names ending in a separate 'bot', are bots; Talbot is not", async () => {
+  const { isBotAccount } = await import("../src/backend/twg.js");
+  for (const u of [{ accountType: "app", name: "Jira Automation" }, { accountType: "customer", name: "Pat" }, { name: "config-fy26-bot" }, { name: "deploy_bot" }, { name: "Release (Automation bot)" }, { name: "Slack Bot" }, { name: "bot" }]) {
+    assert.equal(isBotAccount(u), true, JSON.stringify(u));
+  }
+  for (const u of [{ name: "Ann Talbot" }, { name: "Abbott Lee" }, { name: "Botha Smith" }, { name: "Robot Wars Fan" }, { accountType: "atlassian", name: "Dana" }, {}]) {
+    assert.equal(isBotAccount(u), false, JSON.stringify(u));
+  }
+});
+
+test("Who can go leaves out bot accounts from the Teamwork Graph and from the Jira fallback", async () => {
+  const site = fresh();
+  site.graph = (q, v, op) =>
+    op === "sightline_userTeams"
+      ? page("atlassianUserInTeams", [{ __typename: "AtlassianTeam", id: "ari:t", displayName: "Ground team" }])
+      : page("atlassianTeamMembers", [
+          { __typename: "AtlassianUser", accountId: "u-ann", name: "Ann Talbot" },
+          { __typename: "AtlassianUser", accountId: "u-bot", name: "config-fy26-bot" },
+        ]);
+  let r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "teamwork-graph");
+  assert.deepEqual(r.people.map((p) => p.accountId), ["u-ann"]);
+
+  site.graph = null;
+  site.assignableUsers = [
+    { accountId: "u-dana", displayName: "Dana", active: true, accountType: "atlassian" },
+    { accountId: "u-cfg", displayName: "config-fy26-bot", active: true, accountType: "atlassian" },
+    { accountId: "u-app", displayName: "Jira Automation", active: true, accountType: "app" },
+  ];
+  r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "jira-fallback");
+  assert.deepEqual(r.people.map((p) => p.accountId), ["u-dana"]);
+});

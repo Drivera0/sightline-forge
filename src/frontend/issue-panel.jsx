@@ -64,7 +64,13 @@ const App = () => {
       {view?.kind === 'none' && (
         <Text>This issue is not part of a Sightline mission. Start one from the project's Sightline mission page.</Text>
       )}
-      {view?.kind === 'stale' && <Text>This issue belongs to a mission that has ended or was reset. It is kept as part of the record.</Text>}
+      {view?.kind === 'stale' && (
+        <Text>
+          {view.earlierMission
+            ? 'This issue belongs to an earlier Sightline mission in this project, not the one running now. It is kept as part of that record; the numbers of the current mission are not shown here.'
+            : 'This issue belongs to a mission that has ended or was reset. It is kept as part of the record.'}
+        </Text>
+      )}
       {view?.kind === 'document' && (
         <Text>This is a Sightline after-action report. Its description is the record; write a new one from the Sightline mission page or ask the Search Coordinator agent.</Text>
       )}
@@ -144,8 +150,8 @@ const Assignment = ({ view, busy, act }) => (
   <Stack space="space.150">
     <Inline space="space.100" alignBlock="center">
       <Strong>Search sector {view.sector}</Strong>
-      <Lozenge appearance={view.status === 'searched' ? 'success' : view.returned ? 'moved' : 'inprogress'}>
-        {view.status === 'searched' ? `Searched at ${pct(view.pod)} POD` : view.returned ? 'Team back, result needed' : 'Team out'}
+      <Lozenge appearance={view.status === 'searched' ? 'success' : view.status === 'recalled' ? 'default' : view.returned ? 'moved' : 'inprogress'}>
+        {view.status === 'searched' ? `Searched at ${pct(view.pod)} POD` : view.status === 'recalled' ? 'Recalled' : view.returned ? 'Team back, result needed' : 'Team out'}
       </Lozenge>
     </Inline>
     <Text>
@@ -156,7 +162,9 @@ const Assignment = ({ view, busy, act }) => (
         <Text>This assignment was moved to done in Jira, but the map has not changed yet: it needs to know how thoroughly the team searched.</Text>
       </SectionMessage>
     )}
-    {view.status !== 'searched' ? (
+    {view.status === 'recalled' ? (
+      <Text>This team was recalled after the person was found. No search result is recorded for this sector, so the map did not change.</Text>
+    ) : view.status !== 'searched' ? (
       <Stack space="space.100">
         <Text>When the team reports back with nobody found, record how thoroughly they searched:</Text>
         <ButtonGroup>

@@ -56,7 +56,7 @@ export async function nudgeOverdue(now = Date.now()) {
     const mission = missions.has(projectKey) ? await kvs.get(`m:${projectKey}`) : null;
     if (!mission || mission.found) continue;
     const current = await kvs.get(`m:${projectKey}:asg:${sector}`);
-    if (!current?.issueKey || current.status === 'searched' || current.returnedAt) continue;
+    if (!current?.issueKey || current.status === 'searched' || current.status === 'recalled' || current.returnedAt) continue;
     const startedMs = Date.parse(current.createdAt);
     if (!Number.isFinite(startedMs)) continue;
     const hoursOut = (now - startedMs) / HOUR_MS;

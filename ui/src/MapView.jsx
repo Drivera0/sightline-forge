@@ -328,7 +328,7 @@ export default function MapView({
         <g className="sector-labels" aria-hidden="true" pointerEvents="none">
           {data.sectors.map((s) => {
             const b = sectorBox(n, s.sector);
-            const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.returned ? 'result needed' : 'team out') : null;
+            const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
             const poa = pct(s.poa);
             // Rough text width in viewBox units: about 0.6 em a character at the font sizes below.
             const w = Math.max(s.sector.length * 27, poa.length * 21, status ? status.length * 19 : 0) * 0.6 + 18;

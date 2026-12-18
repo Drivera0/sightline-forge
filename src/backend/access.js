@@ -51,3 +51,26 @@ export async function checkAccess(projectKey, { write = false, del = false, acco
   }
   if (cacheKey) allowed.set(cacheKey, Date.now());
 }
+
+/**
+ * The same write check for a named user, asked as the app: for triggers (a field comment), where
+ * there is no signed-in user to ask as. Jira's "users with permissions" search returns the user only
+ * if they hold every permission listed in the project. Throws a plain error otherwise.
+ * @param {string} projectKey
+ * @param {string|null} accountId
+ */
+export async function checkAccessAs(projectKey, accountId) {
+  if (!accountId) throw new Error('Sightline does not know who wrote this, so it cannot check their permissions.');
+  const perms = 'BROWSE_PROJECTS,CREATE_ISSUES,TRANSITION_ISSUES';
+  const res = await api
+    .asApp()
+    .requestJira(route`/rest/api/3/user/permission/search?permissions=${perms}&projectKey=${projectKey}&accountId=${accountId}&maxResults=10`, {
+      headers: { Accept: 'application/json' },
+    });
+  if (!res.ok) throw new Error(`Sightline could not check permissions in ${projectKey} (Jira ${res.status}).`);
+  const text = await res.text();
+  const users = text ? JSON.parse(text) : [];
+  if (!Array.isArray(users) || !users.some((u) => u?.accountId === accountId)) {
+    throw new Error(`That user may not create and move issues in project ${projectKey}.`);
+  }
+}

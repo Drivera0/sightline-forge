@@ -99,6 +99,15 @@ export function install(projectKey = "SAR") {
       return respond(201);
     }
     if (path.startsWith("/rest/api/3/user/assignable/search?")) return respond(200, site.assignableUsers);
+    // Users with every listed permission in the project: the asked-for account if the fake site grants
+    // all of them (site.userPermissions[accountId] overrides site.permissions for one user).
+    if (path.startsWith("/rest/api/3/user/permission/search?")) {
+      const q = new URL(path, "https://x").searchParams;
+      const id = q.get("accountId");
+      const perms = site.userPermissions?.[id] ?? site.permissions;
+      const all = q.get("permissions").split(",").every((p) => perms[p]);
+      return respond(200, all && id ? [{ accountId: id }] : []);
+    }
     // A search that asks for assignees (open-assignment counts): label filter as below, plus each
     // issue's assignee and status, and "statusCategory != Done" applied.
     if (path === "/rest/api/3/search/jql" && body?.fields?.includes?.("assignee")) {

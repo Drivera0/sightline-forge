@@ -9,7 +9,11 @@
  *   sightline help                                       explains the commands
  *
  * Only the first line counts. On an assignment issue the command can be written as is; anywhere
- * else in the project it must start with "sightline" or "#sl". Sightline answers with one comment.
+ * else in the project it must start with "sightline" or "#sl". Without that prefix a line counts only
+ * when the command word is followed by its argument (a number for POD, searched and spacing,
+ * coordinates for clue and sighting) or is exactly "help", so ordinary notes such as "Searched the
+ * creek, nothing" are left alone. Sightline answers with one comment, and records a result only for
+ * someone who may change the mission (Create issues and Transition issues in the project).
  * A sector is never called clear: the reply says how thoroughly it was searched (POD).
  */
 import api, { route } from '@forge/api';
@@ -17,6 +21,7 @@ import { kvs } from '@forge/kvs';
 import * as mission from './mission.js';
 import * as jira from './jira.js';
 import { podFromEffort } from '../lib/searchmap.js';
+import { checkAccessAs } from './access.js';
 
 const CHOICES = mission.POD_CHOICES.map((p) => Math.round(p * 100)); // [30, 50, 70, 90]
 const REPLY_MARK = 'Sightline reply';
@@ -53,6 +58,20 @@ export function parseFieldComment(text) {
   // Only lines that start with a command word are read; anything else is ordinary conversation.
   const word = /^(pod|searched|spacing|clue|sighting|help)\b/.exec(lower)?.[1];
   if (!word) return null;
+
+  // Without the prefix, a command word counts only with its argument right after it: a number for
+  // pod / searched / spacing, coordinates for clue / sighting, or nothing at all for "help".
+  if (!addressed) {
+    const arg = {
+      help: /^help$/,
+      pod: /^pod\s*[:=]?\s*-?\.?\d/,
+      searched: /^searched(?:\s+at)?(?:\s+pod)?\s*[:=]?\s*-?\.?\d/,
+      spacing: /^spacing\s*[:=]?\s*\.?\d/,
+      clue: /^clue\s*[:=]?\s*-?\d/,
+      sighting: /^sighting\s*[:=]?\s*-?\d/,
+    }[word];
+    if (!arg.test(lower)) return null;
+  }
 
   let m;
   if (word === 'help') return help(addressed);
@@ -172,6 +191,26 @@ export async function handleFieldComment(event) {
   if (parsed.type === 'help') {
     await reply(issueKey, jira.adf.text(`${parsed.reason ? `${parsed.reason} ` : ''}${HELP_TEXT}`));
     return { handled: true, did: 'help', reason: parsed.reason ?? null };
+  }
+
+  // The trigger runs as the app, which may do more than the person who wrote the comment. Record
+  // nothing unless the author may change the mission, as the mission page requires.
+  try {
+    await checkAccessAs(projectKey, accountId);
+  } catch (e) {
+    console.warn(`field comment on ${issueKey} not acted on: ${e.message}`);
+    await reply(issueKey, jira.adf.text(`you do not have permission to record results in project ${projectKey}. Nothing was recorded.`));
+    return { handled: true, did: 'no-permission' };
+  }
+
+  // A comment on an issue from an earlier mission must not change the mission running now.
+  if (onAssignment || prop?.kind === 'detection' || prop?.kind === 'report') {
+    const current = await mission.missionRecord(projectKey);
+    const rec = current ? await mission.recordForIssue(projectKey, prop) : null;
+    if (current && !mission.issueInMission(current, prop, rec, issueKey)) {
+      await reply(issueKey, jira.adf.text('this issue belongs to an earlier Sightline mission in this project, not the one running now. Nothing was recorded.'));
+      return { handled: true, did: 'earlier-mission' };
+    }
   }
 
   const before = await mission.getMission(projectKey);
