@@ -252,6 +252,7 @@ async function snapshot(projectKey) {
       ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : ''}`, issueKey: x.issueKey })),
       ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD, nobody found`, issueKey: x.issueKey })),
     ]),
+    ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: 'After-action report written', issueKey: mission.report.issueKey }] : []),
     ...(mission.found
       ? [
           {
@@ -327,6 +328,8 @@ export async function getMission(projectKey) {
     startedAt: mission.startedAt,
     // Set once someone marks the person found; null while the search is still on.
     found: s.found,
+    // The latest after-action report issue, or null.
+    report: mission.report ? { issueKey: mission.report.issueKey, at: mission.report.at } : null,
     wavesReleased: mission.wavesReleased,
     totalWaves: scn.waves.length,
     outside: map.state.outside,
@@ -1075,6 +1078,11 @@ export async function createAfterActionReport(projectKey, accountId, via) {
     properties: { [PROPERTY]: { kind: 'report-document', mission: mission.kind } },
     description: { type: 'doc', version: 1, content },
   });
+  // Remember the latest report on the mission record, so the page can link to it after a reload.
+  const latest = await kvs.get(missionKey(projectKey));
+  if (latest && latest.startedAt === mission.startedAt) {
+    await kvs.set(missionKey(projectKey), { ...latest, report: { issueKey, at: now, by: accountId } });
+  }
   return { issueKey };
 }
 

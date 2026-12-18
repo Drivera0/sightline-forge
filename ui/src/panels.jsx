@@ -63,7 +63,7 @@ export function Stats({ data }) {
         <div className="v">
           {out} <small>out</small>
         </div>
-        <div className="d">{searched} of {data.sectors.length} sectors searched by a team</div>
+        <div className="d">{data.found && out > 0 ? 'still out when the person was found: recall them' : `${searched} of ${data.sectors.length} sectors searched by a team`}</div>
       </div>
       <div className="card stat">
         <div className="k">Search effort so far</div>
@@ -457,7 +457,7 @@ export function Goals({ data, wroteReport }) {
     ['Assign a team', data.sectors.some((s) => s.assignment)],
     ['Record a search result', data.sectors.some((s) => s.assignment?.status === 'searched')],
     ['Mark the person found', !!data.found],
-    ['Write the after-action report', wroteReport || data.events.some((e) => /after-action/i.test(e.what))],
+    ['Write the after-action report', wroteReport || !!data.report],
   ];
   const next = goals.findIndex(([, done]) => !done);
   if (next === -1) return null;
@@ -532,7 +532,7 @@ export function Dialog({ title, children, onClose }) {
 }
 
 /** Shown once someone marks the person found: the outcome and how the search went. */
-export function FoundBanner({ found, busy, onReport }) {
+export function FoundBanner({ found, report, busy, onReport }) {
   const mins = Math.max(0, Math.round(found.minutesFromStart ?? 0));
   const took = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
   return (
@@ -560,9 +560,16 @@ export function FoundBanner({ found, busy, onReport }) {
         </div>
         {found.note && <p className="hint">“{found.note}”</p>}
       </div>
-      <Btn kind="primary" busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
-        Write after-action report
-      </Btn>
+      <div className="found-act">
+        {report && (
+          <span className="hint">
+            Report <IssueLink k={report.issueKey} />
+          </span>
+        )}
+        <Btn kind={report ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
+          {report ? 'Write it again' : 'Write after-action report'}
+        </Btn>
+      </div>
     </section>
   );
 }

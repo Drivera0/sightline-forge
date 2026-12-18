@@ -481,3 +481,14 @@ test("moving an assignment to done in Jira marks the team back and asks for the 
   await mission.completeAssignment(P, issueKey, 0.7, ME);
   assert.ok(sectorOf(await mission.getMission(P), sector).poa < poaBefore);
 });
+
+test("the after-action report is remembered on the mission, so the page can link to it after a reload", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  assert.equal((await mission.getMission(P)).report, null);
+  const { issueKey } = await mission.createAfterActionReport(P, ME);
+  const m = await mission.getMission(P);
+  assert.equal(m.report.issueKey, issueKey);
+  assert.ok(m.events.some((e) => e.what === "After-action report written" && e.issueKey === issueKey));
+});

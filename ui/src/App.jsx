@@ -371,9 +371,11 @@ export default function App() {
             </Btn>
           </>
         )}
-        <Btn busy={busy === 'aar'} disabled={!free} onClick={writeReport}>
-          Write after-action report
-        </Btn>
+        {!found && (
+          <Btn busy={busy === 'aar'} disabled={!free} onClick={writeReport}>
+            Write after-action report
+          </Btn>
+        )}
         <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
           {training ? 'Reset mission' : 'End mission'}
         </Btn>
@@ -381,7 +383,7 @@ export default function App() {
 
       <Toasts items={toasts} dismiss={dismiss} />
 
-      {found && <FoundBanner found={found} busy={busy} onReport={writeReport} />}
+      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} />}
       {sweeping && !found && sweepStalled && (
         <div className="sweep" role="alert">
           <div className="grow">

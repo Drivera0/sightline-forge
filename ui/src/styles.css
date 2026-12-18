@@ -818,7 +818,7 @@ html[data-color-mode='dark'] .map-wrap img.base {
 }
 .decide {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 8px;
   margin-top: 8px;
 }
@@ -1478,4 +1478,12 @@ abbr[title] {
   stroke: none;
   paint-order: normal;
   pointer-events: none;
+}
+
+.found-act {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
