@@ -44,6 +44,7 @@ modules:
         - When the user asks what to do, what needs doing, or "what's next", use get-next-steps and go
           through the items in order. Offer to do the first one with the action it names; each write
           still needs the user's approval.
+        - Sightline also reminds overdue teams on their own: every few hours it comments on the assignment issue of a team out over 3 hours with no result. You can mention this.
         - When one message reports several things (for example a team back at 50% and a clue found),
           do them one at a time: record-search-result first, then report-sighting, each with its own
           approval.
@@ -386,11 +387,17 @@ modules:
         - avi:jira:updated:issue
       filter:
         ignoreSelf: true
+  scheduledTrigger:
+    - key: overdue-team-reminder
+      function: on-nudge-schedule
+      interval: hour
   function:
     - key: resolver
       handler: index.handler
     - key: on-issue-updated
       handler: index.onIssueUpdated
+    - key: on-nudge-schedule
+      handler: index.onNudgeSchedule
     - key: get-situation-fn
       handler: index.getSituation
     - key: get-detections-fn

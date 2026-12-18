@@ -1,6 +1,7 @@
 /** Shown before a mission exists: what Sightline does, the one-click training mission, and the real mission form. */
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Btn } from './panels.jsx';
+import { call } from './api.js';
 import { useColorMode } from './MapView.jsx';
 import seymourLight from './assets/seymour-light.png';
 import seymourDark from './assets/seymour-dark.png';
@@ -11,8 +12,58 @@ const STEPS = [
   ['Teams and the record stay in Jira', 'Assignments are issues. Teams record how thoroughly they searched, and the after-action report is written from the log. The Rovo agent can brief you, plan teams and create assignments, with your approval.'],
 ];
 
+/**
+ * Asks the backend whether starting will work here: permissions, an issue type to create, a Done
+ * status to close finished searches. Each problem comes with one plain fix.
+ */
+function usePreflight() {
+  const [state, setState] = useState({ loading: true, result: null, error: null });
+  const run = useCallback(() => {
+    setState((s) => ({ ...s, loading: true }));
+    call('preflight').then(
+      (result) => setState({ loading: false, result, error: null }),
+      (e) => setState({ loading: false, result: null, error: e.message ?? String(e) }),
+    );
+  }, []);
+  useEffect(run, [run]);
+  return [state, run];
+}
+
+function Preflight({ state, onRetry }) {
+  const { loading, result, error } = state;
+  const problems = result ? result.checks.filter((c) => !c.ok) : [];
+  const status = loading && !result && !error ? 'Checking this project…' : error ? 'Sightline could not run its checks.' : problems.length === 0 ? 'This project is ready for a mission.' : result.ok ? 'Ready, with a note.' : 'Fix this before starting.';
+  return (
+    <div className={`preflight ${error || problems.length ? 'warn' : 'pass'}`} role="status" aria-live="polite">
+      <div className="preflight-head">
+        <strong>{status}</strong>
+        <button type="button" className="btn" disabled={loading} onClick={onRetry}>
+          {loading ? 'Checking…' : 'Check again'}
+        </button>
+      </div>
+      {error && <p className="preflight-fix">{error}</p>}
+      {result && (
+        <ul>
+          {result.checks.map((c) => (
+            <li key={c.id} className={c.ok ? 'ok' : 'bad'}>
+              <span className="mark" aria-hidden="true">{c.ok ? '✓' : '!'}</span>
+              <span>
+                {c.label}
+                {!c.ok && <span className="preflight-fix">{c.fix}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function Start({ busy, totalWaves, onTraining, onLive }) {
   const mode = useColorMode();
+  const [pre, recheck] = usePreflight();
+  // Only a failed blocking check stops a start; a check that could not run does not.
+  const blocked = pre.result?.ok === false;
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''] });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -28,8 +79,9 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
             Sightline runs a search for a missing person as Jira work. It keeps one probability map of where the person may be, updates it with every photo
             reviewed and every sector searched, and never calls an area empty: it tells you how thoroughly each one was searched.
           </p>
+          <Preflight state={pre} onRetry={recheck} />
           <div className="cta">
-            <Btn kind="primary lg" busy={busy === 'start'} disabled={!!busy} onClick={onTraining}>
+            <Btn kind="primary lg" busy={busy === 'start'} disabled={!!busy || blocked} onClick={onTraining}>
               Start the training mission
             </Btn>
             <Btn kind="lg" disabled={!!busy} onClick={() => setOpen(!open)}>
@@ -138,7 +190,7 @@ export default function Start({ busy, totalWaves, onTraining, onLive }) {
               </p>
             </fieldset>
             <div>
-              <Btn kind="primary" busy={busy === 'live'} disabled={!!busy || !ready} onClick={() => onLive(form)}>
+              <Btn kind="primary" busy={busy === 'live'} disabled={!!busy || !ready || blocked} onClick={() => onLive(form)}>
                 Start real mission
               </Btn>
             </div>

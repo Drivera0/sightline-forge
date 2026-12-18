@@ -16,6 +16,7 @@ export {
   markPersonFound,
   writeAfterActionReport,
 } from './rovo.js';
+export { onNudgeSchedule } from './nudge-trigger.js';
 
 import { onAssignmentStatus } from './backend/mission.js';
 

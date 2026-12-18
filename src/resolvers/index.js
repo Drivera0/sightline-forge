@@ -10,6 +10,7 @@
 import ForgeResolver from '@forge/resolver';
 import * as mission from '../backend/mission.js';
 import { checkAccess, isConsentNeeded } from '../backend/access.js';
+import { preflight } from '../backend/preflight.js';
 
 // The Forge bundler hands over the Resolver class itself; plain Node (the unit tests) hands over the
 // package's exports object, with the class under `default`.
@@ -67,6 +68,7 @@ resolver.define('getMission', read(({ context }) => mission.getMission(projectOf
 resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
 // Where to send several teams at once. Creates nothing.
 resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(projectOf(context), payload?.teams)));
+resolver.define('preflight', read(({ context }) => preflight(projectOf(context), context.accountId)));
 resolver.define('strategyCheck', read(({ context }) => mission.strategyCheck(projectOf(context))));
 
 // ---------- mission page: writes ----------

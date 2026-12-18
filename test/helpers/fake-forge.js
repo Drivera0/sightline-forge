@@ -28,6 +28,19 @@ export function install(projectKey = "SAR") {
       { id: "11", to: { statusCategory: { key: "indeterminate" } } },
       { id: "31", to: { statusCategory: { key: "done" } } },
     ],
+    // what /project/{key}/statuses answers: one entry per issue type, with the statuses its workflow uses
+    projectStatuses: [
+      {
+        id: "10001",
+        name: "Task",
+        subtask: false,
+        statuses: [
+          { id: "1", name: "To Do", statusCategory: { key: "new" } },
+          { id: "3", name: "In Progress", statusCategory: { key: "indeterminate" } },
+          { id: "10002", name: "Done", statusCategory: { key: "done" } },
+        ],
+      },
+    ],
     failWorkflow: false, // true: transitions, assignee and links all answer with an error
     consentNeeded: false, // true: asUser throws Forge's "user has not allowed the app" error
     nextIssue: 1,
@@ -121,6 +134,7 @@ export function install(projectKey = "SAR") {
         return respond(204);
       }
     }
+    if (path === `/rest/api/3/project/${projectKey}/statuses`) return respond(200, site.projectStatuses);
     throw new Error(`fake Jira has no route for ${method} ${path}`);
   };
   api.asApp = () => ({ requestJira: (route, options) => requestJira(route, options, "app") });

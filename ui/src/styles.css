@@ -2219,3 +2219,63 @@ abbr[title] {
 .rings-fieldset .hint {
   margin: 0;
 }
+
+/* ---------- start screen: pre-flight check ---------- */
+.preflight {
+  margin: 14px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--ok);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: 13px;
+  line-height: 18px;
+}
+.preflight.warn {
+  border-left-color: var(--review);
+  background: var(--review-bg);
+}
+.preflight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.preflight-head .btn {
+  padding: 2px 10px;
+  min-height: 0;
+  font-size: 12px;
+}
+.preflight ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.preflight li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.preflight .mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ok-bg);
+  background: var(--ok);
+}
+.preflight li.bad .mark {
+  color: var(--review-bg);
+  background: var(--review);
+}
+.preflight-fix {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--text-2);
+}

@@ -21,7 +21,7 @@ issues. Rovo is needed only for step 10; every agent action also has a button on
    own project permissions before every action. Open this page once before using the Rovo agent: that one-time allow is what lets the agent act for you.
 3. Click **Start the training mission**.
    - Expect: a "Drone sweep in progress" bar, and 36 detections arriving as Jira issues in 6 waves within
-     about a minute. The sweep runs on the server clock, so it keeps going if you close the page, and
+     about a minute. The waves are timed from the server clock: if you close the page, any that fell due are released the next time the page or the agent reads the mission, and
      Rovo or a second person sees the same detections. Each issue has its photo crop attached and the label `sightline-training`. You do
      not have to wait for the sweep to finish. No real person is missing.
 4. **Review a detection.** The **Review** card shows the first item in the queue. Answer **Person**,
@@ -95,6 +95,8 @@ British Columbia is the motivating example; it is not a partner and has not used
 | Distance rings | When starting a real mission, a search manager can enter the distances from the last known point within which 25%, 50%, 75% and 95% of subjects of this kind are found, from their own lost-person-behaviour reference. The starting map then puts those shares of the mapped probability inside each ring, spread evenly by area within each band. Sightline ships no lost-person statistics; the numbers are the manager's. |
 | Quick start | A checklist on the mission page walks a first-time user through review, assign, record a search, plan several teams, ask the agent, person found and the report, ticking each step as it happens. It can be hidden. |
 | Review impact for the agent | The agent's detection list carries the same "Not a person moves B3 from 13% to 9.8%" line as the review card, and can order the backlog by that impact. |
+| Pre-flight check | The start screen checks, on your own site, that you can browse, create and transition issues, that the project has an issue type the app can use, and that it has a Done status, and gives one plain fix for anything missing before you start. |
+| Overdue reminders | Every hour Sightline checks each active mission. A team out longer than 3 hours with no search result gets one comment on its assignment issue asking the search manager to check in by radio and record the POD: at most one every 3 hours, and none once the person is found. |
 | Handover | **Handover** shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map** gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
 | Import detections | On a real mission, **Import detections** takes the output of any person detector, pasted as CSV (lat, lon, confidence, note) or JSON, up to 50 at a time. Each becomes a detection issue reviewed like a drone detection; dismissing one credits its cell at the review POD. Rows outside the map or without valid numbers are skipped with the line and reason. |
@@ -201,7 +203,7 @@ why Sightline reports cumulative POD per sector instead of calling it empty.
 
 ## Testing
 
-`npm test` runs 116 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 129 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 
@@ -229,9 +231,11 @@ needed.
   sector; the training score hides labels until a decision and counts only the first call; ICS 204
   briefings on assignments; importing detections from CSV or JSON; absolute links in the after-action
   report; and the GeoJSON export.
+- **Scored by team-hours (4):** the same comparison measured against hours of effort, with walking time from the last known point to each sector at 3 km/h and 0.2 km² searched per team-hour. Re-ranking still beats the fixed plans (tight scenario after 16 hours: 73% against 52% for the plan ranked once and 29% for the sweep). A rule that ranks by chance per hour picks the same sectors here, because the nearest sectors already hold the most probability, so the app does not add it (`test/effort.test.js`).
+- **Pre-flight check (5) and overdue reminders (4):** `test/preflight.test.js`, `test/nudge.test.js`.
 - **Moving subject (4):** the strategy comparison rerun with the person drifting 10% per team into neighbouring sectors, which the map does not model. Sightline was never behind the grid sweep, and at most 0.2 percentage points behind the plan ranked once; the guarantee that it never falls behind that plan only holds when the person stays put.
 - **Distance rings (9) and review impact (3):** `test/rings.test.js`, `test/impact.test.js`.
-- **Added in the last build round (34):** sweep waves released from the server clock, once each, even
+- **Added in the last build round (34):** sweep waves timed from the server clock and released on the next read, once each, even
   with two readers at once (`test/waves.test.js`); comments posted as the person who acted, falling back
   to the app without consent (`test/comments.test.js`); a plain consent message from the agent
   (`test/consent.test.js`); the strategy card's numbers (`test/strategy-card.test.js`); and the agent
