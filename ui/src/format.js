@@ -381,7 +381,7 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
       cta = { label: 'Write the after-action report', act: 'report' };
       break;
     default:
-      job = 'Every panel is in the full console.';
+      job = data.found ? 'The person is found and the report is written. The issues stay in Jira as the record.' : 'Every panel is in the full console.';
   }
   return { context: context.join(' '), job, cta };
 }

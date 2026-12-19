@@ -128,6 +128,11 @@ export const BRIEF_UNLOCKS = {
  */
 export function briefStep(qs, hasQueue) {
   const { steps } = qs;
+  // Once the person is found the search is over: only the report is left, whatever was skipped.
+  if (steps.some((x) => x.go === 'found' && x.done)) {
+    const r = steps.findIndex((x) => x.go === 'report' && !x.done);
+    return r === -1 ? null : { ...steps[r], index: r };
+  }
   const i = steps.findIndex((s, k) => !s.done && !(s.go === 'review' && !hasQueue) && !(s.tip && steps.slice(k + 1).some((x) => x.done)));
   return i === -1 ? null : { ...steps[i], index: i };
 }

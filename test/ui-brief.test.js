@@ -131,3 +131,9 @@ test("the brief never calls a pick the most likely place when it is not (R33)", 
   assert.match(pos.job, /C3, where a team is most likely to find them \(8% likely here\)/);
   assert.doesNotMatch(pos.job, /most likely place/);
 });
+
+test("once the person is found the brief leads with the report, whatever steps were skipped", () => {
+  assert.equal(briefStep(qsWith(["review", "assign", "found"]), true).go, "report");
+  assert.equal(briefStep(qsWith(["found"]), false).go, "report");
+  assert.equal(briefStep(qsWith(["review", "assign", "found", "report"]), true), null);
+});
