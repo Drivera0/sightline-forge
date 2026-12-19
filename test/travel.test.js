@@ -196,3 +196,16 @@ test("walkReach: the outline holds the cells within the time, and is not drawn w
   assert.equal(walkReach({ minutes }, size, 1000).share, 1);
   assert.equal(walkReach({ minutes }, size, 0).lines.length, 0);
 });
+
+test("the decision log records each change of the starting map, with who made it", async () => {
+  install("TL1");
+  await mission.startLive("TL1", "u1", { name: "Overdue hiker", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 });
+  const m = await mission.getMission("TL1");
+  const cells = m.map.grid.rows * m.map.grid.cols;
+  await mission.setTravelBasis("TL1", "u1", { minutes: Array.from({ length: cells }, (_, k) => (k % 2 ? 60 : 600)) });
+  await mission.setTravelBasis("TL1", "u1", { off: true });
+  const what = (await mission.getMission("TL1")).events.map((e) => e.what);
+  assert.ok(what.includes("Starting map set to follow walking time over the terrain"));
+  assert.ok(what.includes("Starting map set back to straight-line distance"));
+  assert.ok((await mission.getMission("TL1")).events.filter((e) => /Starting map/.test(e.what)).every((e) => e.by === "u1"));
+});

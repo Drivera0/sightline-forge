@@ -546,6 +546,19 @@ async function snapshot(projectKey, { release = false } = {}) {
           },
         ]
       : []),
+    // Changes to the starting map are decisions too: who changed it and when stays on the record.
+    ...(mission.travelLog ?? []).map((t) => ({
+      at: t.at,
+      by: t.by,
+      what: t.basis === 'walk' ? 'Starting map set to follow walking time over the terrain' : 'Starting map set back to straight-line distance',
+      issueKey: null,
+    })),
+    ...(mission.consensusLog ?? []).map((c) => ({
+      at: c.at,
+      by: c.by,
+      what: `Starting chances set from the ratings of ${c.planners?.length ?? 0} planner${c.planners?.length === 1 ? '' : 's'}`,
+      issueKey: null,
+    })),
     ...(mission.startedAt ? [{ at: mission.startedAt, by: mission.startedBy, what: `Mission started: ${mission.name ?? scn.name}${channelNote(mission.startedVia)}`, issueKey: null }] : []),
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
   const overallPod = overallPodOf(scn.prior, map.missed);
