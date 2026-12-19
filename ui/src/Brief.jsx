@@ -265,14 +265,14 @@ export function OutcomeStrip({ outcome, found = false }) {
     <details className="outcome" aria-label="What the team searches so far were worth">
       <summary className="outcome-head">
         <span>
-          {found ? 'Team searches' : 'Team searches so far'}: <b>{pct(w.yours)}</b> chance of a find where the {w.searches === 1 ? 'team was' : `${w.searches} teams were`} sent, <b>{pct(w.grid)}</b> for the same effort in
+          {found ? 'Team searches' : 'Team searches so far'}: <b>{pct(w.yours)}</b> chance of a find from the {w.searches === 1 ? 'one search' : `${w.searches} searches`} recorded, <b>{pct(w.grid)}</b> for the same effort in
           map order
         </span>
         <span className="outcome-verdict">{w.verdict}</span>
       </summary>
       <div className="outcome-rows">
         <div className="outcome-row">
-          <span className="outcome-k">Where {w.searches === 1 ? 'the team was' : `the ${w.searches} teams were`} sent</span>
+          <span className="outcome-k">Where {w.searches === 1 ? 'the search was' : `the ${w.searches} searches were`} made</span>
           <span className="outcome-bar" aria-hidden="true">
             <i className="yours" style={bar(w.yours)} />
           </span>
@@ -296,7 +296,7 @@ export function OutcomeStrip({ outcome, found = false }) {
         )}
       </div>
       <p className="hint">
-        Chance of finding the person, measured on the starting map. Map order (A1, A2, …) is the low yardstick, not how a search manager would plan; the last row is the high one, each search sent to the whole sector where it adds the most. A model figure for this mission, not field evidence; drone sweeps and
+        Chance of finding the person, measured on the starting map. Map order (A1, A2, …) is the low yardstick, not how a search manager would plan; the last row is the high one, each search sent to the whole sector where it adds the most. Only searches with a recorded result count (a recalled team has none). A model figure for this mission, not field evidence; drone sweeps and
         photo review are left out of every row.
       </p>
     </details>
