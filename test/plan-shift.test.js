@@ -82,7 +82,7 @@ test("plan-shift writes nothing and never proposes a decision or a POD", async (
   for (const [i, w] of r.writesToApprove.entries()) {
     assert.equal(w.n, i + 1);
     assert.equal(w.action, "create-assignment");
-    assert.deepEqual(Object.keys(w.inputs).sort(), ["projectKey", "sector"]);
+    assert.deepEqual(Object.keys(w.inputs).sort(), ["planId", "projectKey", "sector"]);
     assert.equal(w.inputs.projectKey, P);
   }
   assert.ok(!JSON.stringify(r.writesToApprove).includes("record-decision"));

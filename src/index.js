@@ -16,7 +16,10 @@ export {
   planShift,
   markPersonFound,
   writeAfterActionReport,
+  stressTest,
+  checkPlan,
 } from './rovo.js';
+export { onPlanWatchUpdate } from './planwatch-trigger.js';
 export { onNudgeSchedule } from './nudge-trigger.js';
 export { onIssueCommented } from './comment-trigger.js';
 

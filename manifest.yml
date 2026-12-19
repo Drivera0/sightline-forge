@@ -60,6 +60,18 @@ modules:
           writesToApprove in order: ask before each item, and only after the user agrees run that one
           action with the inputs it names, then ask about the next. Never propose record-decision or a
           POD: those are the user's own calls.
+        - When the user asks how solid the plan is, what would change it, or what to ask the teams, use
+          stress-test. plan-shift returns the same fields. Quote each fragility says, the cheapestSearch
+          says and each questionsThatChangeThePlan says exactly as given (or fragilityLine and
+          questionsLine); never add figures. Ask the user only the questions in
+          questionsThatChangeThePlan; when questionsLine is given, say it and ask nothing more. Offer a
+          fragility item's verifyWrite (create-assignment with verify true) only if the user wants that
+          search checked; the user approves it.
+        - When you create assignments from plan-shift or plan-teams, pass the planId it gave to each
+          create-assignment. After the approved creates, run check-plan and quote its says as given. If it
+          names writeToApprove, offer that one write; the user approves it. When the user asks whether the
+          plan still holds, use check-plan. Sightline also checks an approved plan every hour and comments
+          once on an affected assignment when the best plan has moved; that comment changes nothing.
         - When asked who can go or who is free, use get-available-searchers and say where the list came
           from (Teamwork Graph or Jira). Give each person's open assignments; never say someone is free or on
           shift. To assign a named person, pass their accountId from get-available-searchers as assignee and
@@ -125,6 +137,8 @@ modules:
         - propose-assignment
         - plan-teams
         - plan-shift
+        - stress-test
+        - check-plan
         - create-assignment
         - mark-person-found
         - record-decision
@@ -163,6 +177,8 @@ modules:
         - propose-assignment
         - plan-teams
         - plan-shift
+        - stress-test
+        - check-plan
         - brief-team
         - get-handover
         - get-next-steps
@@ -285,6 +301,43 @@ modules:
           type: number
           required: false
           description: Optional. How many hours the teams can search this shift, including the walk in, from 0.5 to 24. Used for teamAdvice. Leave empty if the user did not say; 4 hours is then assumed and said.
+    - key: stress-test
+      name: Stress-test the plan
+      function: stress-test-fn
+      actionVerb: GET
+      description: Tests the plan - which recorded team searches it rests on (fragility), the cheapest search that would change pick 1, and the questions whose answers change the plan. Quote its lines as given. Writes nothing.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        teams:
+          title: Number of teams
+          type: number
+          required: false
+          description: How many search teams the plan is for, from 1 to 6. Leave empty if the user did not say; 3 is then planned and the team count becomes a question if it changes the plan.
+        teamNotes:
+          title: Team names and sizes
+          type: string
+          required: false
+          description: "Optional, the user's own words for each team and its size, for example: Team A 4 people, Team B 2 people. Leave empty if the user gave no sizes."
+        hoursAvailable:
+          title: Hours available
+          type: number
+          required: false
+          description: Optional. How many hours the teams can search, from 0.5 to 24. Leave empty if the user did not say.
+    - key: check-plan
+      name: Check the approved plan
+      function: check-plan-fn
+      actionVerb: GET
+      description: Checks the approved plan against the map now - plan holds, a write did not land, or re-plan with what changed, the numbers before and after, and the one write to approve. Run it after approved creates. Writes nothing.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
     - key: mark-person-found
       name: Mark the person found
       function: mark-found-fn
@@ -337,6 +390,16 @@ modules:
           type: string
           required: false
           description: Account id (accountId) of the person to assign, never a name, from get-available-searchers. Leave empty to assign the user.
+        planId:
+          title: Plan id
+          type: string
+          required: false
+          description: The planId from plan-shift or plan-teams when this assignment is part of that plan, passed exactly as given. Records the plan for check-plan. Leave empty otherwise.
+        verify:
+          title: Verification search
+          type: boolean
+          required: false
+          description: true only for a verification search offered by stress-test (a fragility item's verifyWrite) of a sector already searched; labels it sightline-verify and links the earlier assignment.
     - key: get-available-searchers
       name: Who can go
       function: who-can-go-fn
@@ -518,6 +581,12 @@ modules:
         - avi:jira:updated:issue
       filter:
         ignoreSelf: true
+    - key: plan-watch-updated
+      function: on-plan-watch-update
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
     - key: issue-commented
       function: on-issue-commented
       events:
@@ -571,6 +640,12 @@ modules:
       handler: index.reportSighting
     - key: write-aar-fn
       handler: index.writeAfterActionReport
+    - key: stress-test-fn
+      handler: index.stressTest
+    - key: check-plan-fn
+      handler: index.checkPlan
+    - key: on-plan-watch-update
+      handler: index.onPlanWatchUpdate
 resources:
   - key: mission-ui
     path: ui/dist

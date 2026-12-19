@@ -29,6 +29,27 @@ async function listByPrefix(prefix) {
   return out;
 }
 
+/**
+ * Post one Sightline comment on an issue at most once per `windowHours`, and never the same
+ * `signature` twice in a row. The marker lives on its own key (`markerKey`); nothing else is written.
+ * Shared by the overdue reminder's rule and the plan watcher (src/backend/planwatch.js).
+ * Returns { posted, reason? }.
+ */
+export async function postThrottled({ markerKey, issueKey, text, windowHours, signature = null, now = Date.now(), extra = {} }) {
+  const marker = await kvs.get(markerKey);
+  const lastMs = marker ? Date.parse(marker.at) : NaN;
+  if (Number.isFinite(lastMs) && now - lastMs < windowHours * HOUR_MS) return { posted: false, reason: 'posted recently' };
+  if (signature && marker?.signature === signature) return { posted: false, reason: 'same message already posted' };
+  try {
+    await jira.addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text(text))], { asApp: true });
+    await kvs.set(markerKey, { at: new Date(now).toISOString(), ...(signature ? { signature } : {}), ...extra });
+    return { posted: true };
+  } catch (e) {
+    console.warn(`comment on ${issueKey} not posted: ${e.message}`);
+    return { posted: false, reason: `not posted: ${e.message}` };
+  }
+}
+
 export function nudgeText(sector, hours) {
   return (
     `team out on ${sector} for ${hours} hours with no search result recorded. ` +

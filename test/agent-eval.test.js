@@ -67,6 +67,8 @@ const BASE_PAYLOADS = (P) => ({
   reportSighting: { projectKey: P, kind: "clue", lat: LIVE.lat, lon: LIVE.lon, note: "A glove on the trail" },
   markPersonFound: { projectKey: P, sector: "B2" },
   writeAfterActionReport: { projectKey: P },
+  stressTest: { projectKey: P },
+  checkPlan: { projectKey: P },
 });
 
 test("What needs doing now? -> get-next-steps lists a team that is back first and names an agent action for every item", async () => {
@@ -262,7 +264,7 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions, mcpTools } = manifestActions();
-  assert.equal(agentActions.length, 17);
+  assert.equal(agentActions.length, 19);
   // The MCP server is read-only: the app cannot show an outside MCP client an approval card, so it
   // offers exactly the agent's GET actions and nothing that writes.
   assert.deepEqual([...mcpTools].sort(), agentActions.filter((k) => actions[k].verb === "GET").sort(), "MCP tools: the agent's reads only");

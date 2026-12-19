@@ -136,7 +136,11 @@ const createAssignmentVia = (via) =>
   action(
   async ({ payload, projectKey, accountId }) => {
     const who = await assigneeFrom(payload);
-    const r = await mission.createAssignment(projectKey, payload.sector, accountId, via, who?.id);
+    // verify: a verification search of a sector the plan rests on (stress-test). planId: the plan this
+    // write belongs to (plan-shift, plan-teams), recorded for check-plan.
+    const verify = payload.verify === true || String(payload.verify ?? '').trim().toLowerCase() === 'true';
+    const planId = typeof payload.planId === 'string' ? payload.planId.trim() : null;
+    const r = await mission.createAssignment(projectKey, payload.sector, accountId, via, who?.id, { verify, planId });
     const assignedTo = !r.assignedTo ? null : who ? who.displayName || who.id : 'you';
     const whoText = !r.assignedTo
       ? ' Jira did not accept the assignee, so nobody is assigned.'
@@ -148,7 +152,7 @@ const createAssignmentVia = (via) =>
       ...r,
       assignedTo,
       ...(r.assignedTo ? { assigneeAccountId: r.assignedTo } : {}),
-      message: `Created ${r.issueKey}: search sector ${r.sector}.${whoText} The team records its POD on that issue when it is back.`,
+      message: `Created ${r.issueKey}: ${r.verifies !== undefined ? `verification search of sector ${r.sector}${r.verifies ? `, linked to ${r.verifies}` : ''}` : `search sector ${r.sector}`}.${whoText} The team records its POD on that issue when it is back.${r.planRecorded ? ' Run check-plan once the plan\'s approved assignments are created.' : ''}`,
     };
   },
   { write: true },
@@ -243,7 +247,10 @@ export const planTeams = action(async ({ payload, projectKey }) => {
   const pc = (x) => `${Math.round(x * 1000) / 10}%`;
   const plan = r.plan.map(mission.planRow);
   const message = [r.teamsNote, r.message].filter(Boolean).join(' ');
+  // Passed with each create-assignment, so the first approved write records the plan for check-plan.
+  const planId = r.plan.length ? mission.encodePlanId({ at: r.planTime ?? new Date(0).toISOString(), sectors: r.plan.map((p) => p.sector), chance: r.plan.at(-1).cumulativePos, teams: r.plan.length }) : null;
   return {
+    ...(planId ? { planId } : {}),
     teamsAsked: r.teamsAsked ?? null,
     teamsPlanned: r.plan.length,
     ...(r.teamsNote ? { teamsNote: r.teamsNote } : {}),
@@ -254,10 +261,21 @@ export const planTeams = action(async ({ payload, projectKey }) => {
     ...(message ? { message } : {}),
     howToRead: `${mission.PLAN_HOW_TO_READ} Nothing has been created.`,
     nextStep: r.plan.length
-      ? `If the user agrees, create the assignments one sector at a time with create-assignment: ${r.plan.map((p) => p.sector).join(', ')}. The user approves each one.`
+      ? `If the user agrees, create the assignments one sector at a time with create-assignment, passing planId: ${r.plan.map((p) => p.sector).join(', ')}. The user approves each one. Then run check-plan.`
       : null,
   };
 });
+
+/**
+ * Stress-test the plan: the recorded searches it rests on, the cheapest search that would change pick
+ * 1, and the questions whose answers change it. Read-only.
+ */
+export const stressTest = action(({ payload, projectKey }) =>
+  mission.stressTest(projectKey, payload.teams, { teamNotes: payload.teamNotes, hoursAvailable: payload.hoursAvailable }),
+);
+
+/** Does the approved plan still hold? Read-only: the one write it names still needs the user's approval. */
+export const checkPlan = action(({ projectKey }) => mission.checkPlan(projectKey));
 
 /**
  * Plan the next shift: what to review first, where to send the teams with a briefing for each, teams

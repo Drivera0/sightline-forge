@@ -91,6 +91,9 @@ resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(pr
 resolver.define('shiftPlan', read(({ payload, context }) => mission.shiftPlan(projectOf(context), payload?.teams, teamOpts(payload))));
 resolver.define('preflight', read(({ context }) => preflight(projectOf(context), context.accountId)));
 resolver.define('strategyCheck', read(({ context }) => mission.strategyCheck(projectOf(context))));
+// Plan insights (the same answers as the agent's stress-test and check-plan actions). Create nothing.
+resolver.define('stressTest', read(({ payload, context }) => mission.stressTest(projectOf(context), payload?.teams, teamOpts(payload))));
+resolver.define('checkPlan', read(({ context }) => mission.checkPlan(projectOf(context))));
 resolver.define('availableSearchers', read(({ context }) => availableSearchers(projectOf(context), context.accountId)));
 
 // ---------- mission page: writes ----------
@@ -118,10 +121,18 @@ resolver.define(
 );
 resolver.define(
   'createAssignment',
-  write(({ payload, context }) => mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId, undefined, typeof payload?.assignee === 'string' ? payload.assignee : undefined)),
+  write(({ payload, context }) =>
+    mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId, undefined, typeof payload?.assignee === 'string' ? payload.assignee : undefined, {
+      verify: payload?.verify === true,
+      planId: typeof payload?.planId === 'string' ? payload.planId : null,
+    }),
+  ),
 );
 // Create the assignments of a plan in one go: { created: [{ sector, issueKey }], skipped: [{ sector, reason }] }.
-resolver.define('assignPlan', write(({ payload, context }) => mission.assignPlan(projectOf(context), payload?.sectors, context.accountId)));
+resolver.define(
+  'assignPlan',
+  write(({ payload, context }) => mission.assignPlan(projectOf(context), payload?.sectors, context.accountId, undefined, { planId: typeof payload?.planId === 'string' ? payload.planId : null })),
+);
 
 // The person has been found: end the search and show the outcome.
 resolver.define(

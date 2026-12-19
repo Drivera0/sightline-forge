@@ -33,6 +33,7 @@ import {
   TIE_TOLERANCE,
 } from '../lib/searchmap.js';
 import { compareStrategies } from '../lib/strategy.js';
+import { fragility, cheapestSearch, questionsThatChangeThePlan, planOn, DOUBT_FACTOR, PROBE_PEOPLE } from '../lib/sensitivity.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
@@ -47,6 +48,7 @@ const LABEL_DETECTION = 'sightline-detection';
 const LABEL_REPORT = 'sightline-report';
 const LABEL_ASSIGNMENT = 'sightline-assignment';
 const LABEL_AAR = 'sightline-after-action';
+const LABEL_VERIFY = 'sightline-verify';
 const DECISION_LABELS = {
   confirmed: 'sightline-confirmed',
   dismissed: 'sightline-dismissed',
@@ -218,11 +220,15 @@ function computeMap(mission, scn, decisions, assignments) {
   const { grid, sectorsPerSide, params } = scn;
   let state = initialState(scn);
   let missed = Array(state.p.length).fill(1);
+  // Every look, in the order it is applied, so the plan-sensitivity checks (src/lib/sensitivity.js)
+  // can replay the same map with one look changed.
+  const looks = [];
   // Every look is independent of the others, so they combine as products of miss probabilities:
   // a cell looked at with pod_1..pod_n has cumulative POD 1 - (1-pod_1)...(1-pod_n). capLook then
   // holds each cell at the mission's POD ceiling, so repeated searches never push a cell past it.
-  const apply = (cells) => {
+  const apply = (cells, meta = { kind: 'wave' }) => {
     if (cells.length === 0) return;
+    looks.push({ ...meta, cells });
     const credited = capLook(missed, cells, params.podCap ?? 1);
     state = applyNegativeSearch(state, credited);
     missed = recordMissed(missed, credited);
@@ -239,13 +245,23 @@ function computeMap(mission, scn, decisions, assignments) {
     .filter(([, d]) => d.decision === 'dismissed')
     .map(([id, d]) => detailOf(id, d))
     .filter((det) => det?.source === 'drone');
-  for (const look of reviewLooks(dismissedDrone, reviewPod)) apply(look);
+  for (const look of reviewLooks(dismissedDrone, reviewPod)) apply(look, { kind: 'review' });
   // Every recorded team search of a sector counts, including earlier rounds of a sector that has
   // since been assigned again.
   for (const [sector, a] of Object.entries(assignments)) {
-    for (const done of searchesOf(a)) apply(cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, done.pod]));
+    for (const done of searchesOf(a)) {
+      apply(cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, done.pod]), {
+        kind: 'search',
+        sector,
+        ref: done.issueKey ?? null,
+        pod: done.pod,
+        podTeam: done.podTeam ?? null,
+        podCoverage: done.podCoverage ?? null,
+        searchedAt: done.searchedAt ?? null,
+      });
+    }
   }
-  return { state, missed, grid, sectorsPerSide };
+  return { state, missed, grid, sectorsPerSide, looks };
 }
 
 function releasedIds(mission, scn, decisions) {
@@ -693,6 +709,12 @@ export async function situation(projectKey) {
       ? { ...foundForAgent(s.found), message: 'The person has been marked found. The search is over; no new assignments or reports can be created in this mission.' }
       : null,
     recommendedNextSector: top && !s.found ? { sector: top.sector, reason: reasonFor(top, s.ranked) } : null,
+    // Which recorded team searches the plan rests on: only those that change the plan if their POD was overstated.
+    ...(() => {
+      if (s.found || !top) return {};
+      const ins = insightsOf(s, { questions: false });
+      return { fragility: ins.fragility.map((f) => ({ sector: f.sector, issueKey: f.issueKey, says: f.says, verifyWrite: f.verifyWrite })), ...(ins.fragilityLine ? { fragilityLine: ins.fragilityLine } : {}) };
+    })(),
     trainingScore: (() => {
       const sc = scorecardOf(s.scn, s.detections);
       if (!sc || !sc.decided) return null;
@@ -866,6 +888,7 @@ export async function planTeams(projectKey, teams, { teamNotes = null, hoursAvai
   return {
     teamPod,
     plan,
+    planTime: planTimeOf(s),
     teamsAsked: tc.asked,
     teamsCounted: count,
     ...(teamsNote ? { teamsNote } : {}),
@@ -1417,7 +1440,7 @@ const settle = () => new Promise((r) => setTimeout(r, 150));
  * sector at the same moment; a short claim record, written and read back, lets only one of them
  * create the issue. The loser gets a plain message instead of a second assignment.
  */
-export async function createAssignment(projectKey, sector, accountId, via, assignee) {
+export async function createAssignment(projectKey, sector, accountId, via, assignee, opts = {}) {
   const sec = String(sector ?? '').trim().toUpperCase();
   const claimKey = `${asgKey(projectKey, sec)}:claim`;
   const busyMsg = `Sector ${sec} is being assigned by someone else right now. Refresh to see it.`;
@@ -1428,14 +1451,20 @@ export async function createAssignment(projectKey, sector, accountId, via, assig
   await settle();
   if ((await kvs.get(claimKey))?.token !== token) throw new Error(busyMsg);
   try {
-    return await createAssignmentClaimed(projectKey, sector, accountId, via, assignee);
+    return await createAssignmentClaimed(projectKey, sector, accountId, via, assignee, opts);
   } finally {
     // The claim expires on its own; a failed cleanup must not turn a created assignment into an error.
     await kvs.delete(claimKey).catch((e) => console.warn(`claim cleanup failed: ${e.message}`));
   }
 }
 
-async function createAssignmentClaimed(projectKey, sector, accountId, via, assignee) {
+/**
+ * `opts.verify`: a verification search of a sector already searched (the plan rests on that search,
+ * see stressTest): labelled sightline-verify and linked to the earlier assignment. `opts.planId`: the
+ * plan this assignment belongs to (from plan-shift, plan-teams or Assign all); the plan is recorded
+ * for the plan watcher (checkPlan) once the assignment exists.
+ */
+async function createAssignmentClaimed(projectKey, sector, accountId, via, assignee, { verify = false, planId = null } = {}) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
@@ -1447,6 +1476,9 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
     throw new Error(`Sector ${sec} already has an open assignment: ${existing.issueKey}`);
   }
   const s = await snapshot(projectKey);
+  // A verification search re-checks the latest recorded search of this sector.
+  const verified = verify ? searchesOf(existing ?? {}).at(-1) ?? null : null;
+  if (verify && !verified) throw new Error(`Sector ${sec} has no recorded search to verify, so nothing was created. Create a plain assignment instead.`);
   const r = s.ranked.find((x) => x.sector === sec);
   const poa = s.poa[sec];
   const coverage = s.coverage[sec];
@@ -1461,15 +1493,18 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const issueKey = await jira.createIssue({
     projectKey,
     issueTypeId: mission.issueTypeId,
-    summary: `Search sector ${sec}${existing ? ' (again)' : ''}`,
-    labels: [LABEL, kindLabel(mission), LABEL_ASSIGNMENT],
-    properties: { [PROPERTY]: propFor(mission, { kind: 'assignment', sector: sec, mission: mission.kind }) },
+    summary: verified ? `Verify search of sector ${sec}` : `Search sector ${sec}${existing ? ' (again)' : ''}`,
+    labels: [LABEL, kindLabel(mission), LABEL_ASSIGNMENT, ...(verified ? [LABEL_VERIFY] : [])],
+    properties: { [PROPERTY]: propFor(mission, { kind: 'assignment', sector: sec, mission: mission.kind, ...(verified ? { verifies: verified.issueKey ?? null } : {}) }) },
     description: {
       type: 'doc',
       version: 1,
       content: [
         ...(mission.kind === 'training' ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Practice assignment, no real search.'))] : []),
         jira.adf.p(jira.adf.strong(`Search sector ${sec}. `), jira.adf.text(`Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}; about ${sectorAreaKm2(scn.grid, scn.sectorsPerSide).toFixed(2)} km².`)),
+        ...(verified
+          ? [jira.adf.p(jira.adf.strong('Verification search. '), jira.adf.text(`The plan rests on the earlier search of ${sec}${verified.issueKey ? ` (${verified.issueKey})` : ''}, recorded at ${pct(verified.pod)} POD. Search it again and record your own POD, so the plan does not lean on one report.`))]
+          : []),
         jira.adf.p(jira.adf.text(r ? reasonFor(r) : `When assigned: ${pct(poa)} chance the person is in sector ${sec}; searched so far to ${pct(coverage)} POD.`)),
         jira.adf.p(jira.adf.text('When the team is back, open the Sightline panel on this issue and record how thoroughly they searched (POD). If they found the person, call it in and mark the person found on the Sightline mission page.')),
         // The fields of a field team's assignment briefing (as on an ICS 204 assignment list), so the
@@ -1521,15 +1556,26 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
     jira.assign(issueKey, assignee || accountId),
     jira.transitionToCategory(issueKey, 'indeterminate'),
     ...toReview.map((d) => jira.link(issueKey, d.issueKey)),
+    ...(verified?.issueKey ? [jira.link(issueKey, verified.issueKey)] : []),
   ]);
-  return { issueKey, sector: sec, assignedTo: assigned ? assignee || accountId : null, linked: toReview.filter((_, i) => linked[i]).map((d) => d.issueKey) };
+  // The plan this write belongs to, for the plan watcher. Best effort: the assignment exists either way.
+  let plan = null;
+  if (planId) plan = await recordPlanWrite(projectKey, planId, sec, issueKey, accountId, s).catch((e) => (console.warn(`plan not recorded: ${e?.message ?? e}`), null));
+  return {
+    issueKey,
+    sector: sec,
+    assignedTo: assigned ? assignee || accountId : null,
+    linked: toReview.filter((_, i) => linked[i]).map((d) => d.issueKey),
+    ...(verified ? { verifies: verified.issueKey ?? null } : {}),
+    ...(plan ? { planRecorded: plan.id } : {}),
+  };
 }
 
 /**
  * Create the assignments of a plan, one sector after another. A sector that cannot be assigned (it
  * already has a team out, or it is not a sector) is skipped with the reason; the rest still go ahead.
  */
-export async function assignPlan(projectKey, sectors, accountId, via) {
+export async function assignPlan(projectKey, sectors, accountId, via, { planId = null } = {}) {
   if (!Array.isArray(sectors) || sectors.length === 0) throw new Error('Choose at least one sector to assign.');
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
@@ -1539,6 +1585,9 @@ export async function assignPlan(projectKey, sectors, accountId, via) {
   const started = Date.now();
   const created = [];
   const skipped = [];
+  // The plan these writes make, for the plan watcher: the one given, or these sectors in this order
+  // with their chance of a find on the map as it is now.
+  const id = (planId && decodePlanId(planId) ? planId : null) ?? (await planIdFor(projectKey, wanted).catch(() => null));
   for (const sector of wanted) {
     // Each assignment makes several Jira calls. Stop starting new ones in good time before the
     // function's time limit, so the ones already made are always reported back.
@@ -1547,7 +1596,7 @@ export async function assignPlan(projectKey, sectors, accountId, via) {
       continue;
     }
     try {
-      const r = await createAssignment(projectKey, sector, accountId, via);
+      const r = await createAssignment(projectKey, sector, accountId, via, undefined, { planId: id });
       created.push({ sector: r.sector, issueKey: r.issueKey });
     } catch (e) {
       skipped.push({ sector, reason: e.message ?? String(e) });
@@ -1806,6 +1855,337 @@ export async function whatIf(projectKey, sectorIn, podIn) {
   };
 }
 
+// ---------- plan sensitivity and the plan watcher ----------
+
+const planKey = (p) => `m:${p}:plan`;
+/** The plan watcher calls for a re-plan when the best plan beats the approved one by more than this (percentage points). */
+export const PLAN_MOVED_PP = 1;
+const blankInput = (v) => v == null || (typeof v === 'string' && /^\s*(null|undefined)?\s*$/i.test(v));
+const hhmm = (iso) => (iso ? `${String(iso).slice(11, 16)} UTC` : 'an earlier time');
+
+/** The plan context of src/lib/sensitivity.js for a snapshot: the same settings planTeams uses. */
+function planContextOf(s, { teams = DEFAULT_TEAMS, teamPod = TEAM_POD_DEFAULT, people = null } = {}) {
+  const { grid, sectorsPerSide } = s.map;
+  const distance = lkpDistances(s.scn, s.map);
+  return {
+    prior: s.scn.prior,
+    grid,
+    sectorsPerSide,
+    podCap: s.scn.params.podCap ?? 1,
+    distance,
+    teams,
+    teamPod,
+    exclude: s.openSectors,
+    first: s.ranked.filter((r) => r.confirmedSighting).map((r) => r.sector),
+    areaKm2: sectorAreaKm2(grid, sectorsPerSide),
+    travelKm: Object.fromEntries(Object.entries(distance).map(([k, m]) => [k, m / 1000])),
+    people: people ?? PROBE_PEOPLE,
+  };
+}
+
+/** The unknowns whose answer could change the plan, most specific first (at most 4 are used). */
+function unknownsOf(s, { teamsGiven, hoursGiven, people }) {
+  const out = [];
+  for (const [sector, a] of Object.entries(s.assignments)) if (isTeamOut(a) && a.returnedAt) out.push({ kind: 'pod', sector, issueKey: a.issueKey });
+  for (const d of s.detections) if (d.source === 'report' && d.decision === 'pending') out.push({ kind: 'report', id: d.id, sector: d.sector, issueKey: d.issueKey });
+  if (!teamsGiven) out.push({ kind: 'teams' });
+  if (!hoursGiven) out.push({ kind: 'hours', people });
+  return out;
+}
+
+/** Fragility, the cheapest search that would change pick 1, and the questions that change the plan. */
+function insightsOf(s, { teams = DEFAULT_TEAMS, teamsGiven = false, hoursGiven = false, people = null, deadline = Infinity, questions = true } = {}) {
+  const ctx = planContextOf(s, { teams, people });
+  const looks = s.map.looks;
+  const map = { state: s.map.state, missed: s.map.missed };
+  const frag = fragility(ctx, looks).map((f) => ({
+    sector: f.sector,
+    issueKey: f.issueKey,
+    reportedPod: pct(f.reportedPod),
+    testedPod: pct(f.testedPod),
+    basis: f.basis === 'cross-check' ? 'lower cross-check figure' : `${Math.round(DOUBT_FACTOR * 100)}% of the reported POD`,
+    changesPick: f.pick,
+    planNow: f.planNow,
+    planIfLower: f.planIf,
+    says: f.says,
+    // A second search of the sector checks the figure the plan rests on. Not offered while a team is out there.
+    verifyWrite: s.openSectors.includes(f.sector)
+      ? null
+      : { action: 'create-assignment', inputs: { projectKey: s.projectKey, sector: f.sector, verify: true }, what: `Create a verification search of ${f.sector} (label sightline-verify, linked to ${f.issueKey ?? 'the earlier assignment'}).` },
+  }));
+  const searched = looks.some((l) => l.kind === 'search');
+  const fragilityLine = frag.length
+    ? null
+    : searched
+      ? `No recorded team search changes the plan if its POD was overstated (each tested at the lower cross-check figure or ${Math.round(DOUBT_FACTOR * 100)}% of what was reported).`
+      : 'No team search is recorded yet, so the plan rests on the starting map and the drone sweep only.';
+  const c = cheapestSearch(ctx, looks, { map });
+  const cheapest = c
+    ? {
+        says: c.says,
+        ...(c.cheapest ? { sector: c.cheapest.sector, pod: pct(c.cheapest.pod), minutes: c.cheapest.minutes, decidesBetween: [c.top, c.cheapest.newTop] } : { sector: null }),
+        ...(c.contrast ? { changesNothing: { sector: c.contrast.sector, pod: pct(c.contrast.pod), minutes: c.contrast.minutes } } : {}),
+        topTwoTied: c.topTwoTied,
+        assumptions: c.assumptions,
+      }
+    : null;
+  let q = null;
+  if (questions) {
+    const rankIndex = Object.fromEntries(s.ranked.map((r, i) => [r.sector, i]));
+    const r = questionsThatChangeThePlan(ctx, looks, unknownsOf(s, { teamsGiven, hoursGiven, people }), { map, rankIndex, deadline });
+    q = { list: r.questions.map((x) => ({ ...x, ifLow: { ...x.ifLow, chance: pct(x.ifLow.chance) }, ifHigh: { ...x.ifHigh, chance: pct(x.ifHigh.chance) } })), line: r.line };
+  }
+  return { fragility: frag, fragilityLine, cheapestSearch: cheapest, questions: q };
+}
+
+/** Plan id: the plan's time, sectors in order, team count and chance of a find, so a later write can record it without a read storing anything. */
+export function encodePlanId({ at, sectors, chance, teams }) {
+  return `pl1.${Buffer.from(JSON.stringify({ a: at, s: sectors, c: Math.round((chance ?? 0) * 1e4) / 1e4, t: teams ?? sectors.length })).toString('base64url')}`;
+}
+export function decodePlanId(id) {
+  try {
+    const m = /^pl1\.([A-Za-z0-9_-]{8,600})$/.exec(String(id ?? '').trim());
+    if (!m) return null;
+    const o = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8'));
+    const sectors = Array.isArray(o.s) ? o.s.map((x) => String(x).toUpperCase()) : [];
+    if (!sectors.length || sectors.length > MAX_PLAN_TEAMS || !sectors.every((x) => /^[A-Z]\d{1,2}$/.test(x))) return null;
+    if (!Number.isFinite(Date.parse(o.a))) return null;
+    const chance = Number(o.c);
+    return { at: new Date(o.a).toISOString(), sectors, chance: chance >= 0 && chance <= 1 ? chance : null, teams: Number(o.t) || sectors.length };
+  } catch {
+    return null;
+  }
+}
+
+/** Plan id for a list of sectors to assign in this order, with their chance of a find now. */
+async function planIdFor(projectKey, sectors) {
+  const s = await snapshot(projectKey);
+  if (!s || !sectors.length) return null;
+  const ctx = planContextOf(s, { teams: sectors.length });
+  const p = planOn(ctx, { state: s.map.state, missed: s.map.missed }, { first: sectors, exclude: s.openSectors.filter((x) => !sectors.includes(x)) });
+  return encodePlanId({ at: planTimeOf(s), sectors, chance: p.at(-1)?.cumulativePos ?? 0, teams: sectors.length });
+}
+
+/**
+ * The time a plan stands for: the latest record on the map it was made from (or the mission start).
+ * The same records give the same plan id, so a read's answer does not depend on the clock.
+ */
+export function planTimeOf(s) {
+  return s.events?.[0]?.at ?? s.mission?.startedAt ?? new Date(0).toISOString();
+}
+
+/** A short fingerprint of the records the map is built from: decisions, team searches, waves flown. */
+function stateVersionOf(s) {
+  const parts = [
+    `w${s.mission.wavesReleased ?? 0}`,
+    ...Object.entries(s.decisions)
+      .map(([id, d]) => `${id}:${d.decision ?? 'pending'}`)
+      .sort(),
+    ...Object.entries(s.assignments)
+      .flatMap(([sec, a]) => searchesOf(a).map((x) => `${sec}:${x.issueKey}:${x.pod}`))
+      .sort(),
+  ].join('|');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < parts.length; i++) {
+    h ^= parts.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `v${h.toString(16)}`;
+}
+
+/** Store (or add to) the approved plan when one of its writes is made. Writes only the plan record. */
+async function recordPlanWrite(projectKey, planId, sector, issueKey, accountId, s) {
+  const plan = decodePlanId(planId);
+  if (!plan || !plan.sectors.includes(sector)) return null;
+  const current = await kvs.get(planKey(projectKey));
+  const now = new Date().toISOString();
+  const base =
+    current?.id === planId
+      ? current
+      : {
+          id: planId,
+          at: plan.at,
+          approvedAt: now,
+          approvedBy: accountId ?? null,
+          sectors: plan.sectors,
+          teams: plan.teams,
+          expectedChance: plan.chance,
+          stateVersion: s ? stateVersionOf(s) : null,
+          stateAt: s?.events?.[0]?.at ?? null,
+          missionId: missionIdOf(s?.mission) ?? null,
+          written: {},
+        };
+  const rec = { ...base, written: { ...base.written, [sector]: issueKey } };
+  await kvs.set(planKey(projectKey), rec);
+  return rec;
+}
+
+/** What changed since a time, most telling first: leads confirmed, searches, photos ruled out, new reports. */
+function changesSince(s, since, planSectors) {
+  const out = [];
+  for (const d of s.detections) {
+    if (d.decidedAt && d.decidedAt > since && d.decision === 'confirmed') out.push({ rank: 0, at: d.decidedAt, text: `${d.id} was confirmed in ${d.sector}` });
+  }
+  for (const [sec, a] of Object.entries(s.assignments)) {
+    for (const x of searchesOf(a)) if (x.searchedAt > since) out.push({ rank: planSectors.includes(sec) ? 2 : 1, at: x.searchedAt, text: `${sec} was searched at ${pct(x.pod)} POD` });
+  }
+  for (const d of s.detections) {
+    if (d.decidedAt && d.decidedAt > since && d.decision === 'dismissed') out.push({ rank: 3, at: d.decidedAt, text: `${d.id} in ${d.sector} was reviewed as not a person` });
+    if (d.reportedAt && d.reportedAt > since && d.decision === 'pending') out.push({ rank: 4, at: d.reportedAt, text: `${d.id} was reported in ${d.sector}` });
+  }
+  return out.sort((a, b) => a.rank - b.rank || (a.at < b.at ? 1 : -1)).map((x) => x.text);
+}
+
+const NOTHING_CHANGED = 'Nothing was written: this is a check. No assignment, decision or result was recorded.';
+
+/**
+ * Does the approved plan still hold? Read-only. Compares the approved plan's sectors that are still to
+ * do (a team out, or not created yet) with the best plan for as many teams on the map as it is now.
+ *   holds          the best plan is the same sectors
+ *   write-missing  a write of the plan did not land (its assignment is not on record) or is not made yet
+ *   replan         the best plan beats it by more than PLAN_MOVED_PP points, or a lead now sits outside it
+ *   done           every sector of the plan has been searched
+ * Returns the numbers before and after and the one write to approve.
+ */
+export async function checkPlan(projectKey) {
+  const rec = await kvs.get(planKey(projectKey));
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  if (!rec || (rec.missionId && rec.missionId !== missionIdOf(s.mission))) {
+    return { status: 'no-plan', says: 'No approved plan is on record for this mission. A plan is recorded when its first assignment is created from plan-shift, plan-teams or Assign all.', nothingWritten: NOTHING_CHANGED };
+  }
+  const at = hhmm(rec.approvedAt ?? rec.at);
+  const head = { planId: rec.id, approvedAt: rec.approvedAt ?? rec.at, sectors: rec.sectors, expectedChanceWhenApproved: rec.expectedChance == null ? null : pct(rec.expectedChance) };
+  if (s.found) return { status: 'over', ...head, says: `${FOUND_MESSAGE} The plan approved at ${at} is closed.`, nothingWritten: NOTHING_CHANGED };
+  const since = rec.approvedAt ?? rec.at;
+  const sectorState = rec.sectors.map((sector) => {
+    const a = s.assignments[sector];
+    const written = rec.written?.[sector] ?? null;
+    if (written) {
+      const onRecord = a && (a.issueKey === written || (a.earlier ?? []).some((x) => x.issueKey === written));
+      if (!onRecord) return { sector, state: 'missing', issueKey: written };
+      if (a.issueKey === written && isTeamOut(a)) return { sector, state: 'out', issueKey: written };
+      return { sector, state: 'searched', issueKey: written };
+    }
+    // Made outside the plan's own writes (for example one by one on the page) after it was approved.
+    if (a && isTeamOut(a) && a.createdAt >= rec.at) return { sector, state: 'out', issueKey: a.issueKey };
+    return { sector, state: 'not-created', issueKey: null };
+  });
+  const active = sectorState.filter((x) => x.state !== 'searched').map((x) => x.sector);
+  if (!active.length) {
+    return { status: 'done', ...head, sectorState, says: `Every sector of the plan approved at ${at} has been searched. Plan the next shift.`, writeToApprove: null, nothingWritten: NOTHING_CHANGED };
+  }
+  const ctx = planContextOf(s, { teams: active.length });
+  const map = { state: s.map.state, missed: s.map.missed };
+  const exclude = s.openSectors.filter((x) => !active.includes(x));
+  const best = planOn(ctx, map, { exclude });
+  const kept = planOn(ctx, map, { exclude, first: [...ctx.first.filter((x) => active.includes(x)), ...active] });
+  const bestChance = best.at(-1)?.cumulativePos ?? 0;
+  const planChance = kept.at(-1)?.cumulativePos ?? 0;
+  const bestSectors = best.map((p) => p.sector);
+  const same = bestSectors.length === active.length && bestSectors.every((x) => active.includes(x));
+  const leadOutside = ctx.first.filter((x) => !active.includes(x));
+  const gapPp = Math.round((bestChance - planChance) * 1000) / 10;
+  const changed = changesSince(s, since, rec.sectors);
+  const numbers = {
+    planChanceNow: pct(planChance),
+    bestChanceNow: pct(bestChance),
+    bestPlanNow: bestSectors,
+    gapPercentagePoints: gapPp,
+  };
+  const missing = sectorState.filter((x) => x.state === 'missing' || x.state === 'not-created');
+  if (!same && (gapPp > PLAN_MOVED_PP || leadOutside.length)) {
+    const inSector = bestSectors.find((x) => !active.includes(x));
+    const outSector = [...active].reverse().find((x) => !bestSectors.includes(x));
+    const affected = sectorState.find((x) => x.sector === outSector && x.state === 'out') ?? sectorState.find((x) => x.state === 'out') ?? null;
+    const why = changed[0] ?? (leadOutside.length ? `${leadOutside[0]} holds a lead` : 'the map has moved');
+    const swap = leadOutside.includes(inSector)
+      ? `Sightline would now send a team to ${inSector} instead of ${outSector}: a confirmed lead goes first, and the map's numbers (${pct(bestChance)} for that plan) do not count the lead`
+      : `sending a team to ${inSector} instead of ${outSector} gives ${pct(bestChance)}`;
+    const says = `Re-plan: ${why}. The plan approved at ${at} now has a ${pct(planChance)} chance of a find${rec.expectedChance == null ? '' : ` (${pct(rec.expectedChance)} when approved)`}; ${swap}.`;
+    return {
+      status: 'replan',
+      ...head,
+      sectorState,
+      ...numbers,
+      changed,
+      says,
+      commentText: `The plan approved at ${at} is no longer the best: ${why}. Its chance of a find is now ${pct(planChance)}; ${swap}. Proposed only; nothing changed.`,
+      affectedIssueKey: affected?.issueKey ?? null,
+      signature: `${rec.id}|${bestSectors.join(',')}`,
+      writeToApprove: { action: 'create-assignment', inputs: { projectKey, sector: inSector }, what: `Create the assignment for sector ${inSector}${outSector ? ` (in place of ${outSector}; recall that team by radio if you agree)` : ''}.` },
+      nothingWritten: NOTHING_CHANGED,
+    };
+  }
+  if (missing.length) {
+    const m = missing[0];
+    const says =
+      m.state === 'missing'
+        ? `A write did not land: the assignment for ${m.sector} (${m.issueKey}) is not on Sightline's record. The plan approved at ${at} still needs it.`
+        : `A write did not land: ${m.sector} has no assignment from the plan approved at ${at} yet.`;
+    return {
+      status: 'write-missing',
+      ...head,
+      sectorState,
+      ...numbers,
+      changed,
+      says: `${says}${missing.length > 1 ? ` ${missing.length - 1} more of its sectors ${missing.length === 2 ? 'is' : 'are'} also without one: ${missing.slice(1).map((x) => x.sector).join(', ')}.` : ''}`,
+      writeToApprove: { action: 'create-assignment', inputs: { projectKey, sector: m.sector, planId: rec.id }, what: `Create the assignment for sector ${m.sector}.` },
+      nothingWritten: NOTHING_CHANGED,
+    };
+  }
+  return {
+    status: 'holds',
+    ...head,
+    sectorState,
+    ...numbers,
+    changed,
+    says: `The plan approved at ${at} holds: ${active.join(', ')} ${active.length === 1 ? 'is' : 'are'} still the best ${active.length === 1 ? 'sector' : 'sectors'} for ${active.length === 1 ? 'the team' : 'the teams'} out, a ${pct(planChance)} chance of a find${rec.expectedChance == null ? '' : ` (${pct(rec.expectedChance)} when approved)`}.${changed.length ? ` Since then: ${changed.slice(0, 2).join('; ')}.` : ''}`,
+    writeToApprove: null,
+    nothingWritten: NOTHING_CHANGED,
+  };
+}
+
+/**
+ * Stress-test the plan: which recorded searches it rests on (fragility), the cheapest search that
+ * would change pick 1, and the questions whose answers change it. Read-only.
+ */
+export async function stressTest(projectKey, teamsIn, { teamNotes = null, hoursAvailable = null } = {}) {
+  const started = Date.now();
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  if (s.found) return { personFound: foundForAgent(s.found), message: `${FOUND_MESSAGE} There is no plan to test.`, nothingWritten: NOTHING_CHANGED };
+  const tc = teamCount({ teams: teamsIn, teamNotes });
+  const hrs = hoursFrom(hoursAvailable);
+  const sizes = tc.teams.map((t) => t.people).filter(Boolean);
+  const people = sizes.length ? Math.round(sizes.reduce((a, b) => a + b, 0) / sizes.length) : null;
+  const ins = insightsOf(s, {
+    teams: tc.count,
+    teamsGiven: tc.asked != null || !blankInput(teamNotes),
+    hoursGiven: hrs.given,
+    people,
+    deadline: started + 40000,
+  });
+  const ctx = planContextOf(s, { teams: tc.count, people });
+  const plan = planOn(ctx, { state: s.map.state, missed: s.map.missed });
+  return {
+    mission: s.mission.name ?? s.scn.name,
+    plan: plan.map((p) => p.sector),
+    planChance: pct(plan.at(-1)?.cumulativePos ?? 0),
+    teamsPlanned: plan.length,
+    ...(tc.note ? { teamsNote: tc.note } : {}),
+    fragility: ins.fragility,
+    ...(ins.fragilityLine ? { fragilityLine: ins.fragilityLine } : {}),
+    cheapestSearch: ins.cheapestSearch,
+    questionsThatChangeThePlan: ins.questions.list,
+    ...(ins.questions.line ? { questionsLine: ins.questions.line } : {}),
+    howToUse:
+      'Quote each fragility says, the cheapestSearch says and each question says as given; never add figures. Ask the user only the questions in questionsThatChangeThePlan, or say questionsLine when it is given. Offer a fragility item\'s verifyWrite only if the user wants that search checked; it needs their approval.',
+    nothingWritten: NOTHING_CHANGED,
+    note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
+  };
+}
+
 /**
  * What needs doing now, most urgent first, each with the action that does it: teams back waiting for
  * their POD, teams out longer than expected, leads with no team, strong detections not yet reviewed,
@@ -1834,6 +2214,11 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   if (strong.length) steps.push({ priority: 3, what: `${strong.length} strong detection${strong.length > 1 ? 's' : ''} or report${strong.length > 1 ? 's' : ''} not reviewed yet. In Review order (reports, then most confident first): ${strong.slice(0, 3).map((d) => d.id).join(', ')}.`, order: 'most confident first', issueKey: strong[0].issueKey, action: 'record-decision' });
   const top = s.ranked[0];
   if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top, s.ranked)}`, sector: top.sector, action: 'create-assignment' });
+  // When the top two are tied, the cheapest search that would settle pick 1 is worth doing first.
+  if (top && s.ranked[1] && !s.confirmedSectors.size) {
+    const c = cheapestSearch(planContextOf(s), s.map.looks, { map: { state: s.map.state, missed: s.map.missed } });
+    if (c?.topTwoTied && c.cheapest) steps.push({ priority: 4, what: c.says, sector: c.cheapest.sector, pod: pct(c.cheapest.pod), minutes: c.cheapest.minutes, action: 'create-assignment', kind: 'cheapest-search' });
+  }
   steps.sort((a, b) => a.priority - b.priority);
   return { overdueAfterHours: overdueHours, steps, note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined };
 }
@@ -1916,10 +2301,22 @@ export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAv
   const plan = planned.plan.map((p, i) => ({ ...planRow(p, i), radioBriefing: briefings[i]?.radioBriefing ?? null }));
   const teamsBack = todo.steps.filter((x) => x.action === 'record-search-result').map((x) => ({ sector: x.sector, issueKey: x.issueKey, what: x.what }));
   const teamsOverdue = todo.steps.filter((x) => x.action === 'brief-team' && x.issueKey).map((x) => ({ sector: x.sector, issueKey: x.issueKey, what: x.what }));
+  // The plan's id travels with each write, so the first approved create records the plan for check-plan.
+  const planId = plan.length ? encodePlanId({ at: planTimeOf(s), sectors: plan.map((p) => p.sector), chance: planned.plan.at(-1)?.cumulativePos ?? 0, teams: plan.length }) : null;
+  const sizes = (planned.teamFor ? Object.values(planned.teamFor) : []).map((t) => t?.people).filter(Boolean);
+  const ins = plan.length
+    ? insightsOf(s, {
+        teams: plan.length,
+        teamsGiven: planned.teamsAsked != null || !blankInput(teamNotes),
+        hoursGiven: hoursFrom(hoursAvailable).given,
+        people: sizes.length ? Math.round(sizes.reduce((a, b) => a + b, 0) / sizes.length) : null,
+        deadline: Date.now() + 30000,
+      })
+    : null;
   const writesToApprove = plan.map((p, i) => ({
     n: i + 1,
     action: 'create-assignment',
-    inputs: { projectKey, sector: p.sector },
+    inputs: { projectKey, sector: p.sector, planId },
     what: `Create the assignment for sector ${p.sector} (team ${p.team}${teamLabel(planned.teamFor?.[p.sector])}): ${p.chanceHereNow} chance the person is there now; ${p.chanceThisTeamFindsThemIfEarlierFindNobody} chance that team finds them${p.team > 1 ? ' if the teams before it find nobody' : ''}.`,
   }));
   const last = plan[plan.length - 1];
@@ -1951,10 +2348,20 @@ export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAv
     teamsBack,
     teamsOverdue,
     writesToApprove,
+    ...(planId ? { planId } : {}),
+    ...(ins
+      ? {
+          fragility: ins.fragility,
+          ...(ins.fragilityLine ? { fragilityLine: ins.fragilityLine } : {}),
+          cheapestSearch: ins.cheapestSearch,
+          questionsThatChangeThePlan: ins.questions.list,
+          ...(ins.questions.line ? { questionsLine: ins.questions.line } : {}),
+        }
+      : {}),
     ...(planned.message ? { message: planned.message } : {}),
     howToReadPlan: PLAN_HOW_TO_READ,
     howToUse:
-      'Present the summary, the review list (or reviewNote when it is empty), the plan as the table field shown exactly as given (never rename its columns; only "Chance here now" is a POA) followed by tableNote, the teamAdvice lines as given when present (which team goes where and its expected POD, with the assumptions), each radio briefing, and the teams that are back. Then ask the user before each item in writesToApprove and run it with the named action and inputs, one at a time, only after they agree. Detection decisions and team PODs are the user\'s own: ask for them, never propose them. Sectors are reported by how thoroughly they were searched (POD); a searched sector can still hold the person.',
+      'Present the summary, the review list (or reviewNote when it is empty), the plan as the table field shown exactly as given (never rename its columns; only "Chance here now" is a POA) followed by tableNote, the teamAdvice lines as given when present (which team goes where and its expected POD, with the assumptions), each radio briefing, and the teams that are back. Then ask the user before each item in writesToApprove and run it with the named action and inputs, one at a time, only after they agree. Detection decisions and team PODs are the user\'s own: ask for them, never propose them. Quote fragility, cheapestSearch and questionsThatChangeThePlan lines as given (or fragilityLine and questionsLine); ask only those questions. After the approved creates, run check-plan. Sectors are reported by how thoroughly they were searched (POD); a searched sector can still hold the person.',
     nothingWritten: NOTHING_WRITTEN,
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
   };
