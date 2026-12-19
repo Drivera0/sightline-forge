@@ -635,6 +635,12 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
         <div className="review slide-in" key={current.id}>
           <div className={`crop${report ? ' note' : ''}`}>
             {report ? `“${current.note}”` : img === 'none' ? <span className="no-photo">{current.note ? `From the detector: ${current.note}` : 'Imported detection: no photo in the app. Check the detector’s own output.'}</span> : img ? <img src={img} alt={`Aerial photo crop around detection ${current.id}`} /> : <span className="spin" />}
+            {data.kind === 'training' && img && img !== 'none' && !report && (
+              <small className="photo-credit">
+                Photo: HERIDAL dataset, Božić-Štulić, Marušić &amp; Gotovac (IJCV 2019),{' '}
+                <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>, cropped and resized.
+              </small>
+            )}
           </div>
           <div>
             <h3>
