@@ -298,7 +298,7 @@ why Sightline reports cumulative POD per sector instead of saying nobody is ther
 
 ## Testing
 
-`npm test` runs 218 tests with Node's built-in test runner. The mission tests run against in-memory
+`npm test` runs 225 tests with Node's built-in test runner. The mission tests run against in-memory
 stand-ins for Forge storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 needed.
 

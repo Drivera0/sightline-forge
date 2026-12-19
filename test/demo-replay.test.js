@@ -78,70 +78,72 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
   assert.match(site.issues.get(d22.issueKey).comments.join("\n"), new RegExp(ME));
   assert.deepEqual(site.commentsBy.filter(([k]) => k === d22.issueKey).at(-1), [d22.issueKey, "user"]);
 
-  // ---- Shot 4 / step 4: assign a team to the top sector, record 70%: it drops, the others rise, the pick moves.
+  // ---- Shot 5 / step 2: D-22's sector is the top pick; send a team there. The pick moves on to the
+  // most likely sector with no team out.
   const top = m.recommendations[0].sector;
   assert.equal(top, d22.sector, "a confirmed sighting goes first");
+  assert.equal(top, "C3");
   const a1 = await mission.createAssignment(P, top, ME);
   assert.match(a1.issueKey, new RegExp(`^${P}-\\d+$`));
-  const before = await mission.getMission(P);
-  await mission.completeAssignment(P, a1.issueKey, 0.7, ME);
   m = await mission.getMission(P);
-  assert.ok(sectorOf(m, top).poa < sectorOf(before, top).poa, "the searched sector's probability drops");
-  for (const s of m.sectors.filter((x) => x.sector !== top)) assert.ok(s.poa > sectorOf(before, s.sector).poa, `${s.sector} rises`);
-  assert.ok(sectorOf(m, top).poa > 0, "the searched sector can still hold the person");
-  assert.notEqual(m.recommendations[0].sector, top, "the recommendation names a different sector");
-  assert.match(site.issues.get(a1.issueKey).comments.join("\n"), /not declared empty/);
-  t.diagnostic(`shot 4: ${top} ${(sectorOf(before, top).poa * 100).toFixed(1)}% -> ${(sectorOf(m, top).poa * 100).toFixed(1)}% (${((sectorOf(m, top).poa - sectorOf(before, top).poa) * 100).toFixed(1)} pts); next pick ${m.recommendations[0].sector}`);
+  const next = m.recommendations[0].sector;
+  assert.equal(next, "B2", "sectors with a team out are skipped");
 
-  // ---- Shot 5 / step 5: Plan 3 teams, Assign all 3; each pick assumes the teams before it find nobody.
+  // ---- Shot 5 / step 3: a team searches B2 at 70% and finds nobody: B2 drops, every other sector rises,
+  // C3 included, and the pick moves to B3.
+  const a2 = await mission.createAssignment(P, next, ME);
+  const before = await mission.getMission(P);
+  await mission.completeAssignment(P, a2.issueKey, 0.7, ME);
+  m = await mission.getMission(P);
+  assert.equal((sectorOf(before, next).poa * 100).toFixed(1), "7.8");
+  assert.equal((sectorOf(m, next).poa * 100).toFixed(1), "2.5");
+  for (const s of m.sectors.filter((x) => x.sector !== next)) assert.ok(s.poa > sectorOf(before, s.sector).poa, `${s.sector} rises`);
+  assert.ok(sectorOf(m, next).poa > 0, "the searched sector can still hold the person");
+  assert.equal(m.recommendations[0].sector, "B3");
+  assert.match(site.issues.get(a2.issueKey).comments.join("\n"), /not declared empty/);
+
+  // ---- Step 4: "What needs doing now?" names strong detections to review, starting with D-07, then B3.
+  const steps = await mission.nextSteps(P);
+  const stepsText = JSON.stringify(steps);
+  assert.ok(stepsText.includes("D-07"), stepsText);
+  assert.ok(stepsText.includes("B3"), stepsText);
+
+  // ---- Shot 6: "I have three teams, where should they go?" plans B3, C2, D2; each pick assumes the
+  // teams before it find nobody.
   const plan = await mission.planTeams(P, 3);
   assert.equal(plan.teamPod, 0.6);
-  assert.equal(plan.plan.length, 3);
   const planned = plan.plan.map((p) => p.sector);
-  assert.equal(new Set(planned).size, 3);
+  assert.deepEqual(planned, ["B3", "C2", "D2"]);
   for (let i = 1; i < 3; i++) assert.ok(plan.plan[i].cumulativePos > plan.plan[i - 1].cumulativePos);
   assert.match(plan.plan[1].reason, /^If the team before it find nobody/);
-  // Shot 7's prompt says "Team 2 is back from B3": the second sector of this plan.
-  assert.deepEqual(planned, ["B2", "B3", "C2"]);
-  const issues = [];
-  for (const sec of planned) issues.push((await mission.createAssignment(P, sec, ME)).issueKey);
-  for (const k of issues) {
-    assert.equal(site.issues.get(k).assignee, ME, "assigned to you");
-    assert.equal(site.issues.get(k).status, "indeterminate", "in progress");
-  }
-  // Drag the first one to Done on the board: the team is back, a POD is asked for, the map does not move.
-  const beforeDrag = await mission.getMission(P);
-  site.issues.get(issues[0]).status = "done";
-  const r = await mission.onAssignmentStatus(P, issues[0], "done");
-  assert.deepEqual(r, { handled: true, sector: planned[0] });
-  m = await mission.getMission(P);
-  assert.equal(sectorOf(m, planned[0]).assignment.returned, true);
-  assert.deepEqual(m.sectors.map((s) => s.poa), beforeDrag.sectors.map((s) => s.poa), "the map is left alone until a POD is recorded");
-  const steps = await mission.nextSteps(P);
-  assert.ok(JSON.stringify(steps).includes(`Team for ${planned[0]} is back (${issues[0]})`));
 
-  // ---- Shot 6: "What's the situation?" gives the backlog, open assignments and the pick with POA, POD and POS.
+  // The situation the agent reads: the backlog, one team out (C3) and the pick with POA, POD and POS.
   const sit = await rovo.getSituation({ projectKey: P }, CTX);
   assert.equal(sit.detections.total, 36);
   assert.equal(sit.detections.needsReview, 35);
-  assert.equal(sit.assignments.filter((a) => a.status !== "searched").length, 3);
+  assert.equal(sit.assignments.filter((a) => a.status !== "searched").length, 1);
   assert.match(sit.recommendedNextSector.reason, /chance the person is in .*searched so far to .* POD\. A team searching it at 60% POD would find them with .* probability\./);
   assert.ok(!CLEAR.test(JSON.stringify(sit)));
 
-  // ---- Shot 7: "Team 2 is back from <sector>, searched at 50%" through the agent; the issue closes.
-  const shot7 = planned[1];
-  const before7 = await mission.getMission(P);
-  const rec = await rovo.recordSearchResult({ projectKey: P, sector: shot7, pod: 50 }, CTX);
-  assert.equal(rec.error, undefined, rec.error);
-  assert.equal(rec.recorded, true);
-  assert.equal(rec.issueKey, issues[1]);
-  assert.equal(site.issues.get(issues[1]).status, "done");
-  m = await mission.getMission(P);
-  assert.ok(sectorOf(m, shot7).poa < sectorOf(before7, shot7).poa);
-  assert.ok(!CLEAR.test(JSON.stringify(rec)));
+  // Step 4: the agent assigns a team to B3 (after Rovo's approval card).
+  const ca = await rovo.createAssignment({ projectKey: P, sector: "B3" }, CTX);
+  assert.equal(ca.error, undefined, ca.error);
+  const b3 = ca.issueKey;
+  assert.equal(site.issues.get(b3).assignee, ME, "assigned to you");
+  assert.equal(site.issues.get(b3).status, "indeterminate", "in progress");
 
-  // ---- Shot 8 / step 6: Person found at the top detection, then the after-action report.
-  const found = await mission.markFound(P, { detectionId: "D-22", note: "Found by Team 2 near the creek, cold but walking" }, ME);
+  // Also try: drag B3 to Done on the board: the team is back, a POD is asked for, the map does not move.
+  const beforeDrag = await mission.getMission(P);
+  site.issues.get(b3).status = "done";
+  const r = await mission.onAssignmentStatus(P, b3, "done");
+  assert.deepEqual(r, { handled: true, sector: "B3" });
+  m = await mission.getMission(P);
+  assert.equal(sectorOf(m, "B3").assignment.returned, true);
+  assert.deepEqual(m.sectors.map((s) => s.poa), beforeDrag.sectors.map((s) => s.poa), "the map is left alone until a POD is recorded");
+  assert.ok(JSON.stringify(await mission.nextSteps(P)).includes(`Team for B3 is back (${b3})`));
+
+  // ---- Shot 8 / step 5: Person found at D-22 by the team sent to C3, then the after-action report.
+  const found = await mission.markFound(P, { detectionId: "D-22", note: "Found by Team 1 near the creek, cold but walking" }, ME);
   assert.equal(found.sector, d22.sector);
   assert.equal(found.detectionId, "D-22");
   m = await mission.getMission(P);
