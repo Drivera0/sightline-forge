@@ -65,7 +65,9 @@ D-22 until step 8: the numbers in steps 4, 5 and 8 assume it.
    - Comment in plain words on the "Search sector C2" issue, for example "back from C2, covered it
      pretty well, maybe 70 percent". Expect a reply starting "Sightline read this as:" that records
      nothing yet, then reply `confirm` to record it. This uses Forge LLMs; if the app's LLM quota is
-     used up the comment gets no answer, and the commands in step 6 always work. Not yet checked live.
+     used up the comment gets no answer, and the commands in step 6 always work. Checked live on
+     Dec 18, 2026 in a fresh team-managed project: the reply came within a minute and "confirm"
+     recorded the search and filed the clue.
    - On the project board, drag the C2 card to Done. Within about a minute the page's status line shows
      "(1 back, result needed)" and **Needs you now** asks for that team's POD. The map does not move
      until a POD is recorded.
@@ -328,12 +330,15 @@ Everything else was tested by hand on a Jira Cloud site: the training mission fr
 from the page, the panel and Rovo, assignments and POD, field reports, a real mission in a team-managed
 business project, the after-action report, and End mission.
 
-Not yet checked live: the latest build (commit ab1e104) is deployed to the demo site but has not been
-walked through there. That covers plain-words field reports and "confirm", the coverage cross-check
-("POD 70 spacing 20 sweep 25"), the mission clock and the "Nobody found in ..." note, the redesigned
-mission page (status line, **More**, **Needs you now**, **Mission record** and **Insights** tabs,
-**Quick start** strip, keyboard map), **Ask the Coordinator** buttons, follow-up questions, and the
-`rovo:mcp` tools. The unit tests above cover their backend logic.
+Checked live on Dec 18, 2026, in a team-managed business project that had never run Sightline: the
+redesigned mission page (status line, **Needs you now**, **Mission record** and **Insights** tabs,
+**Quick start** strip), the mission clock, reviewing photos, assigning teams, the coverage POD from
+track spacing and sweep width on the page, the "Nobody found in ..." note, plain-words field reports
+and "confirm", **Ask the Coordinator**, the agent's follow-up suggestions, and the agent assigning a
+team, briefing it and recording its result, each write behind Rovo's approval card.
+
+Not yet checked live: the `POD 70 spacing 20 sweep 25` comment command, the keyboard map, and the
+`rovo:mcp` tools with an outside MCP client. The unit tests above cover their backend logic.
 
 ## Limits
 
