@@ -1007,7 +1007,7 @@ export default function App() {
       onSelect={setSelSector}
       selected={selSector}
       onRecall={recallTeams}
-      who={<WhoCanGoFold w={who} />}
+      who={wide ? <WhoCanGoFold w={who} /> : null}
     />
   );
   const sectorsMiniCard = <SectorsMini data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />;

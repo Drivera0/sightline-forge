@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1200" width="1800" height="1200" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Sightline for Jira: architecture</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#44546F"/>
+    </marker>
+    <style>
+      .col{font-size:22px;font-weight:700;fill:#626F86;letter-spacing:.5px}
+      .h{font-size:27px;font-weight:700;fill:#172B4D}
+      .t{font-size:21px;fill:#44546F}
+      .box{fill:#FFFFFF;stroke:#DCDFE4;stroke-width:2}
+      .core{fill:#FFF4EB;stroke:#F38A3F;stroke-width:2.5}
+      .data{fill:#E9F2FF;stroke:#579DFF;stroke-width:2}
+      .ln{stroke:#44546F;stroke-width:2.5;fill:none}
+      .dash{stroke:#8590A2;stroke-width:2;fill:none;stroke-dasharray:7 6}
+    </style>
+  </defs>
+  <rect width="1800" height="1200" fill="#F7F8F9"/>
+  <text x="80" y="92" font-size="44" font-weight="800" fill="#172B4D">Sightline for Jira: how it fits together</text>
+  <text x="80" y="134" font-size="24" fill="#44546F">Everything runs inside Forge. No outside backend; eligible for Runs on Atlassian.</text>
+
+  <text x="80" y="206" class="col">WHERE PEOPLE WORK (JIRA)</text>
+  <text x="700" y="206" class="col">FORGE FUNCTIONS</text>
+  <text x="1310" y="206" class="col">WHERE IT IS KEPT</text>
+
+  <!-- Surfaces -->
+  <rect x="80" y="230" width="520" height="190" rx="14" class="box"/>
+  <text x="108" y="274" class="h">Sightline mission page</text>
+  <text x="108" y="310" class="t">Custom UI, React. Map, review queue,</text>
+  <text x="108" y="340" class="t">where to search next, Insights.</text>
+  <text x="108" y="378" class="t" fill="#AE2E24">Person detector runs in the browser</text>
+  <text x="108" y="406" class="t">(onnxruntime-web, int8, 10.4 MB)</text>
+
+  <rect x="80" y="444" width="520" height="130" rx="14" class="box"/>
+  <text x="108" y="488" class="h">Issue panel on every mission issue</text>
+  <text x="108" y="524" class="t">UI Kit. Record a team's POD and debrief,</text>
+  <text x="108" y="554" class="t">answer a detection, see its receipt.</text>
+
+  <rect x="80" y="598" width="520" height="160" rx="14" class="box"/>
+  <text x="108" y="642" class="h">Search Coordinator (Rovo)</text>
+  <text x="108" y="678" class="t">Agent with 19 actions (13 read, 6 write)</text>
+  <text x="108" y="708" class="t">and a search-theory skill. Every write</text>
+  <text x="108" y="738" class="t">waits for a person's approval card.</text>
+
+  <rect x="80" y="782" width="520" height="160" rx="14" class="box"/>
+  <text x="108" y="826" class="h">Jira itself, with no clicks</text>
+  <text x="108" y="862" class="t">Triggers: issue moved to Done, a "POD 70"</text>
+  <text x="108" y="892" class="t">comment from the mobile app. Hourly:</text>
+  <text x="108" y="922" class="t">overdue teams, plan watcher.</text>
+
+  <!-- Core -->
+  <rect x="700" y="230" width="510" height="150" rx="14" class="box"/>
+  <text x="728" y="274" class="h">Resolvers and action handlers</text>
+  <text x="728" y="310" class="t">Check the signed-in user's Jira</text>
+  <text x="728" y="340" class="t">permissions before anything else.</text>
+
+  <rect x="700" y="420" width="510" height="330" rx="14" class="core"/>
+  <text x="728" y="466" class="h">Mission engine</text>
+  <text x="728" y="504" class="t">Bayesian search map, recomputed from</text>
+  <text x="728" y="534" class="t">the decision records on every read.</text>
+  <text x="728" y="574" class="t">A search that finds nobody: each cell</text>
+  <text x="728" y="604" class="t">× (1 − POD), renormalised. POD capped</text>
+  <text x="728" y="634" class="t">at 95%, so no area is ever "empty".</text>
+  <text x="728" y="674" class="t">Rules that refuse unsafe writes, even</text>
+  <text x="728" y="704" class="t">approved ones ("held back").</text>
+  <text x="728" y="734" class="t" font-size="19" fill="#626F86">416 tests, incl. Frost's Theory of Search</text>
+
+  <rect x="700" y="790" width="510" height="152" rx="14" class="box"/>
+  <text x="728" y="834" class="h">Forge LLMs</text>
+  <text x="728" y="870" class="t">Reads plain-words field reports.</text>
+  <text x="728" y="900" class="t">Nothing is recorded until "confirm".</text>
+  <text x="728" y="928" class="t">"POD 70" works without it.</text>
+
+  <!-- Data -->
+  <rect x="1310" y="230" width="410" height="330" rx="14" class="data"/>
+  <text x="1338" y="274" class="h">Jira: the record</text>
+  <text x="1338" y="312" class="t">Detections, reports, team</text>
+  <text x="1338" y="342" class="t">assignments (ICS 204 briefing)</text>
+  <text x="1338" y="372" class="t">and the after-action report are</text>
+  <text x="1338" y="402" class="t">ordinary tasks with labels, an</text>
+  <text x="1338" y="432" class="t">issue property, links, comments.</text>
+  <text x="1338" y="472" class="t" font-weight="700" fill="#172B4D">No custom fields, no project</text>
+  <text x="1338" y="502" class="t" font-weight="700" fill="#172B4D">setup, works on a clean site.</text>
+
+  <rect x="1310" y="600" width="410" height="180" rx="14" class="data"/>
+  <text x="1338" y="644" class="h">Forge storage</text>
+  <text x="1338" y="682" class="t">One record per decision:</text>
+  <text x="1338" y="712" class="t">search, photo answer, report.</text>
+  <text x="1338" y="742" class="t">The map itself is never stored.</text>
+
+  <rect x="1310" y="820" width="410" height="122" rx="14" class="data"/>
+  <text x="1338" y="864" class="h">Teamwork Graph</text>
+  <text x="1338" y="900" class="t">Read-only: your teams and</text>
+  <text x="1338" y="930" class="t">their members, for Who can go.</text>
+
+  <!-- arrows: surfaces to resolvers -->
+  <path class="ln" d="M600 325 H700" marker-end="url(#a)"/>
+  <path class="ln" d="M600 509 H650 V340 H700" marker-end="url(#a)"/>
+  <path class="ln" d="M600 678 H650 V340"/>
+  <path class="ln" d="M600 862 H650 V680 H700" marker-end="url(#a)"/>
+  <!-- resolvers to engine -->
+  <path class="ln" d="M955 380 V420" marker-end="url(#a)"/>
+  <!-- engine to LLM -->
+  <path class="dash" d="M955 750 V790" marker-end="url(#a)"/>
+  <!-- engine to data -->
+  <path class="ln" d="M1210 470 H1260 V395 H1310" marker-end="url(#a)"/>
+  <path class="ln" d="M1210 640 H1260 V690 H1310" marker-end="url(#a)"/>
+  <path class="dash" d="M1210 300 H1250 V880 H1310" marker-end="url(#a)"/>
+
+  <!-- footer -->
+  <rect x="80" y="1000" width="1640" height="130" rx="14" fill="#FFFFFF" stroke="#DCDFE4" stroke-width="2"/>
+  <text x="108" y="1048" font-size="24" font-weight="700" fill="#172B4D">One backend for buttons and the agent.</text>
+  <text x="108" y="1084" class="t">Every Rovo action is also a button on the page, and both go through the same permission checks and rules.</text>
+  <text x="108" y="1114" class="t">Photos never leave the browser. The app reports how thoroughly each area was searched; it never calls an area empty.</text>
+</svg>

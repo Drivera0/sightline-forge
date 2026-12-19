@@ -297,6 +297,8 @@ three follow-up questions built only from sectors, issue keys and numbers alread
 
 ## How it works
 
+![Sightline architecture: Jira surfaces, Forge functions, and where data is kept](docs/architecture.png)
+
 ```
 Jira project page (Custom UI, React, ui/) --+
 Jira issue panel "Sightline" (UI Kit) ------+--> resolver --+
