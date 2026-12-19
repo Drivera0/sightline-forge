@@ -726,6 +726,11 @@ export default function App() {
                 </span>
               ))}
               <span>◆ field report</span>
+              {(data.map.scenarioFeatures ?? []).map((f) => (
+                <span className="legend" key={f.kind} title={f.label}>
+                  <span className={`scenario-key ${f.kind}`} /> {f.kind === 'trail' ? 'trail corridor (scenario)' : 'creek drainage (scenario)'}
+                </span>
+              ))}
             </div>
             <div className="map-meta">
               <span>
@@ -737,6 +742,13 @@ export default function App() {
               <span className={data.outside > 0.2 ? 'warn-text' : undefined} title={data.outside > 0.2 ? 'High: consider a wider search area.' : 'Chance the person is outside the mapped area'}>
                 Outside map <b>{pct(data.outside)}</b>
               </span>
+              {layer === 'probability' && data.map.priorNote && (
+                <Why label="Why is the starting map this shape?">
+                  <p className="hint">
+                    {data.map.priorNote} The dotted line is the trail corridor and the dashed line the creek drainage; probability is raised near both.
+                  </p>
+                </Why>
+              )}
               {layer === 'probability' && data.sectors.some((s) => s.coverage > 0) && (
                 // After the first search the searched sectors pale and the rest look darker: say why on request.
                 <Why label="Why do searched sectors look pale?">

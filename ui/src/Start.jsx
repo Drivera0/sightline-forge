@@ -101,7 +101,8 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
           <p className="hint">
             The training mission takes about a minute. It replays a simulated drone sweep placed on a map of Mount Seymour, British Columbia: 36 detections from real aerial test
             photos (taken elsewhere, for research) arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled <span className="mono">sightline-training</span>, and Reset
-            mission deletes it. No real person is missing.
+            mission deletes it. No real person is missing. Its starting map is a scenario assumption: probability falls off with distance from the last known point and is raised
+            near a trail corridor and a creek drainage the scenario author chose, not drawn from lost-person statistics.
           </p>
           <p className="hint">
             Opening this page once is what lets the Search Coordinator agent in Rovo act for you: if Jira asks you to allow access, allow it, and the agent can then review, assign and record searches with your approval.

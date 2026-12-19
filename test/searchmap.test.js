@@ -121,6 +121,26 @@ test("bundled training mission is consistent", () => {
   }
 });
 
+test("training prior is a labelled scenario assumption, not a symmetric bullseye", () => {
+  // Labelled as the scenario author's assumption, never as lost-person statistics.
+  assert.match(mission.priorNote, /^Scenario assumption:/);
+  assert.match(mission.priorNote, /not drawn from lost-person statistics/);
+  assert.deepEqual(mission.scenarioFeatures.map((f) => f.kind), ["trail", "drainage"]);
+  for (const f of mission.scenarioFeatures) {
+    assert.match(f.label, /scenario/);
+    assert.ok(f.points.length >= 2 && f.points.every(([lat, lon]) => Math.abs(lat - 49.37) < 0.01 && Math.abs(lon + 122.945) < 0.01));
+  }
+  // The cells still hold 1 - outside, and the outside share is unchanged.
+  close(mission.prior.reduce((a, b) => a + b, 0), 1 - mission.params.outsidePrior, 1e-5);
+  // The four sectors around the last known point differ by more than the 0.05-point tie margin.
+  const poa = Object.entries(sectorProbabilities({ p: mission.prior, outside: mission.params.outsidePrior }, mission.grid, mission.sectorsPerSide));
+  const centre = poa.filter(([s]) => ["B2", "B3", "C2", "C3"].includes(s)).map(([, v]) => v).sort((a, b) => a - b);
+  for (let i = 1; i < centre.length; i++) assert.ok(centre[i] - centre[i - 1] > 0.0005, JSON.stringify(poa));
+  // A mirror-image pair of corner sectors are no longer equal: A3, on the trail, holds more than A2.
+  const at = Object.fromEntries(poa);
+  assert.ok(at.A3 > at.A2 + 0.01);
+});
+
 test("POD from effort follows Koopman's 1 - exp(-W/S) and never records more than that", async () => {
   const { podFromEffort } = await import("../src/lib/searchmap.js");
   const a = podFromEffort({ spacingM: 20, sweepWidthM: 20 });

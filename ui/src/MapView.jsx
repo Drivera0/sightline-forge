@@ -320,6 +320,20 @@ export default function MapView({
             </text>
           </g>
         </g>
+        {/* Training only: the scenario features the starting map is raised near (a scenario assumption). */}
+        {(data.map.scenarioFeatures ?? []).length > 0 && (
+          <g className="scenario-features" aria-hidden="true">
+            {data.map.scenarioFeatures.map((f) => (
+              <polyline
+                key={f.kind}
+                className={`scenario-${f.kind}`}
+                points={f.points.map(([lat, lon]) => toXY(grid, lat, lon).map((v) => (v * 1000).toFixed(1)).join(',')).join(' ')}
+              >
+                <title>{f.label}</title>
+              </polyline>
+            ))}
+          </g>
+        )}
         {/* Last known point */}
         <g transform={`translate(${lx * 1000} ${ly * 1000})`}>
           <path d="M0 -17 L15 12 L-15 12 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />

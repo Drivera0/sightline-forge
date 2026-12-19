@@ -3558,3 +3558,32 @@ html[data-color-mode='dark'] .menu button.danger {
 .table.mini .tie-row b {
   color: var(--text);
 }
+/* Training only: the scenario features the starting map is raised near (a scenario assumption). */
+.scenario-features {
+  pointer-events: none;
+}
+.scenario-features polyline {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-opacity: 0.85;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.scenario-features .scenario-trail {
+  stroke: var(--map-ink);
+  stroke-dasharray: 2 6;
+}
+.scenario-features .scenario-drainage {
+  stroke: #1d6fd6;
+  stroke-dasharray: 8 5;
+}
+.legend .scenario-key {
+  display: inline-block;
+  width: 18px;
+  vertical-align: middle;
+  border-top: 2.5px dotted var(--map-ink);
+}
+.legend .scenario-key.drainage {
+  border-top: 2.5px dashed #1d6fd6;
+}

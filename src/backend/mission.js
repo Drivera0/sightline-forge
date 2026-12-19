@@ -545,6 +545,10 @@ export async function getMission(projectKey, { release = true } = {}) {
       p: map.state.p.map((v) => Number(v.toPrecision(4))),
       missed: map.missed.map((v) => Math.round(v * 1000) / 1000),
       basemap: scn.kind === 'training' ? 'seymour' : null,
+      // Training only: the features the scenario author raised the starting map near, and what that
+      // assumption is (shown under the map, and drawn on it).
+      scenarioFeatures: scn.kind === 'training' ? (scn.scenarioFeatures ?? []).map((f) => ({ kind: f.kind, label: f.label, points: f.points })) : [],
+      priorNote: scn.kind === 'training' ? (scn.priorNote ?? null) : null,
     },
     // Chance that the searching done so far would have found the person, wherever the starting map
     // put them. It can never reach 100%: some probability is outside the map.
@@ -649,6 +653,7 @@ export async function situation(projectKey) {
       s.scn.kind === 'training'
         ? 'Training mission: real aerial test photos on a simulated flight path. No real person is missing.'
         : 'Real mission entered by the search manager.',
+    ...(s.scn.kind === 'training' && s.scn.priorNote ? { startingMap: s.scn.priorNote } : {}),
     lastKnownPoint: s.scn.lkp,
     droneSweep: s.scn.waves.length ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown` : 'none',
     detections: { total: s.detections.length, needsReview: count('pending'), person: count('confirmed'), notAPerson: count('dismissed'), unsure: count('unsure') },
@@ -2049,6 +2054,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
     ADF.heading(2, 'Method and limits'),
     ADF.bullets([
       [jira.adf.text('The map starts from a prior that falls off with distance from the last known point and is updated with Bayes’ rule after every search that finds nobody: flown photo coverage, photo reviews that found no person, and team searches at their reported POD.')],
+      ...(scn.priorNote ? [[jira.adf.text(scn.priorNote)]] : []),
       [jira.adf.text('POD values are estimates entered by people. The map is only as good as those estimates and the prior.')],
       [jira.adf.text('Where a team also gave its track spacing and sweep width, coverage POD = 1 - e^(-W/S) (Koopman) is kept next to the team’s estimate, and the map credits the lower of the two so no sector is credited with more searching than either figure supports. The sweep width is the team’s own estimate for the terrain and subject.')],
       [jira.adf.text('Sightline never declares an area empty. A sector searched at high POD can still hold the person.')],

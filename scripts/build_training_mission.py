@@ -33,8 +33,41 @@ CELL_M = 25.0
 SECTORS_PER_SIDE = 4
 # Share of probability that the person is outside the mapped area at the start.
 OUTSIDE_PRIOR = 0.10
-# Placeholder prior: probability falls off with distance from the LKP (scale in metres).
+# Scenario prior: probability falls off with distance from the LKP (scale in metres), raised near two
+# scenario features: weight = exp(-d / PRIOR_SCALE_M) x (1 + bonus near the trail + bonus near the
+# drainage), each bonus falling off as exp(-distance / width). This is an assumption made by the
+# scenario author for the training story, not lost-person statistics.
 PRIOR_SCALE_M = 250.0
+# Scenario features, in metres east and south of the grid's north-west corner. The trail is traced from
+# the bundled basemap (ui/src/assets/seymour-light.png: 1200 px for 1000 m); the basemap shows no
+# streams, so the drainage line is drawn by the scenario author, from the pond east of the LKP down
+# towards Flower Lake.
+SCENARIO_FEATURES = [
+    {
+        "kind": "trail",
+        "label": "Trail corridor (scenario: the route the subject set out on)",
+        "bonus": 2.0,
+        "widthM": 40.0,
+        "points": [
+            (300, 618), (333, 593), (367, 567), (385, 542), (417, 515), (433, 493), (427, 475), (429, 433),
+            (435, 396), (450, 367), (457, 340), (483, 319), (523, 317), (530, 292), (550, 290), (583, 296),
+            (617, 279), (642, 262), (667, 242), (688, 221), (696, 196), (708, 175), (717, 154), (738, 117),
+            (744, 83), (748, 12),
+        ],
+    },
+    {
+        "kind": "drainage",
+        "label": "Creek drainage (scenario: drawn by the scenario author)",
+        "bonus": 1.0,
+        "widthM": 50.0,
+        "points": [(542, 438), (567, 492), (583, 550), (608, 617), (633, 683), (658, 750), (667, 833)],
+    },
+]
+PRIOR_NOTE = (
+    "Scenario assumption: the training mission's starting map falls off with distance from the last known "
+    "point and is raised near a trail corridor and a creek drainage that the scenario author chose for this "
+    "story. It is not drawn from lost-person statistics."
+)
 # Detector recall on the HERIDAL test set (Sightline metrics.json, strict VOC scoring).
 DETECTOR_RECALL = 0.864
 # Detections closer than this to a cell are "held for review": the sweep gives those cells no credit
@@ -85,6 +118,20 @@ def m_per_deg_lon(lat: float) -> float:
 def to_local(lat: float, lon: float, origin_lat: float, origin_lon: float) -> tuple[float, float]:
     """(east_m, south_m) of a point from the grid's north-west corner."""
     return (lon - origin_lon) * m_per_deg_lon(origin_lat), (origin_lat - lat) * M_PER_DEG_LAT
+
+
+def dist_to_polyline(x: float, y: float, pts) -> float:
+    """Shortest distance in metres from (x, y) to a polyline of (east, south) points."""
+    best = math.inf
+    for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+        best = min(best, math.hypot(x - ax - t * dx, y - ay - t * dy))
+    return best
+
+
+def to_latlon(e: float, s: float, origin_lat: float, origin_lon: float) -> list[float]:
+    return [round(origin_lat - s / M_PER_DEG_LAT, 6), round(origin_lon + e / m_per_deg_lon(origin_lat), 6)]
 
 
 def polygon_area(pts: list[tuple[float, float]]) -> float:
@@ -141,13 +188,16 @@ def main(src: Path, out: Path, labels: Path | None = None) -> None:
     half_lon = (AREA_M / 2) / m_per_deg_lon(lkp["lat"])
     origin = {"lat": round(lkp["lat"] + half_lat, 6), "lon": round(lkp["lon"] - half_lon, 6)}
 
-    # Prior: exp(-d / scale) around the LKP, scaled so the cells hold 1 - OUTSIDE_PRIOR.
+    # Prior: exp(-d / scale) around the LKP x (1 + the scenario features' bonuses), scaled so the cells
+    # hold 1 - OUTSIDE_PRIOR.
     lkp_e, lkp_s = to_local(lkp["lat"], lkp["lon"], origin["lat"], origin["lon"])
     weights = []
     for r in range(n):
         for c in range(n):
-            d = math.hypot((c + 0.5) * CELL_M - lkp_e, (r + 0.5) * CELL_M - lkp_s)
-            weights.append(math.exp(-d / PRIOR_SCALE_M))
+            x, y = (c + 0.5) * CELL_M, (r + 0.5) * CELL_M
+            d = math.hypot(x - lkp_e, y - lkp_s)
+            bonus = sum(f["bonus"] * math.exp(-dist_to_polyline(x, y, f["points"]) / f["widthM"]) for f in SCENARIO_FEATURES)
+            weights.append(math.exp(-d / PRIOR_SCALE_M) * (1 + bonus))
     total = sum(weights)
     prior = [round(w / total * (1 - OUTSIDE_PRIOR), 8) for w in weights]
 
@@ -260,6 +310,17 @@ def main(src: Path, out: Path, labels: Path | None = None) -> None:
             "outsidePrior": OUTSIDE_PRIOR,
             "priorScaleM": PRIOR_SCALE_M,
         },
+        "priorNote": PRIOR_NOTE,
+        "scenarioFeatures": [
+            {
+                "kind": f["kind"],
+                "label": f["label"],
+                "bonus": f["bonus"],
+                "widthM": f["widthM"],
+                "points": [to_latlon(e, s, origin["lat"], origin["lon"]) for e, s in f["points"]],
+            }
+            for f in SCENARIO_FEATURES
+        ],
         "prior": prior,
         "waves": waves,
         "detections": out_dets,

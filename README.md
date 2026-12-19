@@ -22,8 +22,11 @@ number shown in the five steps (timings are approximate); a number that can vary
 the page shows. Review only D-22 during these five steps.
 
 The story: a drone photo shows a likely person in C3, so one team goes to check that lead. A second
-team searches the best of the other sectors, B2, and finds nobody, and the map moves. The agent sends
-a third team. Then the first team finds the person at the lead.
+team searches the best of the other sectors, B3, and finds nobody, and the map moves. The agent sends
+a third team. Then the first team finds the person at the lead. The training map's starting
+probability is a scenario assumption made by the scenario author: it falls off with distance from the
+last known point and is raised near a trail corridor and a creek drainage drawn on the map, not taken
+from lost-person statistics.
 
 1. **Install and start.** Install with the installation link in the Devpost entry and pick your site.
    Open any project and choose **Sightline mission** in the project's tab bar (or under **More**). If
@@ -38,29 +41,29 @@ a third team. Then the first team finds the person at the lead.
      **Review** chip reads "Score 1/1". The issue has a comment with your name. **Where to search
      next** now puts D-22's sector, C3, first, because a confirmed sighting goes first.
    - Click **Assign a team to C3**. This team goes to check the lead.
-3. **A search that finds nobody.** **Where to search next** now names B2, the best sector without a
-   team. Click **Assign a team to B2**. Click B2 on the **Search map**; under "Team back? How
+3. **A search that finds nobody.** **Where to search next** now names B3, the best sector without a
+   team. Click **Assign a team to B3**. Click B3 on the **Search map**; under "Team back? How
    thoroughly did they search:" click **70%**.
-   - Expect: B2's chance drops (e.g. from 7.8% to 2.5%), every other sector's chance rises, C3's
-     included, and the recommendation moves to B3. For a few seconds **Where to search next** shows
-     "Nobody found in B2 at 70%: ...". The B2 assignment moves to done and its comment says the map
+   - Expect: B3's chance drops (e.g. from 10% to 3.2%), every other sector's chance rises, C3's
+     included, and the recommendation moves to C2. For a few seconds **Where to search next** shows
+     "Nobody found in B3 at 70%: ...". The B3 assignment moves to done and its comment says the map
      moved probability to other sectors.
    - Optional, before clicking 70%: click **From spacing…**, enter spacing 20 and sweep width 25. The
      panel shows "Coverage 1.25 → POD 71%". Then click **70%**: the map uses the lower figure, 70%.
 4. **Ask the agent (Rovo).** Click **Ask the Coordinator: what needs doing now?** (or open Rovo chat,
    choose **Search Coordinator** and ask "What needs doing now?").
    - Expect: a short to-do list: strong detections not reviewed yet, starting with D-07, and the next
-     sector to search, B3, with its numbers (POA, POD so far, and a team's chance of a find).
-   - Then type "Assign a team to B3" and confirm Rovo's approval card.
-   - Expect: nothing is written before you confirm. Then a "Search sector B3" issue, assigned to you
+     sector to search, C2, with its numbers (POA, POD so far, and a team's chance of a find).
+   - Then type "Assign a team to C2" and confirm Rovo's approval card.
+   - Expect: nothing is written before you confirm. Then a "Search sector C2" issue, assigned to you
      and in progress; the mission page shows the team within about 10 seconds.
    - Without Rovo: click **Full to-do list** in **Needs you now** for the same to-do list, then **Assign a
-     team to B3** on the page. Same result.
+     team to C2** on the page. Same result.
 5. **Person found and the report.** Click **Person found**, choose D-22, click **Mark person found**.
    Then click **Write after-action report** on the banner and open the issue it links to.
    - Expect: a banner "Person found in sector C3" with the time from mission start. The clock next to
      the mission name stops at "Found after ...". No more teams can be assigned. The banner offers
-     **Recall 2 teams** (C3 and B3).
+     **Recall 2 teams** (C3 and C2).
    - The report has eight sections: Outcome, Summary, Sectors, Confirmed sightings and credible leads,
      Training score: the review against the dataset labels, Decision log, Agent accountability, Method
      and limits. The sector table has a row for each of the 16 sectors. It says "Drone sweep: 6 of 6
@@ -83,8 +86,8 @@ numbers depend on what you did before, so none is given.
 - **Who can go.** Open **Who can go** in **Where to search next**, or ask the agent "Who can go?". The
   list comes from the Teamwork Graph when you are a member of an Atlassian team, otherwise from Jira's
   assignable users, and says which.
-- **A result through the agent.** In Rovo, type "Team 3 is back from B3, searched at 50%" and confirm
-  the approval card. B3's assignment moves to done and B3's chance drops. Without Rovo: click B3 on
+- **A result through the agent.** In Rovo, type "Team 3 is back from C2, searched at 50%" and confirm
+  the approval card. C2's assignment moves to done and C2's chance drops. Without Rovo: click C2 on
   the map, then **50%**.
 - **Ask "Is B2 clear?"** The agent answers with B2's POA and POD and says a searched sector can still
   hold the person.
@@ -239,6 +242,16 @@ The map is a grid of cells, each holding the probability that the person is in i
 POA), plus the probability they are outside the map. A real mission's starting map falls off
 exponentially with distance from the last known point, holding 90% inside the map.
 
+The training mission's starting map is a **scenario assumption** made by the scenario author, not
+lost-person statistics: weight = exp(−d / 250 m) × (1 + 2·exp(−t / 40 m) + exp(−c / 50 m)), where d is
+the distance from the last known point, t the distance from a trail corridor traced from the basemap
+and c the distance from a creek drainage the author drew (the basemap shows no streams). It is
+normalised to hold 90% inside the map, as a real mission's does. Both features are drawn on the
+training map, and **Why is the starting map this shape?** under the map says the same. The features
+and weights are in `scripts/build_training_mission.py`. They give the training story a map a planner
+would recognise (more probability along the route and the drainage) and make exact ties among the
+top sectors unlikely.
+
 When a search finds nobody, Bayes' rule moves probability away from what was searched:
 
 ```
@@ -266,12 +279,13 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` runs 269 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` runs 270 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
   case matches Bayes' rule by hand; searches commute; a cell never reaches zero below POD 1; coverage
-  POD follows 1 − exp(−W/S); the prior holds 90% and peaks at the last known point.
+  POD follows 1 − exp(−W/S); the prior holds 90% and peaks at the last known point; the training
+  prior is labelled a scenario assumption and its four central sectors do not tie.
 - **Plans and credit** (`plan`): each team goes to a different sector; the running chance is exact and
   never falls; one photo credits a shared cell once; repeated looks stay under the cap.
 - **Mission flows** (`mission`, `walkthrough-fixes`, `review-fixes`, `waves`): assignments, decisions,
@@ -338,7 +352,8 @@ client. The unit tests cover their backend logic.
 - The training drone sweep's POD (0.864 × coverage) is optimistic; see the search model.
 - POD values are estimates entered by people. The map is a fixed square grid (40 × 40 cells in 16 equal
   sectors) with a starting map that falls off with distance, not terrain-bounded search segments or
-  lost-person-behaviour statistics by subject category. Recommendations assume a team POD of 60%.
+  lost-person-behaviour statistics by subject category. The training map's trail corridor and creek
+  drainage are the scenario author's assumption, not statistics. Recommendations assume a team POD of 60%.
 - Plain-words field reports depend on Forge LLMs. A model can misread a comment, which is why nothing
   is recorded until a person replies "confirm".
 - One mission per project at a time. Once the person is marked found, the search cannot be reopened.
