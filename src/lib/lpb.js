@@ -29,7 +29,7 @@ export const LPB_CITATION =
   'Koester, R.J. (2008) Lost Person Behavior, dbS Productions (ISRID data), as reproduced in Sava et al. (2016), Transactions in GIS 20(1):38-53, and the IGT4SAR toolbox. Distances published in miles, converted to metres.';
 
 export const LPB_EVIDENCE =
-  'On 376 real search cases, a starting map from these distance rings scored 0.78 (95% CI 0.74-0.82) where a uniform map scores 0 and a perfect one 1 (Sava et al. 2016).';
+  'Sava et al. (2016) scored their own distance-ring model, built on these figures, at 0.78 (95% CI 0.74-0.82) on 376 real search cases, where a uniform map scores 0 and a perfect one 1. Sightline\'s grid version has not been scored.';
 
 /** The category with this id, or null. */
 export const lpbCategory = (id) => LPB_CATEGORIES.find((c) => c.id === id) ?? null;

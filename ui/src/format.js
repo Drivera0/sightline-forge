@@ -296,17 +296,24 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
       }
       break;
     case 'assign': {
-      // Sectors level with the pick (to the shown precision) and with no team: say so, so the headline
-      // agrees with the map and the table.
-      const tied = best
-        ? data.sectors.filter((s) => s.sector !== best.sector && !s.assignment && pct(s.poa) === pct(best.poa)).length
-        : 0;
+      // The pick is ranked by the chance a team finds the person there, with a confirmed sighting first, so
+      // the words say which of those it is: never "most likely" for a sector that is not the likeliest.
+      // Ties come from the ranking itself (tiedSectors), so the headline agrees with the table.
+      const open = data.sectors.filter((s) => !s.assignment);
+      const topPoa = Math.max(0, ...open.map((s) => s.poa ?? 0));
+      const tiedN = best?.tiedSectors?.length > 1 ? best.tiedSectors.length : 0;
+      const likeliest = best && pct(best.poa) === pct(topPoa);
       job = !best
         ? `${lead}: send a team out.`
-        : tied
-          ? `${lead}: send a team to ${best.sector}, one of ${nWord(tied + 1, 'sector')} level as most likely (${pct(best.poa)} each).`
-          : `${lead}: send a team to ${best.sector}, the most likely place left (${pct(best.poa)}).`;
-      if (best && data.outside > best.poa) {
+        : best.confirmedSighting
+          ? `${lead}: send a team to ${best.sector} to check the confirmed sighting there.`
+          : tiedN
+            ? `${lead}: send a team to ${best.sector}, one of ${nWord(tiedN, 'sector')} level as the best place to search (${pct(best.poa)} each).`
+            : likeliest
+              ? `${lead}: send a team to ${best.sector}, the most likely place left (${pct(best.poa)}).`
+              : `${lead}: send a team to ${best.sector}, where a team is most likely to find them (${pct(best.poa)} likely here).`;
+      const topAll = Math.max(0, ...data.sectors.map((s) => s.poa ?? 0));
+      if (best && data.outside > topAll) {
         context.push(`${pct(data.outside)} of the chance lies outside the map, more than in any sector: a wider search radius may be worth it.`);
       }
       cta = best ? { label: `Assign a team to ${best.sector}`, act: 'assign', sector: best.sector } : { label: 'Choose where to search', act: 'assign' };

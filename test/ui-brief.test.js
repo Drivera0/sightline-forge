@@ -110,13 +110,24 @@ test("the hover line names a feature that runs through a sector", () => {
 
 test("the brief says when the top pick is tied, and when more chance lies off the map", () => {
   const sectors = ["B2", "B3", "C2", "C3"].map((s) => ({ sector: s, poa: 0.113, assignment: null }));
-  const m = mission({ detections: [], queueIds: [], sectors, recommendations: [{ sector: "B2", poa: 0.113 }], outside: 0.29 });
+  const m = mission({ detections: [], queueIds: [], sectors, recommendations: [{ sector: "B2", poa: 0.113, tiedSectors: ["B2", "B3", "C2", "C3"] }], outside: 0.29 });
   const a = briefCopy(m, { go: "assign" });
-  assert.equal(a.job, "Your first job: send a team to B2, one of 4 sectors level as most likely (11% each).");
+  assert.equal(a.job, "Your first job: send a team to B2, one of 4 sectors level as the best place to search (11% each).");
   assert.match(a.context, /29% of the chance lies outside the map, more than in any sector/);
   // A sector that already has a team is not counted as level.
-  const taken = { ...m, sectors: sectors.map((s, i) => (i ? { ...s, assignment: { status: "open" } } : s)), outside: 0.05 };
+  const taken = { ...m, sectors: sectors.map((s, i) => (i ? { ...s, assignment: { status: "open" } } : s)), recommendations: [{ sector: "B2", poa: 0.113 }], outside: 0.05 };
   const b = briefCopy(taken, { go: "assign" });
   assert.match(b.job, /the most likely place left/);
   assert.doesNotMatch(b.context, /outside the map/);
+});
+
+test("the brief never calls a pick the most likely place when it is not (R33)", () => {
+  // After D-22 is confirmed, C3 leads on the sighting while B3 is likelier.
+  const sectors = [{ sector: "C3", poa: 0.08, assignment: null }, { sector: "B3", poa: 0.1, assignment: null }];
+  const lead = briefCopy(mission({ detections: [{ id: "D-22", decision: "person" }], queueIds: [], sectors, recommendations: [{ sector: "C3", poa: 0.08, confirmedSighting: true }] }), { go: "assign" });
+  assert.equal(lead.job, "Next: send a team to C3 to check the confirmed sighting there.");
+  // Ranked first by the chance a team finds them, but not the likeliest sector.
+  const pos = briefCopy(mission({ detections: [], queueIds: [], sectors, recommendations: [{ sector: "C3", poa: 0.08 }] }), { go: "assign" });
+  assert.match(pos.job, /C3, where a team is most likely to find them \(8% likely here\)/);
+  assert.doesNotMatch(pos.job, /most likely place/);
 });
