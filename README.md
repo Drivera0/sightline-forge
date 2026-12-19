@@ -20,6 +20,12 @@ The Washington State SAR Planning Unit finds teams' POD estimates often inaccura
 ([Mansfield et al., 2020](https://journalofsar.com/wp-content/uploads/2020/04/pragmatic-approach-sar.pdf)). Given
 track spacing and sweep width, Sightline checks a team's POD and uses the lower.
 
+Time matters: in 3,287 Oregon search subjects (1997–2003), search time was the only factor that predicted survival ([Adams et al., 2007](https://pubmed.ncbi.nlm.nih.gov/17590071/)), and among 1,703 US searches for people aged 65 or over, longer searches were linked to death ([2022](https://pubmed.ncbi.nlm.nih.gov/36226336/)). Sightline does not claim to shorten a search; it keeps the planning math and the record from being the slow part.
+
+Drone photos add a new bottleneck: one wide-area flight can produce 1,000 to 50,000 images, and in one search 18,759 frames were cut to 1,377 for people to check by hand ([arXiv 2309.01904](https://arxiv.org/abs/2309.01904)). Sightline turns each detection into a Jira issue a person decides.
+
+The need is not rare. In 2025, 2,778 adults reported missing in Canada were recorded as having wandered off or got lost ([RCMP NCMPUR](https://canadasmissing.ca/pubs/2025/index-eng.htm)), and the US National Park Service alone responds to about 4,500 search and rescue incidents a year ([NPS](https://www.nps.gov/orgs/aviationprogram/visitor-protection.htm)).
+
 Two NSW coroner's findings describe searches that stopped short. In the Lloyd inquest (Sept 2025), the person
 was found 1.84 km from where their car was left after the search was suspended, inside the 4.7 km lost-person-behaviour boundary
 it had not covered ([findings](https://coroners.nsw.gov.au/documents/findings/2025/Inquest_into_the_death_of_Rohan_Lloyd.pdf)).
