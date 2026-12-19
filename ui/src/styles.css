@@ -1183,7 +1183,7 @@ html[data-color-mode='dark'] .hero .art img {
   display: grid;
   place-items: center;
   padding: 24px 16px;
-  animation: fade 0.15s;
+  /* No fade-in: a dialog that starts at opacity 0 stays invisible where animations are paused. */
 }
 .dialog {
   width: min(520px, 100%);
@@ -2587,7 +2587,14 @@ button.linklike:disabled {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow-pop);
-  animation: fade 0.12s;
+  /* Slide only, never from opacity 0: where the page's animations are paused or throttled (a hidden or
+     background frame, which is how the menu was seen not to open), a fade-in menu stayed invisible. */
+  animation: menu-in 0.12s ease-out;
+}
+@keyframes menu-in {
+  from {
+    transform: translateY(-4px);
+  }
 }
 .menu button {
   display: block;
@@ -3618,16 +3625,21 @@ html[data-color-mode='dark'] {
   --guide-bg: var(--ds-background-discovery-bold, #8f7ee7);
   --guide-on: var(--ds-text-inverse, #1d2125);
 }
+/* Dimmed panels stay readable: a light fade plus less colour, so the highlighted panel still leads.
+   Dark mode fades less, since a dark card over the dark page nearly vanished at 0.6. */
 .page [data-focus='dim'] {
-  opacity: 0.5;
-  transition: opacity 0.2s ease;
+  opacity: 0.65;
+  filter: saturate(0.6);
+  transition: opacity 0.2s ease, filter 0.2s ease;
 }
 html[data-color-mode='dark'] .page [data-focus='dim'] {
-  opacity: 0.6;
+  opacity: 0.78;
+  filter: saturate(0.55) brightness(0.92);
 }
 .page [data-focus='dim']:hover,
 .page [data-focus='dim']:focus-within {
-  opacity: 0.85;
+  opacity: 0.95;
+  filter: none;
 }
 .page [data-focus='on'] {
   position: relative;

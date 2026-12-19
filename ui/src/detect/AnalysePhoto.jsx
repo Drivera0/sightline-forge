@@ -5,7 +5,7 @@
  * The photo is never uploaded. When hits are added, onAdd gets only the hit list and the photo's
  * metadata (file name, size, the chosen position); see hitsToDetectionsCsv for exactly what is sent.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { detectPeople, MODEL_NAME } from './detector.js';
 import { readExifGps } from './exif.js';
 import { hitsToDetectionsCsv, MAX_ADD, DEFAULT_THRESHOLD } from './geometry.js';
@@ -17,6 +17,14 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const pct = (s) => `${Math.round(s * 100)}%`;
 const secs = (ms) => (ms >= 10000 ? `${Math.round(ms / 1000)} s` : `${(ms / 1000).toFixed(1)} s`);
 const MAX_FILE = 40_000_000;
+
+/**
+ * A full-frame aerial photo bundled with the app (ui/public/samples), so anyone can try the detector
+ * without a photo of their own. HERIDAL test image BLI_0001 (5 labelled people), recompressed, no
+ * EXIF. Served from the app's own files; see ui/public/samples/README.md.
+ */
+export const SAMPLE_FILE = 'samples/heridal-test-BLI_0001.jpg';
+export const SAMPLE_NAME = 'HERIDAL sample photo BLI_0001, not from this mission';
 
 /** Crop thumbnails (data URIs made here, in the browser) around each hit, for review. */
 async function makeCrops(file, hits, size = 112) {
@@ -67,8 +75,10 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
   const [typed, setTyped] = useState({ lat: '', lon: '' });
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(null);
+  const [sample, setSample] = useState(false);
+  const [loadingSample, setLoadingSample] = useState(false);
   const abort = useRef(null);
-  const inputRef = useRef(null);
+  const inputId = useId();
 
   useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
   useEffect(() => () => abort.current?.abort(), []);
@@ -122,6 +132,7 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
     if (!f) return;
     if (!f.type.startsWith('image/')) return setError('Choose a photo (JPEG or PNG).');
     if (f.size > MAX_FILE) return setError('That photo is over 40 MB. Choose a smaller one.');
+    setSample(false);
     setFile(f);
     setUrl((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
     let g = null;
@@ -133,6 +144,27 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
     setGps(g);
     setWhere(g ? 'gps' : '');
     run(f);
+  };
+
+  /** Load the bundled sample photo and run the same detection path on it. It has no GPS. */
+  const trySample = async () => {
+    setError(null);
+    setLoadingSample(true);
+    try {
+      const res = await fetch(new URL(SAMPLE_FILE, document.baseURI).href);
+      if (!res.ok) throw new Error(`The sample photo did not load (HTTP ${res.status}).`);
+      const f = new File([await res.blob()], `${SAMPLE_NAME}.jpg`, { type: 'image/jpeg' });
+      setSample(true);
+      setFile(f);
+      setUrl((old) => (old && URL.revokeObjectURL(old), URL.createObjectURL(f)));
+      setGps(null);
+      setWhere(lkp ? 'lkp' : '');
+      run(f);
+    } catch (e) {
+      setError(e?.message || String(e));
+    } finally {
+      setLoadingSample(false);
+    }
   };
 
   const stop = () => {
@@ -152,7 +184,8 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
   const add = async () => {
     if (!onAdd || !position || !chosen.length) return;
     const meta = {
-      name: file?.name ?? 'photo',
+      name: sample ? SAMPLE_NAME : file?.name ?? 'photo',
+      sample,
       type: file?.type ?? '',
       width: result.width,
       height: result.height,
@@ -196,15 +229,19 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
         <p className="detect-privacy">Runs in your browser; the photo is not uploaded.</p>
       </div>
       <p className="hint detect-hint">
-        Choose an aerial photo. A person detector runs on this page and marks possible people. Its output needs a person to review: it misses people and marks
-        things that are not people.
+        Choose an aerial photo, or try the sample. A person detector runs on this page and marks possible people. Its output needs a person to review: it misses
+        people and marks things that are not people.
       </p>
 
       <div className="detect-row">
-        <button type="button" className="btn primary" onClick={() => inputRef.current?.click()} disabled={disabled || busy}>
+        {/* A real file input with a visible label: keyboard, screen readers and test tools all reach it. */}
+        <input id={inputId} className="detect-file" type="file" accept="image/*" onChange={choose} disabled={disabled || busy} />
+        <label htmlFor={inputId} className={`btn primary detect-file-label${disabled || busy ? ' is-disabled' : ''}`}>
           {file ? 'Analyse another photo' : 'Analyse a photo'}
+        </label>
+        <button type="button" className="btn" onClick={trySample} disabled={disabled || busy || loadingSample}>
+          {loadingSample ? 'Loading the sample…' : 'Try it on a sample aerial photo'}
         </button>
-        <input ref={inputRef} className="detect-file" type="file" accept="image/*" onChange={choose} tabIndex={-1} aria-hidden="true" />
         {busy && (
           <button type="button" className="btn ghost" onClick={stop}>
             Stop
@@ -227,7 +264,7 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
       {url && (
         <figure className="detect-figure">
           <div className="detect-stage">
-            <img src={url} alt={file ? `Photo being analysed: ${file.name}` : 'Photo being analysed'} className="detect-img" />
+            <img src={url} alt={sample ? 'Sample aerial photo from the HERIDAL test set' : file ? `Photo being analysed: ${file.name}` : 'Photo being analysed'} className="detect-img" />
             {result && (
               <svg className="detect-boxes" viewBox={`0 0 ${result.width} ${result.height}`} preserveAspectRatio="none" aria-hidden="true">
                 {result.hits.map((h) => {
@@ -242,6 +279,18 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
               </svg>
             )}
           </div>
+          {sample && (
+            <p className="detect-sample-note">
+              <b>Sample photo from the HERIDAL test set; not part of this mission&apos;s search area.</b>{' '}
+              <small>
+                Photo: HERIDAL dataset, Božić-Štulić, Marušić &amp; Gotovac (IJCV 2019),{' '}
+                <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">
+                  CC BY 3.0
+                </a>
+                , recompressed.
+              </small>
+            </p>
+          )}
           {result && (
             <figcaption className="hint">
               Detector output, needs a person to review. {plural(result.hits.length, 'possible person', 'possible people')} at a score of {pct(result.threshold)} or more.{' '}
@@ -291,7 +340,7 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
                   <input type="radio" name="detect-where" checked={where === 'gps'} onChange={() => setWhere('gps')} /> GPS in the photo file ({gps.lat.toFixed(5)}, {gps.lon.toFixed(5)})
                 </label>
               )}
-              {!gps && <p className="hint">This photo has no GPS position in its file.</p>}
+              {!gps && <p className="hint">{sample ? 'The sample photo has no GPS position. Pick a place on this mission to try the full loop.' : 'This photo has no GPS position in its file.'}</p>}
               {lkp && (
                 <label>
                   <input type="radio" name="detect-where" checked={where === 'lkp'} onChange={() => setWhere('lkp')} /> The last known point
@@ -340,6 +389,12 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
                   : 'Sends only the hit list: position, score, box in pixels and the file name. Each becomes a detection to review.'}
               </span>
             </div>
+          )}
+          {onAdd && sample && (
+            <p className="detect-sample-warn" role="note">
+              These hits come from a sample photo, not from this mission. If you add them, each one is placed at the position chosen above and marked as from the
+              sample photo, so you can try Review; dismiss them there when you are done.
+            </p>
           )}
           {added && (
             <p className={added.ok ? 'hint' : 'detect-error'} role="status">

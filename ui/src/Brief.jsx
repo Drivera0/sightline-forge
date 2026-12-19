@@ -239,7 +239,8 @@ export function Credits({ data }) {
         {data.map.basemap && <>Basemap © OpenStreetMap contributors, Protomaps. </>}
         {data.attribution ? <>{data.attribution} </> : null}
         Sightline for Jira is free software under the GNU AGPL v3 or later. The person detector model is derived from
-        the Sightline detector v2 weights (YOLO11s trained with Ultralytics on HERIDAL, CC BY 3.0), AGPL-3.0.
+        the Sightline detector v2 weights (YOLO11s trained with Ultralytics on HERIDAL, CC BY 3.0), AGPL-3.0. The sample photo in Analyse a photo is HERIDAL
+        test image BLI_0001 (Božić-Štulić, Marušić &amp; Gotovac, IJCV 2019), CC BY 3.0, recompressed.
       </p>
     </div>
   );

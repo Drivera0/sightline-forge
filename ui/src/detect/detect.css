@@ -38,12 +38,48 @@
   align-items: center;
   gap: var(--s2, 8px);
 }
+/* The file input stays in the page (keyboard, screen readers, test tools); its visible face is the label after it. */
 .detect-file {
   position: absolute;
   width: 1px;
   height: 1px;
   opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.detect-file-label {
+  cursor: pointer;
+}
+.detect-file:focus-visible + .detect-file-label {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.detect-file-label.is-disabled {
+  opacity: 0.5;
+  cursor: default;
   pointer-events: none;
+}
+.detect-sample-note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+.detect-sample-note b {
+  color: var(--text);
+  font-weight: var(--w-semibold);
+}
+.detect-sample-note small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-3);
+}
+.detect-sample-warn {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--unsure, var(--accent));
+  background: var(--sunken);
+  font-size: 0.875rem;
 }
 .detect-progress {
   display: grid;
