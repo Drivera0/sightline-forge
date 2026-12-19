@@ -1,7 +1,7 @@
 ---
 name: search-theory
 description: Search theory rules for a missing-person search in Sightline. Use when explaining or recording POA, POD or POS, turning a team's track spacing and sweep width into a POD, recording a team's search result, or describing what a searched sector means. Never call an area clear; report its POD.
-compatibility: Sightline for Jira (Forge). Sectors A1 to D4; POD choices 30, 50, 70 and 90 percent.
+compatibility: Sightline for Jira (Forge). Sectors A1 to D4, or named segments imported from CalTopo or SARTopo; POD choices 30, 50, 70 and 90 percent.
 metadata:
   app: sightline
   topic: search-theory
