@@ -73,3 +73,17 @@ test('a region touching the map edge is closed along the edge', () => {
   const l = lines[0];
   assert.ok(Math.hypot(l[0][0] - l[l.length - 1][0], l[0][1] - l[l.length - 1][1]) < 1e-6);
 });
+
+test("chance outlines: one ring on a smooth field, never a scribble on a striped one", async () => {
+  const { chanceContours, MAX_OUTLINE } = await import("../src/lib/contours.js");
+  const n = 40;
+  const bump = Float64Array.from({ length: n * n }, (_, k) => Math.exp(-(((k % n) - 20) ** 2 + (Math.floor(k / n) - 20) ** 2) / 60));
+  const smooth = chanceContours(bump, n, n);
+  assert.deepEqual(smooth.map((c) => [c.share, c.lines.length]), [[0.5, 1], [0.8, 1]]);
+  // A sweep half flown: every other row searched hard. The outlines stay short or are left out.
+  const striped = bump.map((v, k) => (Math.floor(k / n) % 2 ? v * 0.15 : v));
+  const len = (l) => l.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - l[i][0], p[1] - l[i][1]), 0);
+  for (const c of chanceContours(striped, n, n)) assert.ok(c.lines.reduce((s, l) => s + len(l), 0) <= MAX_OUTLINE * 1.2, `${c.share}: ${c.lines.length} lines`);
+  // Nothing on the map: no outline, no error.
+  assert.deepEqual(chanceContours(new Float64Array(n * n), n, n).map((c) => c.lines.length), [0, 0]);
+});

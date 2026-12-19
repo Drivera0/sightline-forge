@@ -1642,8 +1642,10 @@ abbr[title] {
 }
 .scan-tag {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
+  inset: auto auto 46px 10px;
+  width: auto;
+  height: auto;
+  z-index: 3;
   padding: 4px 10px 4px 22px;
   border-radius: 999px;
   font-size: 12px;

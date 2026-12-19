@@ -222,3 +222,49 @@ export function joinLines(pieces) {
   }
   return lines;
 }
+
+const perimeter = (line) => {
+  let s = 0;
+  for (let k = 1; k < line.length; k++) s += Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]);
+  return s;
+};
+
+/** Most outline there can be before the lines stop reading as an outline: this many map widths in total. */
+export const MAX_OUTLINE = 7;
+
+/**
+ * The chance outlines for a probability field: for each share (0.5, 0.8), the lines round about the
+ * smallest area holding that share of the chance on the map, as [{ share, lines }], lines in map
+ * fractions, largest loop first.
+ *
+ * The field is blurred by about a cell first. A field broken into stripes (a drone sweep half flown:
+ * every other strip searched) would still give dozens of thin loops that cover the map in line, so
+ * the field is blurred again, up to three more times, until an outline's lines total at most
+ * MAX_OUTLINE map widths; loops under two cells, or under 4% of the largest loop, are left out. If
+ * the lines are still that tangled the share gets no outline: no outline is better than a scribble.
+ */
+export function chanceContours(p, cols, rows, shares = [0.5, 0.8]) {
+  const minArea = 2 / (cols * rows);
+  const out = shares.map((share) => ({ share, lines: [] }));
+  let soft = p;
+  const pending = new Set(shares);
+  for (let pass = 0; pass < 4 && pending.size; pass++) {
+    soft = blur(soft, cols, rows);
+    for (const share of [...pending]) {
+      const t = shareLevel(soft, share);
+      if (t == null) {
+        pending.delete(share);
+        continue;
+      }
+      const loops = joinLines(isoLines(soft, cols, rows, t))
+        .map((l) => ({ l, a: ringArea(l) }))
+        .filter((x) => x.a >= minArea)
+        .sort((a, b) => b.a - a.a);
+      const kept = loops.filter((x) => x.a >= 0.04 * loops[0].a).map((x) => x.l);
+      if (kept.reduce((s, l) => s + perimeter(l), 0) > MAX_OUTLINE) continue; // too tangled: blur again
+      out.find((o) => o.share === share).lines = kept.map((l) => roundCorners(l, 3));
+      pending.delete(share);
+    }
+  }
+  return out;
+}
