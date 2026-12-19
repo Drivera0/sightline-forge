@@ -4466,3 +4466,8 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   text-align: center;
   overflow-wrap: anywhere;
 }
+
+/* Start form: subject category for published distance rings. */
+.lpb-pick { display: grid; gap: 4px; margin-bottom: 8px; }
+.lpb-pick select { max-width: 100%; }
+.lpb-cite { margin: 0 0 10px; }

@@ -40,6 +40,7 @@ import { fragility, groupFragility, cheapestSearch, questionsThatChangeThePlan, 
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
+import { lpbBasis } from '../lib/lpb.js';
 import { buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
@@ -1121,7 +1122,7 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
     return step;
   });
 
-  const basis0 = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.consensus ? `consensus of ${scn.params.consensus.planners} planner${scn.params.consensus.planners === 1 ? '' : 's'}, distance from the last known point within each sector` : scn.params?.rings ? 'distance rings from the last known point' : 'distance from the last known point';
+  const basis0 = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.consensus ? `consensus of ${scn.params.consensus.planners} planner${scn.params.consensus.planners === 1 ? '' : 's'}, distance from the last known point within each sector` : scn.params?.rings ? (scn.params.ringSource ? lpbBasis(scn.params.ringSource) : 'distance rings from the last known point') : 'distance from the last known point';
   const basis = scn.params?.segments ? `${basis0}, over the segments` : basis0;
   const moved = (from, to) => (pct(from) === pct(to) ? 'no change' : `${pct(from)} to ${pct(to)}`);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;

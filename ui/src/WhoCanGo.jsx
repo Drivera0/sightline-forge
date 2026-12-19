@@ -81,7 +81,7 @@ export function WhoCanGoFold({ assignmentsKey = '', w: given = null }) {
   const w = given ?? own;
   const [open, setOpen] = useState(false);
   const free = w.data ? w.data.people.filter((p) => p.openAssignments === 0).length : null;
-  const label = w.error ? 'Who can go (could not load)' : free == null ? 'Who can go' : `${free} ${free === 1 ? 'person' : 'people'} with no open assignments`;
+  const label = w.error ? 'Who can go (could not load)' : free == null ? 'Who can go' : free === 0 ? 'Who can go: everyone has an open assignment' : `${free} ${free === 1 ? 'person' : 'people'} with no open assignments`;
   return (
     <Disclosure id="who-can-go" label={label} open={open} onToggle={() => setOpen((o) => !o)}>
       <div className="who-can-go-tools">

@@ -1,4 +1,5 @@
 /** Shown before a mission exists: what Sightline does, the one-click training mission, and the real mission form. */
+import { LPB_CATEGORIES, LPB_CITATION, LPB_EVIDENCE, lpbRingsM } from '../../src/lib/lpb.js';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Btn } from './panels.jsx';
 import { call } from './api.js';
@@ -65,7 +66,7 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
   // Only a failed blocking check stops a start; a check that could not run does not.
   const blocked = pre.result?.ok === false;
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''], segments: '' });
+  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''], category: '', segments: '' });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const [segFile, setSegFile] = useState(null);
   // A .geojson or .json file read in the browser into the same box as a paste; nothing is uploaded until Start.
@@ -87,7 +88,8 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
   })();
   const usingSegments = form.segments.trim() !== '';
   const setRing = (i) => (e) => setForm({ ...form, rings: form.rings.map((v, j) => (j === i ? e.target.value : v)) });
-  const usingRings = form.rings.some((v) => v.trim());
+  const catRings = form.category ? lpbRingsM(form.category) : null;
+  const usingRings = !!catRings || form.rings.some((v) => v.trim());
   const ready = form.name.trim() && form.lat && form.lon;
   return (
     <>
@@ -200,6 +202,24 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
                 <input type="text" value={form.priorScaleM} onChange={set('priorScaleM')} disabled={usingRings} />
               </label>
             </div>
+            <label className="lpb-pick">
+              Who is missing? Rings from published lost-person statistics
+              <select value={form.category} onChange={set('category')}>
+                <option value="">None: type your own rings, or use the typical travel distance</option>
+                {LPB_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}, {c.terrain}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {catRings && (
+              <p className="hint lpb-cite">
+                {catRings.map((m) => `${(m / 1000).toFixed(1)} km`).join(' / ')} for 25 / 50 / 75 / 95% of subjects found.{' '}
+                {LPB_CATEGORIES.find((c) => c.id === form.category)?.source}. {LPB_CITATION} {LPB_EVIDENCE} Rings that reach past the map are
+                counted honestly: the share of subjects beyond the map stays outside it, so a wider search radius holds more.
+              </p>
+            )}
             <p className="hint">
               Typical travel distance sets how fast the starting probability falls off. Use your agency's lost-person statistics for this kind of subject; a
               larger number spreads the search wider.
@@ -210,14 +230,20 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
                 {['25%', '50%', '75%', '95%'].map((q, i) => (
                   <label key={q}>
                     {q} of subjects found within (m)
-                    <input type="text" inputMode="decimal" value={form.rings[i]} onChange={setRing(i)} />
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={catRings ? String(catRings[i]) : form.rings[i]}
+                      onChange={setRing(i)}
+                      disabled={!!catRings}
+                    />
                   </label>
                 ))}
               </div>
               <p className="hint">
                 Use your team's lost-person-behaviour reference for this kind of subject. When all four are filled in, they replace the typical travel distance:
                 the starting map puts 25%, 50%, 75% and 95% of the mapped probability inside each ring, spread evenly by area, and the last 5% beyond the 95%
-                ring. The 95% ring must fit inside the search radius.
+                ring. {catRings ? 'Published rings may reach past the map: the share of subjects beyond it stays outside the map.' : 'Rings you type must fit inside the search radius.'}
               </p>
             </fieldset>
             <fieldset className="rings-fieldset segments-field">

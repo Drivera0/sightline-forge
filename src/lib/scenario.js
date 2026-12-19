@@ -4,6 +4,8 @@
  * from what the search manager enters. Pure functions, no Forge imports, so they are unit tested.
  */
 
+import { lpbCategory, lpbRingsM } from './lpb.js';
+
 const M_PER_DEG_LAT = 111320;
 
 export const LIMITS = {
@@ -25,7 +27,7 @@ const RING_LABELS = ['25%', '50%', '75%', '95%'];
  * 25%, 50%, 75% and 95% of subjects of this kind are found, from the team's own reference. Accepts an
  * array or a comma/space separated string. Returns null when none were given. Throws a readable error.
  */
-export function validateRings(rings, radiusM) {
+export function validateRings(rings, radiusM, { beyondMap = false } = {}) {
   if (rings == null) return null;
   const parts = Array.isArray(rings) ? rings : String(rings).split(/[\s,;]+/);
   const raw = parts.map((v) => String(v ?? '').trim());
@@ -42,7 +44,9 @@ export function validateRings(rings, radiusM) {
       throw new Error(`Distance rings must increase: the ${RING_LABELS[i]} ring (${d[i]} m) must be farther than the ${RING_LABELS[i - 1]} ring (${d[i - 1]} m).`);
     }
   }
-  if (d[3] > radiusM) {
+  // Published rings (a subject category) may reach past the map: the share beyond it is counted as
+  // outside the map (see ringWeights), so only rings a person types in must fit.
+  if (!beyondMap && d[3] > radiusM) {
     const fix =
       d[3] <= LIMITS.radiusM.max
         ? `Raise the search radius to at least ${Math.ceil(d[3])} m.`
@@ -246,7 +250,7 @@ function distanceToBoxM(box, lat, lon) {
 }
 
 /** Check and normalise what a person typed for a new mission. Throws a readable error. */
-export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rings, segments }) {
+export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rings, category, segments }) {
   const n = String(name ?? '').trim();
   if (n.length < 3 || n.length > 80) throw new Error('Give the mission a name of 3 to 80 characters.');
   const la = Number(lat);
@@ -264,7 +268,10 @@ export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rin
   const seg = validateSegments(segments);
   // With segments the map covers the segments, not the search radius, so the rings need only fit
   // inside the largest map (the radius check is the grid mission's).
-  const d = validateRings(rings, seg ? Infinity : r);
+  // A subject category fills the rings from published statistics (src/lib/lpb.js); they replace typed rings.
+  const cat = category == null || category === '' ? null : lpbCategory(String(category));
+  if (category != null && category !== '' && !cat) throw new Error('Choose a subject category from the list, or none.');
+  const d = cat ? validateRings(lpbRingsM(cat.id), Infinity, { beyondMap: true }) : validateRings(rings, seg ? Infinity : r);
   if (seg) {
     const box = segmentsBox(seg.segments);
     const off = distanceToBoxM(box, la, lo);
@@ -274,7 +281,7 @@ export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rin
       );
     }
   }
-  return { name: n, lat: la, lon: lo, radiusM: r, priorScaleM: s, ...(d ? { rings: d } : {}), ...(seg ? { segments: seg.segments } : {}) };
+  return { name: n, lat: la, lon: lo, radiusM: r, priorScaleM: s, ...(d ? { rings: d } : {}), ...(cat ? { ringSource: cat.id } : {}), ...(seg ? { segments: seg.segments } : {}) };
 }
 
 /** Notes about a segments file (what was left out or renamed), for the start form. Never throws. */
@@ -347,7 +354,20 @@ function ringWeights(rings, n, cellM, lkpEastM, lkpSouthM = lkpEastM) {
       bands.push(clean);
     }
   }
-  return bands.map((b) => b.reduce((sum, v, k) => sum + (bandTotals[k] > 0 ? (share[k] * v) / bandTotals[k] : 0), 0));
+  // A ring that crosses the map's edge: its band keeps its density by area (share / the band's full
+  // area), so only the part of the band on the map is counted, and the rest is outside the map. The
+  // 5% beyond the 95% ring is then beyond the map too. Rings that fit keep the exact behaviour above.
+  const full = rings.map((rho, k) => Math.PI * (rho * rho - (k ? rings[k - 1] * rings[k - 1] : 0)));
+  const crosses = full.map((a, k) => bandTotals[k] < a * (1 - 1e-6));
+  const spill = crosses[3];
+  const density = share.map((sh, k) => {
+    if (k < 4) return crosses[k] ? sh / full[k] : bandTotals[k] > 0 ? sh / bandTotals[k] : 0;
+    return spill ? 0 : bandTotals[k] > 0 ? sh / bandTotals[k] : 0;
+  });
+  const weights = bands.map((b) => b.reduce((sum, v, k) => sum + v * density[k], 0));
+  // The share of subjects the rings put on the map (1 when every ring fits).
+  weights.mapped = crosses.some(Boolean) ? share.reduce((sum, sh, k) => sum + bandTotals[k] * density[k], 0) : 1;
+  return weights;
 }
 
 /**
@@ -395,8 +415,8 @@ export function validateConsensus(input, labels = gridLabels(LIMITS.sectorsPerSi
   return { planners, shares };
 }
 
-export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, consensus, segments }) {
-  if (Array.isArray(segments) && segments.length) return buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, segments, consensus });
+export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, consensus, segments }) {
+  if (Array.isArray(segments) && segments.length) return buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus });
   const n = LIMITS.cellsPerSide;
   const cellM = (2 * radiusM) / n;
   const originNW = {
@@ -424,14 +444,15 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, con
     for (let i = 0; i < raw.length; i++) raw[i] = sums[secOf(i)] > 0 ? (raw[i] / sums[secOf(i)]) * (shares[secOf(i)] ?? 0) : 0;
   }
   const total = raw.reduce((a, b) => a + b, 0);
-  const inside = 1 - LIMITS.outsidePrior;
+  // With rings that reach past the map, the map holds only the share of subjects found on it.
+  const inside = Math.min(1 - LIMITS.outsidePrior, useRings ? raw.mapped ?? 1 : 1);
   return {
     name,
     lkp: { lat, lon },
     grid,
     sectorsPerSide: LIMITS.sectorsPerSide,
     prior: raw.map((v) => (v / total) * inside),
-    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
+    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}), ...(useRings && ringSource ? { ringSource } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
   };
 }
 
@@ -486,7 +507,7 @@ function centreOf(geometry, cellIdx, originNW, cellM, n) {
  * 80 cells on a side, until every segment has at least 4 cells. The distance prior (or the rings)
  * from the last known point still shapes the chance inside and across segments.
  */
-function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, segments, consensus }) {
+function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus }) {
   const segs = segments.map((s) => {
     const pts = polygonsOf(s.geometry).flatMap((p) => p[0]);
     const la = pts.map((c) => c[1]);
@@ -543,7 +564,7 @@ function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, seg
     raw = raw.map((v, i) => (cellSector[i] && sums[cellSector[i]] > 0 ? (v / sums[cellSector[i]]) * (shares[cellSector[i]] ?? 0) : 0));
     total = raw.reduce((a, b) => a + b, 0);
   }
-  const inside = 1 - LIMITS.outsidePrior;
+  const inside = Math.min(1 - LIMITS.outsidePrior, useRings ? shape.mapped ?? 1 : 1);
   const sectors = segs.map((s) => ({
     label: s.label,
     areaKm2: geometryAreaKm2(s.geometry),
@@ -560,7 +581,7 @@ function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, seg
     sectors,
     cellSector,
     prior: raw.map((v) => (v / total) * inside),
-    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM: side / 2, segments: true, ...(useRings ? { rings } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
+    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM: side / 2, segments: true, ...(useRings ? { rings } : {}), ...(useRings && ringSource ? { ringSource } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
   };
 }
 
