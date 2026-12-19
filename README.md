@@ -337,6 +337,10 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   case matches Bayes' rule by hand; searches commute; a cell never reaches zero below POD 1; coverage
   POD follows 1 − exp(−W/S); the prior holds 90% and peaks at the last known point; the training
   prior is labelled a scenario assumption and its four central sectors do not tie.
+- **Published worked examples** (`published-examples`): the map arithmetic reproduces three worked
+  examples from J. R. Frost's "The Theory of Search" (U.S. Coast Guard, 1996, sections 2.5, 2.8 and
+  2.9): cumulative POD 0.88, 60% dropping to 15%, and cumulative POS 0.66. This checks the arithmetic,
+  not how the app performs in a real search.
 - **Plans and credit** (`plan`): each team goes to a different sector; the running chance is exact and
   never falls; one photo credits a shared cell once; repeated looks stay under the cap.
 - **Mission flows** (`mission`, `walkthrough-fixes`, `review-fixes`, `waves`): assignments, decisions,
