@@ -209,7 +209,6 @@ test("the agent prompt says what the plan does: order by chance of a find, numbe
   const prompt = text.split("prompt: |")[1].split("conversationStarters:")[0].replace(/\s+/g, " ");
   assert.ok(!/which is why a later pick can have a lower chance now than a sector left out/.test(prompt));
   assert.match(prompt, /does not change the order/);
-  assert.match(prompt, /already been searched close to the POD ceiling, or when a confirmed lead is sent first/);
   assert.ok(!/every few hours/.test(prompt));
-  assert.match(prompt, /checks every hour/);
+  assert.match(prompt, /at most every 3 hours/);
 });

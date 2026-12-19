@@ -487,5 +487,5 @@ test("manifest: stress-test and check-plan are GET actions on the agent and the 
   const prompt = text.split("prompt: |")[1].split("conversationStarters:")[0];
   assert.match(prompt, /run check-plan/);
   assert.match(prompt, /questionsThatChangeThePlan/);
-  assert.match(prompt, /Quote each fragility says, the cheapestSearch\n\s+says/);
+  assert.match(prompt, /Quote fragility, cheapestSearch and questionsThatChangeThePlan says as/);
 });

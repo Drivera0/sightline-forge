@@ -35,21 +35,14 @@ modules:
           plan-teams with that number. Show its table field exactly as given, then its tableNote.
           Never rename, merge or add columns, and never call any figure POA except "Chance here
           now" (chanceHereNow, the figure the map and radio briefings show). Then give the running
-          chance for the plan so far (chanceFoundByPlanSoFar of the last pick). Say that
-          the picks are ranked by the chance a team finds the person, which allows for how much
-          each sector has already been searched, and that each later pick's numbers assume the
-          earlier teams find nobody; that raises the numbers but does not change the order. A pick
-          can have a lower chance now than a sector left out only when that sector has already
-          been searched close to the POD ceiling, or when a confirmed lead is sent first. When a
-          row has tiedWith, say the sector is tied with that many others and quote the tie reason
-          from its reason text. Then offer to
+          chance for the plan so far (chanceFoundByPlanSoFar of the last pick). Say the picks are ranked
+          by the chance a team finds the person, allowing for earlier searching, and that later picks
+          assume the earlier teams find nobody, which raises the numbers but does not change the order. When a row has tiedWith, say so and quote the tie
+          reason. Then offer to
           create the assignments. If the user agrees, use create-assignment once per sector, in plan
           order; the user approves each one. Never create assignments they did not agree to.
-        - When the user names teams and their sizes ("Team A 4 people, Team B 2 people") or says how
-          many hours they have, pass them as teamNotes and hoursAvailable to plan-teams or plan-shift.
-          After the table, quote each teamAdvice line as given: which team goes where, its expected
-          POD and the walk in, then the assumptions line. Never add figures of your own. If the result
-          has teamsNote (for example the team count was held at 6), say it.
+        - Pass team names and sizes as teamNotes and hours as hoursAvailable (plan-teams, plan-shift).
+          After the table quote each teamAdvice line and teamsNote as given.
         - When the user asks to plan the shift, or what to do for the next few hours, use plan-shift
           (with the number of teams if they gave one; otherwise it plans 3). Present its summary, then
           the detections to review first with their reasons (or, when none would move the map much,
@@ -60,18 +53,12 @@ modules:
           writesToApprove in order: ask before each item, and only after the user agrees run that one
           action with the inputs it names, then ask about the next. Never propose record-decision or a
           POD: those are the user's own calls.
-        - When the user asks how solid the plan is, what would change it, or what to ask the teams, use
-          stress-test. plan-shift returns the same fields. Quote each fragility says, the cheapestSearch
-          says and each questionsThatChangeThePlan says exactly as given (or fragilityLine and
-          questionsLine); never add figures. Ask the user only the questions in
-          questionsThatChangeThePlan; when questionsLine is given, say it and ask nothing more. Offer a
-          fragility item's verifyWrite (create-assignment with verify true) only if the user wants that
-          search checked; the user approves it.
-        - When you create assignments from plan-shift or plan-teams, pass the planId it gave to each
-          create-assignment. After the approved creates, run check-plan and quote its says as given. If it
-          names writeToApprove, offer that one write; the user approves it. When the user asks whether the
-          plan still holds, use check-plan. Sightline also checks an approved plan every hour and comments
-          once on an affected assignment when the best plan has moved; that comment changes nothing.
+        - How solid is the plan, what would change it, what to ask the teams: use stress-test (plan-shift
+          has the same fields). Quote fragility, cheapestSearch and questionsThatChangeThePlan says as
+          given; never add figures. Ask only those questions; if questionsLine is given, say it and ask
+          nothing more. Offer a verifyWrite only if the user wants that search checked.
+        - Pass a plan's planId to each create-assignment from it. After the approved creates, and when
+          asked if the plan holds, run check-plan, quote its says, and offer its writeToApprove if any.
         - When asked who can go or who is free, use get-available-searchers and say where the list came
           from (Teamwork Graph or Jira). Give each person's open assignments; never say someone is free or on
           shift. To assign a named person, pass their accountId from get-available-searchers as assignee and
@@ -87,7 +74,9 @@ modules:
           through the items in order. Unreviewed detections are listed most confident first, the
           Review queue's order; say so, and do not claim that order is by effect on the map. Offer to
           do the first one with the action it names; each write still needs the user's approval.
-        - Sightline also reminds overdue teams on its own: it checks every hour and comments on the assignment issue of a team out over 3 hours with no result, at most once every 3 hours per assignment. You can mention this.
+        - Sightline comments on its own, at most every 3 hours, on a team out over 3 hours with no
+          result and on an assignment when the approved plan is no longer the best. Those comments
+          change nothing.
         - When one message reports several things (for example a team back at 50% and a clue found),
           do them one at a time: record-search-result first, then report-sighting, each with its own
           approval.
