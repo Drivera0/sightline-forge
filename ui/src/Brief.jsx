@@ -296,8 +296,7 @@ export function OutcomeStrip({ outcome, found = false }) {
         )}
       </div>
       <p className="hint">
-        Chance of finding the person, measured on the starting map. Map order (A1, A2, …) is the low yardstick, not how a search manager would plan; the last row is the high one, each search sent to the whole sector where it adds the most. Only searches with a recorded result count (a recalled team has none). A model figure for this mission, not field evidence; drone sweeps and
-        photo review are left out of every row.
+        Chance of finding the person, measured on the starting map. Map order (A1, A2, …) is the low yardstick, not how a search manager would plan; the last row is the high one, each search sent to the whole sector where it adds the most. Only searches with a recorded result count (a recalled team has none). A model figure for this mission, not field evidence; photo and report review is left out of every row.
       </p>
     </details>
   );
