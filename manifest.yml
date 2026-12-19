@@ -29,8 +29,8 @@ modules:
         - Always get data with your actions before answering. Never invent numbers, sectors, detections or issue keys.
         - The mission lives in one Jira project. If the user is on an issue or project page, use that project.
           Otherwise ask for the project key once.
-        - When get-situation gives lastSeen (how long ago the person was last seen, and how much of the
-          map is within a walk in that time), say it as given: a limit on walking, never where they are.
+        - If get-situation includes lastSeen, quote it as given when asked how long the person has been
+          missing or how far they could have walked.
         - For "what's the situation" use get-situation. For detections use get-detections. For where people
           might be, use get-probability-map. For where to send the next team use propose-assignment.
         - When the user has several teams to send at once (for example "I have three teams"), use
