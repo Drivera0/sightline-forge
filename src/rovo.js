@@ -181,9 +181,14 @@ const recordSearchResultVia = (via) =>
       effort = { spacingM, sweepWidthM };
     }
     if (given(payload.pod)) {
-      const raw = parseFloat(String(payload.pod)); // accepts 70, "70%", 0.7
-      pod = raw > 1 ? Math.round(raw) / 100 : raw;
-      if (![0.3, 0.5, 0.7, 0.9].includes(pod)) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
+      // Exactly one preset: 30, 50, 70, 90 (also "70%") or 0.3, 0.5, 0.7, 0.9. Nothing is rounded, so
+      // 70.4 or 65 is refused, the same as the comment path.
+      const text = String(payload.pod).trim();
+      const pct = text.endsWith('%');
+      const num = Number(pct ? text.slice(0, -1).trim() : text);
+      const PERCENT = { 30: 0.3, 50: 0.5, 70: 0.7, 90: 0.9 };
+      pod = PERCENT[num] ?? (!pct && [0.3, 0.5, 0.7, 0.9].includes(num) ? num : null);
+      if (pod == null) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
     }
     if (pod == null && !effort) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
     const before = await mission.getMission(projectKey);

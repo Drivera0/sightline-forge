@@ -2,7 +2,9 @@
  * The demo, replayed. Drives the steps of the demo video script and the Devpost "How to test it"
  * section through the mission backend and the Rovo actions, against the in-memory Jira and Forge
  * storage in test/helpers/fake-forge.js, and checks every number and label those steps say will
- * appear on screen that the code decides (not the ones that depend on timing or on the UI layout).
+ * appear on screen (the "Coverage 1.25 → POD 71%" preview and the "Recall 2 teams" count use the
+ * page's own formula). Timings ("within about a minute", "about 10 seconds") are approximate and
+ * not checked.
  * If a step's on-screen claim changes, this test fails before the video is recorded.
  */
 import test from "node:test";
@@ -14,6 +16,9 @@ import * as mission from "../src/backend/mission.js";
 import * as rovo from "../src/rovo.js";
 import { buildScenario } from "../src/lib/scenario.js";
 import { compareStrategies } from "../src/lib/strategy.js";
+import { crossCheckPod } from "../src/lib/coverage.js";
+import { podFromEffort } from "../src/lib/searchmap.js";
+import { pct } from "../ui/src/format.js";
 
 console.error = () => {};
 console.warn = () => {};
@@ -92,6 +97,11 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
   // ---- Shot 5 / step 3: a team searches B2 at 70% and finds nobody: B2 drops, every other sector rises,
   // C3 included, and the pick moves to B3.
   const a2 = await mission.createAssignment(P, next, ME);
+  // Optional in step 3: From spacing…, spacing 20 and sweep width 25 shows "Coverage 1.25 → POD 71%"
+  // (the panel's own formula and formatter); with the team's 70% the map uses the lower figure, 70%.
+  const typed = podFromEffort({ spacingM: "20", sweepWidthM: "25" });
+  assert.equal(`Coverage ${Math.round(typed.coverage * 100) / 100} → POD ${pct(typed.pod)}`, "Coverage 1.25 → POD 71%");
+  assert.equal(crossCheckPod({ podTeam: 0.7, effort: { spacingM: 20, sweepWidthM: 25 } }).pod, 0.7);
   const before = await mission.getMission(P);
   await mission.completeAssignment(P, a2.issueKey, 0.7, ME);
   m = await mission.getMission(P);
@@ -101,12 +111,19 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
   assert.ok(sectorOf(m, next).poa > 0, "the searched sector can still hold the person");
   assert.equal(m.recommendations[0].sector, "B3");
   assert.match(site.issues.get(a2.issueKey).comments.join("\n"), /not declared empty/);
+  assert.match(site.issues.get(a2.issueKey).comments.join("\n"), /the map moves probability to other sectors/);
+  assert.equal(site.issues.get(a2.issueKey).status, "done", "the B2 assignment moves to done");
 
   // ---- Step 4: "What needs doing now?" names strong detections to review, starting with D-07, then B3.
   const steps = await mission.nextSteps(P);
   const stepsText = JSON.stringify(steps);
-  assert.ok(stepsText.includes("D-07"), stepsText);
-  assert.ok(stepsText.includes("B3"), stepsText);
+  const review = steps.steps.find((x) => x.action === "record-decision");
+  assert.match(review.what, /not reviewed yet, starting with D-07[,.]/, stepsText);
+  const nextSector = steps.steps.find((x) => /^Next sector to search:/.test(x.what));
+  assert.match(nextSector.what, /^Next sector to search: B3\./, stepsText);
+  // "with its numbers (POA, POD so far, and a team's chance of a find)"
+  assert.match(nextSector.what, /chance the person is in .*POD.*would find them with .* probability/, stepsText);
+  assert.ok(steps.steps.indexOf(review) < steps.steps.indexOf(nextSector), "the detections come before the next sector");
 
   // ---- Shot 6: "I have three teams, where should they go?" plans B3, C2, D2; each pick assumes the
   // teams before it find nobody.
@@ -116,6 +133,17 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
   assert.deepEqual(planned, ["B3", "C2", "D2"]);
   for (let i = 1; i < 3; i++) assert.ok(plan.plan[i].cumulativePos > plan.plan[i - 1].cumulativePos);
   assert.match(plan.plan[1].reason, /^If the team before it find nobody/);
+  // Shot 6 asks "Plan the next shift for 3 teams" (plan-shift): review-first items, the same three
+  // sectors each with a radio briefing, and nothing written.
+  const storeBefore = JSON.stringify([...site.store].filter(([k]) => !k.endsWith(":agent")));
+  const shift = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
+  assert.equal(shift.error, undefined, shift.error);
+  assert.deepEqual(shift.plan.map((p) => p.sector), ["B3", "C2", "D2"]);
+  assert.ok(shift.plan.every((p) => p.radioBriefing && p.chanceThisTeamFindsThem));
+  assert.equal(shift.reviewFirst.length, 3);
+  assert.deepEqual(shift.writesToApprove.map((w) => [w.action, w.inputs.sector]), [["create-assignment", "B3"], ["create-assignment", "C2"], ["create-assignment", "D2"]]);
+  assert.match(shift.nothingWritten, /^Nothing was written/);
+  assert.equal(JSON.stringify([...site.store].filter(([k]) => !k.endsWith(":agent"))), storeBefore, "plan-shift writes nothing");
 
   // The situation the agent reads: the backlog, one team out (C3) and the pick with POA, POD and POS.
   const sit = await rovo.getSituation({ projectKey: P }, CTX);
@@ -129,6 +157,7 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
   const ca = await rovo.createAssignment({ projectKey: P, sector: "B3" }, CTX);
   assert.equal(ca.error, undefined, ca.error);
   const b3 = ca.issueKey;
+  assert.equal(site.issues.get(b3).summary, "Search sector B3");
   assert.equal(site.issues.get(b3).assignee, ME, "assigned to you");
   assert.equal(site.issues.get(b3).status, "indeterminate", "in progress");
 
@@ -148,6 +177,10 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
   assert.equal(found.detectionId, "D-22");
   m = await mission.getMission(P);
   assert.ok(m.found && Number.isInteger(m.found.minutesFromStart), "the banner has a time to find");
+  assert.equal(m.found.sector, "C3", "Person found in sector C3");
+  // The banner's "Recall 2 teams (C3 and B3)": the page counts sectors whose team is not searched or recalled.
+  const out = m.sectors.filter((s) => s.assignment && s.assignment.status !== "searched" && s.assignment.status !== "recalled");
+  assert.deepEqual(out.map((s) => s.sector).sort(), ["B3", "C3"]);
   assert.equal((await mission.planTeams(P, 3)).plan.length, 0, "no more teams once the person is found");
   const { issueKey: aar } = await mission.createAfterActionReport(P, ME);
   const report = site.issues.get(aar);

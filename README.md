@@ -16,8 +16,8 @@ Rovo is needed only for the chat part of step 4. Every step, step 4 included, al
 the page, so a site without Rovo can follow all five.
 
 You need a Jira site where you can install apps, and any project where you can create and delete
-issues. Every number in the five steps is checked by `test/demo-replay.test.js`, which runs them
-against an in-memory Jira; a number that can vary is written "e.g.". Wording in quotation marks is what
+issues. `test/demo-replay.test.js` runs the five steps against an in-memory Jira and checks every
+number shown in the five steps (timings are approximate); a number that can vary is written "e.g.". Wording in quotation marks is what
 the page shows. Review only D-22 during these five steps.
 
 The story: a drone photo shows a likely person in C3, so one team goes to check that lead. A second
@@ -78,8 +78,8 @@ numbers depend on what you did before, so none is given.
   with a team out are skipped. In Rovo, "I have three teams, where should they go?" gives the same
   plan; Rovo asks for approval before it creates the assignments.
 - **Who can go.** Open **Who can go** in **Where to search next**, or ask the agent "Who can go?". The
-  list comes from your Atlassian teams in the Teamwork Graph, or from Jira's assignable users, and
-  says which.
+  list comes from the Teamwork Graph when you are a member of an Atlassian team, otherwise from Jira's
+  assignable users, and says which.
 - **A result through the agent.** In Rovo, type "Team 3 is back from B3, searched at 50%" and confirm
   the approval card. B3's assignment moves to done and B3's chance drops. Without Rovo: click B3 on
   the map, then **50%**.
@@ -262,7 +262,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` runs 257 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` runs 258 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -306,11 +306,16 @@ page, the panel and Rovo, assignments and POD, field reports, a real mission, th
 and End mission. On Dec 18, 2026, in a team-managed project that had never run Sightline: the
 redesigned page, the coverage POD on the page, plain-words field reports and "confirm", **Ask the
 Coordinator**, the follow-up suggestions, and the agent assigning, briefing and recording a result,
-each write behind Rovo's approval.
+each write behind Rovo's approval. Also on Dec 18, 2026: asked "Is B2 clear?", the agent explained that
+search theory never declares an area empty and gave B2's POD (81.7%) and POA (2.8%); a three-team plan with named
+assignees gave three separate approval cards, each showing the assignee's name, and created one
+assignment for each person; the page's **Plan the shift** button; and, on an assignment issue, the
+"Coordinator proposes" block in the reply to a `POD 70` comment and the `assign C1` comment command.
 
-**Not yet checked live:** the `POD 70 spacing 20 sweep 25` comment command, the keyboard map, the
-"Is B2 clear?" wording on the current build, the Jira Automation actions, and the `rovo:mcp` tools with
-an outside client. The unit tests cover their backend logic.
+**Not yet checked live:** **Plan the next shift** through Rovo chat (`plan-shift`), the
+`POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the **Agent log** tab, the
+keyboard map, the Jira Automation actions (experimental), and the `rovo:mcp` tools with an outside
+client. The unit tests cover their backend logic.
 
 ## Limits
 

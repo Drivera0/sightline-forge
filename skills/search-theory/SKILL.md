@@ -30,7 +30,7 @@ Get every number from an action. Never invent a POA, POD, POS, sector or issue k
   formula gives a coverage **POD = 1 − exp(−W / S)**, capped at 95%. Sightline records it as worked out, not
   rounded: S = 20 m, W = 20 m gives 63.2%.
 - A team may give both a POD and its spacing and sweep width. Sightline then credits the **lower** of the two so
-  a sector is never over-credited, and returns a line such as "Team estimate 70% · coverage says 63.2% · map
+  a sector is never over-credited, and returns a line such as "Team estimate 70% · coverage says 63.2% (sweep 20 m, spacing 20 m) · map
   uses 63.2%". Quote that line as given.
 - Never guess a sweep width. It depends on terrain, cover and the subject; it must come from the team. A spacing
   without a sweep width (or the reverse) cannot be recorded.

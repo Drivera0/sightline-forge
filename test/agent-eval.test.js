@@ -144,13 +144,25 @@ test("Searched at 65% -> refused, asking which of 30, 50, 70 or 90 is closest; n
   await mission.startLive(P, ME, LIVE);
   await rovo.createAssignment({ projectKey: P, sector: "B2" }, CTX);
   const before = storeCopy(site);
-  for (const pod of [65, "65%", 0.65]) {
+  for (const pod of [65, "65%", 0.65, 70.4, "70.4", 69.6, "70.4%", 0.704, "0.7%", "70 percent"]) {
     const r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod }, CTX);
     assert.match(r.error, /POD must be 30, 50, 70 or 90 percent/);
     assert.match(r.error, /which is closest/);
   }
   assert.equal(storeCopy(site), before, "a refused POD changes nothing");
   assert.equal(sectorOf(await mission.getMission(P), "B2").assignment.status, "open");
+});
+
+test("Rovo POD is never rounded: only exact presets (70, \"70%\", 0.7, \" 90 \") are accepted", async () => {
+  for (const [pod, shown] of [[70, "70%"], ["70%", "70%"], [0.7, "70%"], [" 90 ", "90%"], ["0.3", "30%"], ["50 %", "50%"]]) {
+    const site = fresh();
+    const P = site.projectKey;
+    await mission.startLive(P, ME, LIVE);
+    await rovo.createAssignment({ projectKey: P, sector: "B2" }, CTX);
+    const r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", pod }, CTX);
+    assert.equal(r.error, undefined, `pod ${JSON.stringify(pod)}`);
+    assert.equal(r.pod, shown);
+  }
 });
 
 test("Searched with track spacing and sweep width -> coverage POD worked out and shown with podNote", async () => {
