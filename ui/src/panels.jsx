@@ -8,6 +8,7 @@ import { openIssue, crop, userNames, call, assignees } from './api.js';
 import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst, teamOut } from './format.js';
 import { Num } from './motion.js';
 import { podFromEffort } from '../../src/lib/searchmap.js';
+import TrackPod from './TrackPod.jsx';
 
 export const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 
@@ -39,6 +40,15 @@ export function useFirst(rows, n) {
   );
   return [all ? rows : rows.slice(0, n), foot];
 }
+
+/** A plan row's second line. Later picks assume the teams before them find nobody, which raises their
+ * chance; say so on the row, so a rising number does not read as a mistake. `pos` is a number or text. */
+const findsLine = (i, pos) => {
+  const v = typeof pos === 'number' ? pct1(pos) : pos;
+  if (i <= 0) return `${v} chance this team finds them`;
+  const before = i === 1 ? 'team 1 finds' : `teams 1 to ${i} find`;
+  return `${v} chance this team finds them, if ${before} nobody`;
+};
 
 export const Btn = ({ kind = '', busy, children, keyHint, ...rest }) => (
   <button {...rest} className={`btn ${kind}`} disabled={rest.disabled || busy}>
@@ -371,7 +381,7 @@ function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
  * The debrief (ICS 204: incomplete search, clues found, not covered or hazards) is optional; left
  * empty, debrief is null and the buttons record exactly what they always did.
  */
-export function PodRecorder({ s, busy, free, onRecord, prompt }) {
+export function PodRecorder({ s, busy, free, onRecord, prompt, grid = null }) {
   const [effort, setEffort] = useState(null);
   const [incomplete, setIncomplete] = useState(false);
   const [clues, setClues] = useState('');
@@ -402,6 +412,7 @@ export function PodRecorder({ s, busy, free, onRecord, prompt }) {
         </Btn>
       ))}
       <EffortPod effort={effort} setEffort={setEffort} check={check} onRecord={() => onRecord(s, null, eff, debrief)} disabled={!free} />
+      {grid && <TrackPod s={s} grid={grid} free={free} busy={busy === `pod-${s.sector}`} onRecord={(track) => onRecord(s, null, null, debrief, track)} />}
       <div className="debrief">
         <label>
           <input type="checkbox" checked={incomplete} onChange={(e) => setIncomplete(e.target.checked)} disabled={!free} /> Incomplete search
@@ -455,7 +466,7 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
                         Team for <b>{it.sector}</b> is back <IssueLink k={it.issueKey} />: how thoroughly did they search?
                       </span>
                     </div>
-                    <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="How thorough:" />
+                    <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="How thorough:" grid={data.map.grid} />
                   </>
                 )}
                 {it.kind === 'lead' && (
@@ -678,12 +689,14 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
           {shift && <ShiftPlan shift={shift} busy={busy} free={free} onHover={onHover} onAssign={onAssignShift} onClear={onClearShift} calm={calm} />}
           {plan && (
             <>
+              <div className="plan-head" aria-hidden="true"><span>Team and sector</span><span>Found by the plan so far</span></div>
               <ol className="plan-list">
                 {plan.plan.map((r, i) => (
                   <li key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
                     <span className="n">{i + 1}</span>
                     <div className="grow" title={r.reason || undefined}>
-                      <b>Sector {r.sector}</b> · {pct1(r.poaNow ?? r.poa)} here · {pct1(r.pos)} this team finds them
+                      <b>Sector {r.sector}</b> · {pct1(r.poaNow ?? r.poa)} here now
+                      <div className="note-line">{findsLine(i, r.pos)}</div>
                     </div>
                     <span className="cum" title="Chance the person is found by the plan up to this team">
                       {pct1(r.cumulativePos)}
@@ -754,12 +767,15 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
         {shift.reviewFirst.length ? <ReviewFirst items={shift.reviewFirst} /> : <p className="hint">{shift.reviewNote ?? 'Nothing is waiting for review.'}</p>}
         <h4>Teams</h4>
         {shift.plan.length ? (
+          <>
+          <div className="plan-head" aria-hidden="true"><span>Team and sector</span><span>Found by the plan so far</span></div>
           <ol className="plan-list">
             {shift.plan.map((p) => (
               <li key={p.sector} onMouseEnter={() => onHover(p.sector)} onMouseLeave={() => onHover(null)}>
                 <span className="n">{p.team}</span>
                 <div className="grow">
-                  <b>Sector {p.sector}</b> · {p.chanceHereNow} here · {p.chanceThisTeamFindsThemIfEarlierFindNobody} this team finds them
+                  <b>Sector {p.sector}</b> · {p.chanceHereNow} here now
+                  <div className="note-line">{findsLine(p.team - 1, p.chanceThisTeamFindsThemIfEarlierFindNobody)}</div>
                   {p.radioBriefing && <div className="note-line">Radio: {p.radioBriefing}</div>}
                 </div>
                 <span className="cum" title="Chance the person is found by the plan up to this team">
@@ -768,6 +784,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
               </li>
             ))}
           </ol>
+          </>
         ) : (
           <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
         )}

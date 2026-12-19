@@ -12,6 +12,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords, segmentShapes, segmentAt, shortName } from './format.js';
 import { animate } from './motion.js';
+import { upsample, shareThreshold, isoLines, joinLines, blur, ringArea } from '../../src/lib/contours.js';
+
+/** Pixels per cell on the heat canvas: the cell grid is resampled smoothly to about 320 px a side. */
+const scaleFor = (grid) => Math.max(2, Math.min(10, Math.round(320 / Math.max(grid.cols, grid.rows))));
+/** The chance contours drawn on the probability layer: smallest areas holding these shares. */
+const CONTOUR_SHARES = [0.5, 0.8];
 import seymourLight from './assets/seymour-light.png';
 import seymourDark from './assets/seymour-dark.png';
 
@@ -50,9 +56,9 @@ function rampColor(stops, t) {
   return stops[i].map((v, k) => Math.round(v + (stops[i + 1][k] - v) * f));
 }
 /** Fill an ImageData with one pixel per cell for the probability or the searched layer. */
-function paintCells(img, p, missed, layer, mode) {
-  let max = 0;
-  for (let i = 0; i < p.length; i++) if (p[i] > max) max = p[i];
+function paintCells(img, p, missed, layer, mode, maxIn = null) {
+  let max = maxIn ?? 0;
+  if (maxIn == null) for (let i = 0; i < p.length; i++) if (p[i] > max) max = p[i];
   const d = img.data;
   for (let i = 0; i < p.length; i++) {
     let rgb;
@@ -135,10 +141,13 @@ export default function MapView({
   useEffect(() => {
     const cv = canvasRef.current;
     if (!cv) return undefined;
-    cv.width = grid.cols;
-    cv.height = grid.rows;
+    // The cells are resampled smoothly (Catmull-Rom) before painting, so the surface has no stretched
+    // pixel pattern; the numbers are the cells' own, only the picture between cell centres is smoothed.
+    const f = scaleFor(grid);
+    cv.width = grid.cols * f;
+    cv.height = grid.rows * f;
     const ctx = cv.getContext('2d');
-    const img = ctx.createImageData(grid.cols, grid.rows);
+    const img = ctx.createImageData(grid.cols * f, grid.rows * f);
     const prev = shown.current;
     const same = prev && prev.p.length === p.length && prev.layer === layer && prev.mode === mode;
     const fromP = same ? prev.p : p;
@@ -150,7 +159,10 @@ export default function MapView({
         curP[i] = fromP[i] + (p[i] - fromP[i]) * t;
         curM[i] = fromM[i] + (missed[i] - fromM[i]) * t;
       }
-      paintCells(img, curP, curM, layer, mode);
+      let max = 0;
+      for (let i = 0; i < curP.length; i++) if (curP[i] > max) max = curP[i];
+      // Colour is scaled to the highest cell, not the highest smoothed pixel, so it matches the numbers.
+      paintCells(img, upsample(curP, grid.cols, grid.rows, f), upsample(curM, grid.cols, grid.rows, f, { hi: 1 }), layer, mode, max);
       ctx.putImageData(img, 0, 0);
       shown.current = { p: Float64Array.from(curP), missed: Float64Array.from(curM), layer, mode };
     };
@@ -158,6 +170,24 @@ export default function MapView({
     // the next decision. Reduced motion: animate() paints the end state at once.
     return animate(same ? 600 : 0, paint);
   }, [p, missed, layer, mode, grid.cols, grid.rows]);
+
+  // Chance contours: about the smallest area holding 50% (and 80%) of the chance on the map. The field
+  // is blurred by about a cell first, so the lines follow where the chance is concentrated rather than
+  // ringing every small searched pocket; loops smaller than about two cells are left out.
+  const contours = useMemo(() => {
+    const f = scaleFor(grid);
+    const soft = blur(p, grid.cols, grid.rows);
+    const smooth = upsample(soft, grid.cols, grid.rows, f);
+    const minArea = 2 / (grid.cols * grid.rows);
+    return CONTOUR_SHARES.map((share) => {
+      const t = shareThreshold(soft, share);
+      if (t == null) return { share, lines: [] };
+      const lines = joinLines(isoLines(smooth, grid.cols * f, grid.rows * f, t))
+        .filter((l) => ringArea(l) >= minArea)
+        .sort((a, b) => ringArea(b) - ringArea(a));
+      return { share, lines };
+    });
+  }, [p, grid.cols, grid.rows]);
 
   // When a sector's chance changes, float the change over it for a moment ("−5.2 pts").
   const lastPoa = useRef(null);
@@ -395,6 +425,50 @@ export default function MapView({
                 <title>{f.label}</title>
               </polyline>
             ))}
+          </g>
+        )}
+        {/* Chance contours (probability layer): half, and four fifths, of the chance on the map lies inside. */}
+        {layer === 'probability' && (
+          <g className="chance-contours" aria-hidden="true" pointerEvents="none">
+            {contours.map(({ share, lines }) =>
+              lines.map((l, i) => {
+                const d = `M${l.map(([x, y]) => `${(x * 1000).toFixed(1)} ${(y * 1000).toFixed(1)}`).join('L')}`;
+                // Label on the largest loop, kept off the map edge: 50% at its westernmost point, 80% at
+                // its southernmost, so the two labels never sit on top of each other.
+                const inside = l.filter(([x, y]) => x > 0.06 && x < 0.94 && y > 0.06 && y < 0.94);
+                const pick = inside.length ? inside : l;
+                const top = share === 0.5 ? pick.reduce((m, q) => (q[0] < m[0] ? q : m), pick[0]) : pick.reduce((m, q) => (q[1] > m[1] ? q : m), pick[0]);
+                return (
+                  <g key={`${share}-${i}`} className={`contour c${Math.round(share * 100)}`}>
+                    <path className="contour-halo" d={d} />
+                    <path className="contour-line" d={d} />
+                    {i === 0 && (
+                      <text x={top[0] * 1000} y={top[1] * 1000 + 5} textAnchor="middle" className="contour-label">
+                        {Math.round(share * 100)}%
+                      </text>
+                    )}
+                  </g>
+                );
+              }),
+            )}
+          </g>
+        )}
+        {/* GPS tracks of teams whose search was recorded from the track: the path actually walked. */}
+        {(data.map.tracks ?? []).length > 0 && (
+          <g className="gps-tracks" aria-hidden="true">
+            {data.map.tracks.flatMap((t, ti) =>
+              t.line.map((part, pi) => {
+                const pts = part.map(([lat, lon]) => toXY(grid, lat, lon).map((v) => (v * 1000).toFixed(1)).join(',')).join(' ');
+                return (
+                  <g key={`${ti}-${pi}`}>
+                    <polyline className="gps-track-halo" points={pts} />
+                    <polyline className="gps-track" points={pts}>
+                      <title>{`GPS track of the team for ${t.sector}${t.issueKey ? ` (${t.issueKey})` : ''}`}</title>
+                    </polyline>
+                  </g>
+                );
+              }),
+            )}
           </g>
         )}
         {/* Last known point */}

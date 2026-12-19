@@ -1,0 +1,179 @@
+/**
+ * Map display helpers: a smooth surface from the cell grid, and the lines around the smallest areas
+ * that hold a given share of the chance (search planners read a map by these: "half the chance is
+ * inside this line"). Display only: nothing here changes a number the app reports. Pure functions.
+ */
+
+/** Catmull-Rom weights for a sample at fraction t between the 2nd and 3rd of four points. */
+function cubic(a, b, c, d, t) {
+  return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+}
+
+/**
+ * Resample a cols x rows grid of cell values (cell centres) to (cols*f) x (rows*f) with Catmull-Rom
+ * interpolation, edges clamped. Results are held inside [lo, hi] (the cubic can overshoot).
+ * @returns {Float64Array} row-major, width cols*f
+ */
+export function upsample(values, cols, rows, f, { lo = 0, hi = Infinity } = {}) {
+  const W = cols * f;
+  const H = rows * f;
+  const at = (c, r) => values[Math.min(rows - 1, Math.max(0, r)) * cols + Math.min(cols - 1, Math.max(0, c))];
+  // Along rows first (cols -> W), then down columns (rows -> H).
+  const mid = new Float64Array(W * rows);
+  for (let r = 0; r < rows; r++) {
+    for (let x = 0; x < W; x++) {
+      const u = (x + 0.5) / f - 0.5;
+      const c = Math.floor(u);
+      mid[r * W + x] = cubic(at(c - 1, r), at(c, r), at(c + 1, r), at(c + 2, r), u - c);
+    }
+  }
+  const out = new Float64Array(W * H);
+  const m = (x, r) => mid[Math.min(rows - 1, Math.max(0, r)) * W + x];
+  for (let y = 0; y < H; y++) {
+    const v = (y + 0.5) / f - 0.5;
+    const r = Math.floor(v);
+    for (let x = 0; x < W; x++) {
+      const val = cubic(m(x, r - 1), m(x, r), m(x, r + 1), m(x, r + 2), v - r);
+      out[y * W + x] = Math.min(hi, Math.max(lo, val));
+    }
+  }
+  return out;
+}
+
+/**
+ * Blur a cols x rows grid with the binomial kernel [1 4 6 4 1] / 16 along each axis (about one cell of
+ * spread), renormalised at the edges so the total is kept. Used before tracing contours, so the
+ * lines follow where the chance is concentrated instead of every searched pocket.
+ */
+export function blur(values, cols, rows) {
+  const K = [1, 4, 6, 4, 1];
+  const pass = (src, w, h, horizontal) => {
+    const out = new Float64Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let s = 0;
+        let wsum = 0;
+        for (let k = -2; k <= 2; k++) {
+          const xx = horizontal ? x + k : x;
+          const yy = horizontal ? y : y + k;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          s += src[yy * w + xx] * K[k + 2];
+          wsum += K[k + 2];
+        }
+        out[y * w + x] = s / wsum;
+      }
+    }
+    return out;
+  };
+  return pass(pass(Float64Array.from(values), cols, rows, true), cols, rows, false);
+}
+
+/** Area enclosed by a closed polyline (shoelace), in squared map fractions. */
+export function ringArea(line) {
+  let a = 0;
+  for (let i = 0; i < line.length - 1; i++) a += line[i][0] * line[i + 1][1] - line[i + 1][0] * line[i][1];
+  return Math.abs(a) / 2;
+}
+
+/**
+ * The cell value at which the smallest set of cells holding `share` of the in-map chance is cut off:
+ * take cells from most to least likely until their sum reaches share x (sum of all cells). Cells at or
+ * above the returned value make up that set. Returns null when the map holds no chance.
+ */
+export function shareThreshold(p, share) {
+  const sorted = Array.from(p).filter((v) => v > 0).sort((a, b) => b - a);
+  const total = sorted.reduce((s, v) => s + v, 0);
+  if (!(total > 0)) return null;
+  let acc = 0;
+  for (const v of sorted) {
+    acc += v;
+    if (acc >= share * total - 1e-12) return v;
+  }
+  return sorted[sorted.length - 1];
+}
+
+/**
+ * The line where a W x H field (samples at pixel centres) crosses level t, by marching squares with
+ * linear interpolation along each square's edges. Returns line pieces [[x1, y1, x2, y2], ...] in
+ * fractions of the map (0..1 from the north-west corner). The field is treated as 0 outside the map,
+ * so a region touching the edge is closed along it.
+ */
+export function isoLines(field, W, H, t) {
+  const v = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : field[y * W + x]);
+  const out = [];
+  // Square corners at sample (x, y) .. (x+1, y+1); position of sample x is (x + 0.5) / W.
+  const px = (x) => (x + 0.5) / W;
+  const py = (y) => (y + 0.5) / H;
+  const lerp = (a, b) => (a === b ? 0.5 : (t - a) / (b - a));
+  for (let y = -1; y < H; y++) {
+    for (let x = -1; x < W; x++) {
+      const a = v(x, y); // top left
+      const b = v(x + 1, y); // top right
+      const c = v(x + 1, y + 1); // bottom right
+      const d = v(x, y + 1); // bottom left
+      const k = (a >= t ? 8 : 0) | (b >= t ? 4 : 0) | (c >= t ? 2 : 0) | (d >= t ? 1 : 0);
+      if (k === 0 || k === 15) continue;
+      const top = () => [px(x) + lerp(a, b) / W, py(y)];
+      const right = () => [px(x + 1), py(y) + lerp(b, c) / H];
+      const bottom = () => [px(x) + lerp(d, c) / W, py(y + 1)];
+      const left = () => [px(x), py(y) + lerp(a, d) / H];
+      const seg = (p, q) => out.push([p[0], p[1], q[0], q[1]]);
+      const centreHigh = (a + b + c + d) / 4 >= t;
+      switch (k) {
+        case 1: case 14: seg(left(), bottom()); break;
+        case 2: case 13: seg(bottom(), right()); break;
+        case 3: case 12: seg(left(), right()); break;
+        case 4: case 11: seg(top(), right()); break;
+        case 6: case 9: seg(top(), bottom()); break;
+        case 7: case 8: seg(left(), top()); break;
+        case 5: // top-right and bottom-left high
+          if (centreHigh) { seg(left(), top()); seg(bottom(), right()); } else { seg(top(), right()); seg(left(), bottom()); }
+          break;
+        case 10: // top-left and bottom-right high
+          if (centreHigh) { seg(top(), right()); seg(left(), bottom()); } else { seg(left(), top()); seg(bottom(), right()); }
+          break;
+        default: break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Join line pieces that share end points into polylines, so a line can be drawn as one smooth path.
+ * Ends are matched after rounding to 1e-6 of the map.
+ */
+export function joinLines(pieces) {
+  const key = (x, y) => `${Math.round(x * 1e6)},${Math.round(y * 1e6)}`;
+  const ends = new Map();
+  pieces.forEach((s, i) => {
+    for (const k of [key(s[0], s[1]), key(s[2], s[3])]) {
+      if (!ends.has(k)) ends.set(k, []);
+      ends.get(k).push(i);
+    }
+  });
+  const used = new Uint8Array(pieces.length);
+  const lines = [];
+  const walk = (line, x, y) => {
+    for (;;) {
+      const next = (ends.get(key(x, y)) ?? []).find((j) => !used[j]);
+      if (next == null) return;
+      used[next] = 1;
+      const s = pieces[next];
+      if (key(s[0], s[1]) === key(x, y)) [x, y] = [s[2], s[3]];
+      else [x, y] = [s[0], s[1]];
+      line.push([x, y]);
+    }
+  };
+  for (let i = 0; i < pieces.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const s = pieces[i];
+    const fwd = [[s[0], s[1]], [s[2], s[3]]];
+    walk(fwd, s[2], s[3]);
+    const back = [];
+    walk(back, s[0], s[1]);
+    lines.push([...back.reverse(), ...fwd]);
+  }
+  return lines;
+}

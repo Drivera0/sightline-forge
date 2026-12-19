@@ -38,6 +38,7 @@ import { sectorKeyPart } from '../lib/sectorkey.js';
 import { compareStrategies } from '../lib/strategy.js';
 import { fragility, groupFragility, cheapestSearch, questionsThatChangeThePlan, planOn, DOUBT_FACTOR, PROBE_PEOPLE } from '../lib/sensitivity.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
+import { parseTrack, trackCredit, sectorSummary, sampleTrackGpx } from '../lib/track.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
 import { lpbBasis } from '../lib/lpb.js';
@@ -318,7 +319,7 @@ function crossCheckOf(a) {
 }
 /** " (Team estimate 70% · coverage says 71.3% (sweep 25 m, spacing 20 m) · map uses 70%)", or "". */
 const podNoteSuffix = (a) => {
-  const n = podNote(a ? { pod: a.pod, ...crossCheckOf(a) } : null);
+  const n = trackNote(a) ?? podNote(a ? { pod: a.pod, ...crossCheckOf(a) } : null);
   return n ? ` (${n})` : '';
 };
 /** The longest clues or not-covered text a team's debrief can hold. */
@@ -363,9 +364,15 @@ export function debriefText(d) {
     .join(' ');
 }
 const debriefOf = (a) => (a?.debrief ? { debrief: a.debrief } : {});
+/** A search recorded from the team's GPS track: credit per cell along the path (src/lib/track.js). */
+const trackOf = (a) => (a?.track ? { track: a.track } : {});
+const km1 = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
+/** "GPS track: 2.4 km walked, sweep width 25 m, 58% of the sector's cells covered", or null. */
+export const trackNote = (a) =>
+  a?.track ? `GPS track: ${km1(a.track.lengthM)} walked, sweep width ${a.track.sweepWidthM} m, ${Math.round(a.track.touchedShare * 100)}% of the sector's cells covered; credited cell by cell` : null;
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
-  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...debriefOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
+  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...debriefOf(a), ...trackOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
   return [...(a.earlier ?? []), ...current].filter((x) => x.pod > 0);
 }
 /** Every team sent to a sector, oldest first: who assigned it, when, and through what. */
@@ -425,7 +432,10 @@ function computeMap(mission, scn, decisions, assignments) {
   // since been assigned again.
   for (const [sector, a] of Object.entries(assignments)) {
     for (const done of searchesOf(a)) {
-      apply(cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, done.pod]), {
+      // A GPS track credits the cells the team walked through (and any it crossed outside the
+      // sector), each at its own POD; a typed POD credits the whole sector evenly.
+      const cells = done.track?.cells?.length ? done.track.cells.map(([c, pod]) => [c, pod]) : cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, done.pod]);
+      apply(cells, {
         kind: 'search',
         sector,
         ref: done.issueKey ?? null,
@@ -736,7 +746,7 @@ export async function getMission(projectKey, { release = true } = {}) {
       ...(isSegmentLayout(map.sectorsPerSide) ? { areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide, sec) } : {}),
       poa: poa[sec],
       coverage: coverage[sec],
-      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
+      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), ...(assignments[sec].status === 'searched' && assignments[sec].track ? { track: { lengthM: assignments[sec].track.lengthM, sweepWidthM: assignments[sec].track.sweepWidthM, touchedShare: assignments[sec].track.touchedShare } } : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
     })),
     detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
@@ -758,6 +768,8 @@ export async function getMission(projectKey, { release = true } = {}) {
       p: map.state.p.map((v) => Number(v.toPrecision(4))),
       missed: map.missed.map((v) => Math.round(v * 1000) / 1000),
       basemap: scn.kind === 'training' ? 'seymour' : null,
+      // Every search recorded from a GPS track: the path walked (thinned, [lat, lon]), to draw on the map.
+      tracks: Object.entries(assignments).flatMap(([sec, a]) => searchesOf(a).filter((x) => x.track?.line).map((x) => ({ sector: sec, issueKey: x.issueKey ?? null, pod: x.pod, line: x.track.line }))),
       // Training only: the features the scenario author raised the starting map near, and what that
       // assumption is (shown under the map, and drawn on it).
       scenarioFeatures: scn.kind === 'training' ? (scn.scenarioFeatures ?? []).map((f) => ({ kind: f.kind, label: f.label, points: f.points })) : [],
@@ -1085,7 +1097,7 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
   for (const [sec, a] of Object.entries(assignments)) {
     const rounds = [...(a.earlier ?? []).map((x, i) => ({ x, ref: `e${i}` })), ...(a.status === 'searched' ? [{ x: a, ref: 'c' }] : [])];
     for (const { x, ref } of rounds.filter(({ x }) => x.pod > 0)) {
-      events.push({ kind: 'search', at: x.searchedAt ?? startIso, sector: sec, ref: `${sec}:${ref}`, issueKey: x.issueKey ?? null, pod: x.pod, touches: new Set([sec]) });
+      events.push({ kind: 'search', at: x.searchedAt ?? startIso, sector: sec, ref: `${sec}:${ref}`, issueKey: x.issueKey ?? null, pod: x.pod, touches: x.track?.cells?.length ? new Set([sec, ...sectorsOf(x.track.cells).values()].filter(Boolean)) : new Set([sec]) });
     }
   }
   events.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
@@ -1999,7 +2011,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const earlier = existing
     ? [
         ...(existing.earlier ?? []),
-        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), ...debriefOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
+        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), ...debriefOf(existing), ...trackOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
       ]
     : [];
   // Stored under the mission lock, only while this mission is still running (see recordNewIssue).
@@ -2959,6 +2971,26 @@ export async function resolveAssignment(projectKey, ref) {
 }
 
 /**
+ * A made-up GPX track for trying "From GPS track" on a sector: parallel passes 20 m apart over the
+ * western 60% of the sector's bounding box, as a team that ran out of time would leave it. It goes
+ * through the same path as an uploaded file. Writes nothing.
+ */
+export async function sampleTrack(projectKey, sectorIn) {
+  const { mission: stored } = await load(projectKey);
+  if (!stored) throw new Error('No mission is running in this project.');
+  const scn = scenarioOf(stored);
+  const L = layoutOf(scn);
+  const sector = resolveSector(L, String(sectorIn ?? ''));
+  if (!sector) throw noSector(sectorIn, L);
+  const cells = cellsInSector(scn.grid, L, sector);
+  const { cols, cellM } = scn.grid;
+  const rows = cells.map((c) => Math.floor(c / cols));
+  const colsOf = cells.map((c) => c % cols);
+  const box = { x0: Math.min(...colsOf) * cellM, x1: (Math.max(...colsOf) + 1) * cellM, y0: Math.min(...rows) * cellM, y1: (Math.max(...rows) + 1) * cellM };
+  return { sector, sweepWidthM: 25, gpx: sampleTrackGpx(scn.grid, box, { name: `Sample track for ${sector} (made up)` }) };
+}
+
+/**
  * A team is back and found nobody: record how thoroughly it searched.
  *
  * `pod` is the team's own estimate (one of POD_CHOICES), or null when only the effort is given.
@@ -2972,8 +3004,17 @@ export async function resolveAssignment(projectKey, ref) {
  * and read back, lets only one of them go on; the status is checked only after the claim is held, and
  * the record is read back after it is written, so only the writer whose result id is stored posts the
  * Jira comment and moves the issue. The other gets "already recorded" and nothing is posted twice.
+ *
+ * `track` ({ text, sweepWidthM }): a GPS track instead of a POD; the map is credited cell by cell (src/lib/track.js).
  */
-export async function completeAssignment(projectKey, issueKey, pod, accountId, via, { effort = null, debrief = null } = {}) {
+export async function completeAssignment(projectKey, issueKey, pod, accountId, via, { effort = null, debrief = null, track = null } = {}) {
+  // A GPS track (GPX or GeoJSON text, and the sweep width) replaces the typed POD: the map is
+  // credited cell by cell along the walked path. It is read and checked before anything is claimed.
+  const segments = track ? parseTrack(track.text) : null;
+  if (segments) {
+    pod = null;
+    effort = null;
+  }
   const teamGiven = pod != null && pod !== '' && !(effort && !(Number(pod) > 0));
   if (teamGiven && !POD_CHOICES.includes(pod)) throw new Error(`POD must be one of ${POD_CHOICES.join(', ')}`);
   // The optional debrief (completed, clues, not covered) is checked before anything is claimed or written.
@@ -2986,14 +3027,14 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   const token = await takeClaim(claimKey, ASSIGN_CLAIM_MS);
   if (!token) throw new Error(busyMsg);
   try {
-    return await completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, debrief, teamGiven, prop, key, token });
+    return await completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, debrief, teamGiven, prop, key, token, segments, sweepWidthM: track?.sweepWidthM });
   } finally {
     // The claim expires on its own; a failed cleanup must not turn a recorded result into an error.
     await dropClaim(claimKey, token);
   }
 }
 
-async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, debrief, teamGiven, prop, key, token }) {
+async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, debrief, teamGiven, prop, key, token, segments = null, sweepWidthM = null }) {
   const a = await kvs.get(key);
   const current = await kvs.get(missionKey(projectKey));
   if (current && a && !issueInMission(current, prop, a, issueKey)) throw new Error(EARLIER_MISSION_MESSAGE);
@@ -3001,9 +3042,21 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
   if (a.status === 'searched') throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
   if (a.status === 'recalled') throw new Error(`The team for sector ${prop.sector} was recalled after the person was found. No search result can be recorded for it.`);
   const podCap = current ? scenarioOf(current).params.podCap ?? 1 : 1;
-  const check = crossCheckPod({ podTeam: teamGiven ? pod : null, effort, podCap });
-  const cross = check.podCoverage == null ? {} : { podTeam: check.podTeam, podCoverage: check.podCoverage, effort: check.effort };
-  pod = check.pod;
+  let cross = {};
+  if (segments) {
+    if (!current) throw new Error('This assignment belongs to a mission that has ended or was reset.');
+    const scn = scenarioOf(current);
+    const credit = trackCredit(scn.grid, segments, { sweepWidthM, podCap });
+    const sum = sectorSummary(credit.cells, cellsInSector(scn.grid, layoutOf(scn), prop.sector), scn.prior);
+    if (credit.onMapM === 0) throw new Error('The track never enters the search map. Check that this is the right team\'s track.');
+    if (sum.pod < 0.01) throw new Error(`The track barely enters sector ${prop.sector} (it touches ${Math.round(sum.touchedShare * 100)}% of its cells). Check that this is the right team's track, or record a POD instead.`);
+    pod = sum.pod;
+    cross = { track: { sweepWidthM: Number(sweepWidthM), lengthM: credit.lengthM, onMapM: credit.onMapM, gapsM: credit.gapsM, touchedShare: Math.round(sum.touchedShare * 1000) / 1000, cells: credit.cells, line: credit.line } };
+  } else {
+    const check = crossCheckPod({ podTeam: teamGiven ? pod : null, effort, podCap });
+    cross = check.podCoverage == null ? {} : { podTeam: check.podTeam, podCoverage: check.podCoverage, effort: check.effort };
+    pod = check.pod;
+  }
   const at = new Date().toISOString();
   // Written under the mission lock on the latest copy of the record, only while the mission runs and
   // the team is still out on this very issue (a recall or Reset may have landed meanwhile).

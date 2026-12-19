@@ -514,12 +514,14 @@ export default function App() {
    * Record a returned team's result. `pod` is the team's estimate (or null for effort only); `eff`
    * ({ spacingM, sweepWidthM }) adds the coverage cross-check, and the map then uses the lower POD.
    */
-  const recordPod = (s, pod, eff = null, debrief = null) =>
+  const recordPod = (s, pod, eff = null, debrief = null, track = null) =>
     run(`pod-${s.sector}`, async () => {
       setPlan(null);
       setShift(null);
       // debrief: the team's optional ICS 204 debrief (completed false, clues, notCovered), or null.
-      await call('completeFromPage', { issueKey: s.assignment.issueKey, ...(pod != null ? { pod } : {}), ...(eff ?? {}), ...(debrief ?? {}) });
+      // track: the team's GPS track ({ text, sweepWidthM }); the map is credited cell by cell along it.
+      const body = track ? { trackText: track.text, sweepWidthM: track.sweepWidthM } : { ...(pod != null ? { pod } : {}), ...(eff ?? {}) };
+      await call('completeFromPage', { issueKey: s.assignment.issueKey, ...body, ...(debrief ?? {}) });
     });
 
   /** The full to-do list from the server (it also flags teams out longer than expected). */
@@ -890,9 +892,14 @@ export default function App() {
             />
             <div className="map-foot">
               {layer === 'probability' ? (
-                <span className="ramp">
-                  less likely <i style={{ background: rampCss(mode) }} /> more likely
-                </span>
+                <>
+                  <span className="ramp">
+                    less likely <i style={{ background: rampCss(mode) }} /> more likely
+                  </span>
+                  <span className="contour-key" title="Traced on the map smoothed by about one cell, so a line is close to, not exactly, that share">
+                    <i className="solid" /> 50% <i className="dashed" /> 80% of the chance on the map lies inside
+                  </span>
+                </>
               ) : (
                 <span className="ramp">
                   not searched <i style={{ background: 'linear-gradient(90deg, transparent, var(--searched))' }} /> searched thoroughly
@@ -981,11 +988,13 @@ export default function App() {
                   </div>
                 )}
                 {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
-                  <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} />
+                  <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
                 ) : (
                   <div className="hint">
                     {sel.assignment?.status === 'searched'
-                      ? `Last team searched it ${pct(sel.assignment.pod)} thoroughly${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}. A sector can always be searched again.`
+                      ? sel.assignment.track
+                        ? `Last team's GPS track: ${sel.assignment.track.lengthM >= 1000 ? `${(sel.assignment.track.lengthM / 1000).toFixed(1)} km` : `${sel.assignment.track.lengthM} m`} walked, sweep width ${sel.assignment.track.sweepWidthM} m, ${Math.round(sel.assignment.track.touchedShare * 100)}% of the sector covered; ${pct(sel.assignment.pod)} searched overall. The map credits each cell along the path, so the part they did not reach keeps its chance.`
+                        : `Last team searched it ${pct(sel.assignment.pod)} thoroughly${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}. A sector can always be searched again.`
                       : sel.assignment?.status === 'recalled'
                         ? 'The last team was recalled before a result was recorded. A sector can always be searched again.'
                         : 'No team has searched this sector yet.'}

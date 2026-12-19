@@ -179,8 +179,16 @@ resolver.define(
     // team estimate (pod absent) the coverage POD alone is recorded.
     const effort = payload.spacingM != null && payload.sweepWidthM != null ? { spacingM: Number(payload.spacingM), sweepWidthM: Number(payload.sweepWidthM) } : null;
     const pod = payload.pod == null ? null : Number(payload.pod);
-    return mission.completeAssignment(projectKey, issueInProject(payload, projectKey), pod, context.accountId, undefined, { effort, debrief: debriefOf(payload) });
+    // Optional GPS track (GPX or GeoJSON text) and sweep width: the map is credited cell by cell.
+    const track = typeof payload.trackText === 'string' ? { text: payload.trackText, sweepWidthM: Number(payload.sweepWidthM) } : null;
+    return mission.completeAssignment(projectKey, issueInProject(payload, projectKey), pod, context.accountId, undefined, { effort: track ? null : effort, debrief: debriefOf(payload), track });
   }),
+);
+
+// A made-up sample GPS track for a sector, to try "From GPS track". Writes nothing.
+resolver.define(
+  'sampleTrack',
+  read(({ payload, context }) => mission.sampleTrack(projectOf(context), String(payload?.sector ?? ''))),
 );
 
 /** The team's optional debrief from a payload (completed, clues, notCovered); checked in mission.js. */
