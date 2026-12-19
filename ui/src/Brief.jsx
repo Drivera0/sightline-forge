@@ -98,15 +98,15 @@ export function StatusSentence({ data, onJump, free = null }) {
           <>
             <b>Teams</b>
             <p>
-              {c.teamsOut} out{c.teamsBack ? `, ${c.teamsBack} back and waiting for their result` : ''}. {c.searchedSectors} of {c.sectors} sectors searched by a team
+              {c.teamsOut} out{data.found ? (c.teamsOut ? ': recall them from the banner at the top' : '') : c.teamsBack ? `, ${c.teamsBack} back and waiting for their result` : ''}. {c.searchedSectors} of {c.sectors} sectors searched by a team
               {c.recalled ? `, ${c.recalled} recalled` : ''}.
               {free != null ? ` ${free} ${s(free, 'person', 'people')} in this project ${s(free, 'has', 'have')} no open Sightline assignment (Sightline does not know who is on shift).` : ''}
             </p>
             <div className="pop-acts">
-              <Btn kind="ghost sm" onClick={go(close, c.teamsBack ? 'needs' : 'teams')}>
-                {c.teamsBack ? 'Record their result' : 'Show teams'}
+              <Btn kind="ghost sm" onClick={go(close, c.teamsBack && !data.found ? 'needs' : 'teams')}>
+                {c.teamsBack && !data.found ? 'Record their result' : 'Show teams'}
               </Btn>
-              {free != null && (
+              {free != null && !data.found && (
                 <Btn kind="ghost sm" onClick={go(close, 'free')}>
                   Who can go
                 </Btn>

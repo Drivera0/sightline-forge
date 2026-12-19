@@ -645,6 +645,18 @@ export default function App() {
     }
   };
 
+  // A find recorded elsewhere (another person, Rovo, the board) reaches this page by a refresh: close
+  // the forms and overlays the server would now refuse.
+  const foundAt = data?.found?.at ?? null;
+  useEffect(() => {
+    if (!foundAt) return;
+    setReport(null);
+    setPlan(null);
+    setShift(null);
+    setImportDlg(null);
+    setConsensusDlg(null);
+  }, [foundAt]);
+
   const openFound = (fromId) => {
     const leads = (data?.detections ?? []).filter((d) => d.decision === 'confirmed');
     setFoundDlg({ choice: (typeof fromId === 'string' && fromId) || leads[0]?.id || 'sector', sector: selSector ?? data.recommendations[0]?.sector ?? data.sectors[0].sector, note: '' });
@@ -801,7 +813,7 @@ export default function App() {
   // After the find the review queue is no longer work to do: one line says what was left, and it opens on request.
   const reviewOver = Boolean(data.found) && !reviewAfterFound && queueIds.length > 0;
   briefNow.current = shownIds;
-  keyState.current.reviewHidden = brief && !has('review-card');
+  keyState.current.reviewHidden = (brief && !has('review-card')) || reviewOver;
   const focusing = qs.active && focusOn && !brief;
   focusNow.current = { go: focusing ? qs.steps[qs.next].go : null, label: focusing ? focusLabel(qs) : null, qs };
   /** Open a panel the brief has not shown yet (from a status figure, a step or a link). */
@@ -1052,7 +1064,7 @@ export default function App() {
                   ) : (
                     <IssueLink k={sel.assignment.issueKey} />
                   )}
-                  <Btn
+                  {!found && <Btn
                     kind="ghost"
                     busy={busy === `brief-${sel.sector}`}
                     disabled={!free}
@@ -1063,7 +1075,7 @@ export default function App() {
                     }}
                   >
                     Team briefing
-                  </Btn>
+                  </Btn>}
                   {!found && (
                     <Btn
                       kind="ghost"
@@ -1118,10 +1130,12 @@ export default function App() {
                     {sel.assignment?.status === 'searched'
                       ? sel.assignment.track
                         ? `Last team's GPS track: ${sel.assignment.track.lengthM >= 1000 ? `${(sel.assignment.track.lengthM / 1000).toFixed(1)} km` : `${sel.assignment.track.lengthM} m`} walked, sweep width ${sel.assignment.track.sweepWidthM} m, ${Math.round(sel.assignment.track.touchedShare * 100)}% of the sector covered; ${pct(sel.assignment.pod)} searched overall. The map credits each cell along the path, so the part they did not reach keeps its chance.`
-                        : `Last team searched it ${pct(sel.assignment.pod)} thoroughly${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}. A sector can always be searched again.`
+                        : `Last team searched it ${pct(sel.assignment.pod)} thoroughly${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}.${found ? '' : ' A sector can always be searched again.'}`
                       : sel.assignment?.status === 'recalled'
-                        ? 'The last team was recalled before a result was recorded. A sector can always be searched again.'
-                        : 'No team has searched this sector yet.'}
+                        ? `The last team was recalled before a result was recorded.${found ? '' : ' A sector can always be searched again.'}`
+                        : found && sel.assignment
+                          ? 'A team is still out here. Recall it from the banner at the top.'
+                          : 'No team has searched this sector yet.'}
                   </div>
                 )}
               </div>
@@ -1140,7 +1154,7 @@ export default function App() {
       onSelect={setSelSector}
       selected={selSector}
       onRecall={recallTeams}
-      who={wide ? <WhoCanGoFold w={who} /> : null}
+      who={wide && !found ? <WhoCanGoFold w={who} /> : null}
     />
   );
   const sectorsMiniCard = <SectorsMini data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />;

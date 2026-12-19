@@ -959,7 +959,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
           {scoreChip}
         </header>
         <div className="body empty">
-          {data.detections.length ? 'Every detection and report has a decision. Click a marker on the map to change one.' : data.kind === 'training' ? 'Nothing to review yet. Detections and field reports will show here.' : 'Nothing to review yet. Field reports will show here: use “Report a sighting or clue”.'}
+          {data.found && !data.detections.length ? 'The search is over. Nothing was left to review.' : data.detections.length ? 'Every detection and report has a decision. Click a marker on the map to change one.' : data.kind === 'training' ? 'Nothing to review yet. Detections and field reports will show here.' : 'Nothing to review yet. Field reports will show here: use “Report a sighting or clue”.'}
         </div>
       </section>
     );
@@ -1189,7 +1189,7 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
                     <div className="team-text">
                       <div className="team-who">{names[a.issueKey] ?? <span className="muted">Team</span>}</div>
                       <div className="team-meta">
-                        <span className={`st-chip ${back ? 'review' : 'info'}`}>{back ? 'Back · result needed' : 'Searching'}</span>
+                        <span className={`st-chip ${back ? 'review' : 'info'}`}>{data.found ? 'Still out · recall' : back ? 'Back · result needed' : 'Searching'}</span>
                         {sentAt(data.events, a.issueKey) && (
                           <span className="muted" title={`Assigned ${new Date(sentAt(data.events, a.issueKey)).toLocaleString()}`}>
                             out {since(sentAt(data.events, a.issueKey))}
@@ -1637,7 +1637,7 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
       more: 'Questions to the agent are not stored, so this ticks once you approve a change the agent proposes (for example an assignment), or when you open the Full to-do list.',
     },
     { go: 'found', label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
-    { go: 'report', label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report on the banner, or in More at the top.' },
+    { go: 'report', label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report on the banner.' },
   ];
   // The tip step only leads while nothing after it is done, so skipping it never stalls the guide.
   // Once the person is found the search is over: the only step left is the report, whatever was skipped.
