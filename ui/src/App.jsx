@@ -35,6 +35,7 @@ import {
   FoundBanner,
   Scorecard,
   AgentLog,
+  StrategyCard,
   TeamsPanel,
   SectorsMini,
 } from './panels.jsx';
@@ -158,7 +159,7 @@ export default function App() {
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
   const [callout, setCallout] = useState(null); // { id, sector, pod, poa, next }: a team result just recorded
   const [moreOpen, setMoreOpen] = useState(false); // the More menu in the top bar
-  const [insightsTab, setInsightsTab] = useState(null); // 'score' | 'agent'; null = the default for the mission
+  const [insightsTab, setInsightsTab] = useState(null); // 'score' | 'strategy' | 'agent'; null = the default for the mission
   const [recordTab, setRecordTab] = useState(null); // Mission record: 'sectors' | 'detections' | 'log'; null = the layout's default
   const [detFilter, setDetFilter] = useState('all'); // filter in Mission record > Detections and reports
   // While the quick start leads, secondary panels start folded so the first screen stays calm.
@@ -1190,6 +1191,7 @@ export default function App() {
                 onChange={setInsightsTab}
                 tabs={[
                   ...(score ? [{ key: 'score', label: 'Training score' }] : []),
+                  { key: 'strategy', label: 'Does re-ranking help?' },
                   { key: 'agent', label: `Agent log${data.agentLog?.entries?.length ? ` ${data.agentLog.entries.length}` : ''}` },
                 ]}
               />
@@ -1199,6 +1201,9 @@ export default function App() {
                 <Scorecard bare score={score} onSelect={setSelId} />
               </TabPanel>
             )}
+            <TabPanel id="insights" k="strategy" value={insights}>
+              <StrategyCard bare />
+            </TabPanel>
             <TabPanel id="insights" k="agent" value={insights}>
               <AgentLog bare log={data.agentLog} />
             </TabPanel>
@@ -1207,7 +1212,7 @@ export default function App() {
           <Folded
             id="insights"
             title="Insights"
-            what={`${score ? 'Training score and ' : ''}the Agent log${agentWrites ? ` (${agentWrites})` : ''}`}
+            what={`${score ? 'Training score, ' : ''}Does re-ranking help? and the Agent log${agentWrites ? ` (${agentWrites})` : ''}`}
             onOpen={() => {
               setInsightsOpen(true);
               setTimeout(() => document.getElementById('insights')?.focus({ preventScroll: true }), 0);
