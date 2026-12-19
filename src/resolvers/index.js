@@ -13,6 +13,7 @@ import ForgeResolver from '@forge/resolver';
 import * as mission from '../backend/mission.js';
 import { checkAccess, isConsentNeeded } from '../backend/access.js';
 import { preflight } from '../backend/preflight.js';
+import { announce, subscribeToken } from '../backend/live.js';
 
 // The Forge bundler hands over the Resolver class itself; plain Node (the unit tests) hands over the
 // package's exports object, with the class under `default`.
@@ -55,7 +56,10 @@ const read = (fn) =>
 const write = (fn) =>
   safe(async (req) => {
     await check(req.context, 'write');
-    return fn(req);
+    const out = await fn(req);
+    // Other open pages of this project read the mission again at once (best effort, never an error).
+    await announce(projectOf(req.context), 'page');
+    return out;
   });
 
 const issueInProject = (payload, projectKey) => {
@@ -84,6 +88,8 @@ resolver.define(
   }),
 );
 resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
+// Live updates: a subscribe-only token for this project's channel, after the Browse projects check.
+resolver.define('liveToken', read(({ context }) => subscribeToken(projectOf(context))));
 // Where to send several teams at once. Creates nothing.
 // Optional team sizes ("Team A 4 people, Team B 2 people") and hours give the same teamAdvice as the agent.
 const teamOpts = (payload) => ({ teamNotes: payload?.teamNotes ?? null, hoursAvailable: payload?.hoursAvailable ?? null });

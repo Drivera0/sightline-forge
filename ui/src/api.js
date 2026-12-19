@@ -1,11 +1,23 @@
 /** Thin wrappers over the Forge bridge. */
-import { invoke, router, requestJira } from '@forge/bridge';
+import { invoke, router, requestJira, realtime } from '@forge/bridge';
 
 /** Call a resolver. Resolvers answer { ok, data } or { ok: false, error }. */
 export async function call(name, payload) {
   const res = await invoke(name, payload);
   if (!res?.ok) throw new Error(res?.error ?? 'Something went wrong');
   return res.data;
+}
+
+/**
+ * Live updates: be told at once when this project's mission changes (Forge Realtime). The message
+ * carries no mission data; the page reads the mission again itself. Resolves to { unsubscribe,
+ * expiresAt (epoch seconds, when the token runs out) }. Throws if live updates are unavailable; the
+ * page's 10 second poll covers that case.
+ */
+export async function subscribeLive(onChange) {
+  const { channel, token, expiresAt } = await call('liveToken');
+  const sub = await realtime.subscribeGlobal(channel, () => onChange(), { token });
+  return { unsubscribe: () => sub?.unsubscribe?.(), expiresAt };
 }
 
 /** Open a Jira issue in a new tab, so the mission page stays where it is. */

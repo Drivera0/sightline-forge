@@ -6,6 +6,20 @@
 import api from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { setChat } from "../../src/backend/llm-fieldreport.js";
+import { useTransport } from "../../src/backend/live.js";
+
+/** Every live update the backend sent, newest last: { channel, payload, claims }. Tests may empty it. */
+export const liveUpdates = [];
+export const fakeRealtime = {
+  signRealtimeToken: async (channel, claims, permissions) => ({ token: JSON.stringify({ channel, claims, permissions }), expiresAt: Math.floor(Date.now() / 1000) + 900 }),
+  publishGlobal: async (channel, payload, { token } = {}) => {
+    const t = JSON.parse(token);
+    if (t.channel !== channel || !t.permissions.includes("publish")) return { eventId: null, eventTimestamp: null, errors: [{ message: "bad token" }] };
+    liveUpdates.push({ channel, payload, claims: t.claims });
+    return { eventId: String(liveUpdates.length), eventTimestamp: String(Date.now()) };
+  },
+};
+useTransport(fakeRealtime);
 
 const respond = (status, body) => {
   const text = body === undefined ? "" : JSON.stringify(body);

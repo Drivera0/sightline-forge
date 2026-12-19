@@ -27,6 +27,7 @@ export { onIssueCommented } from './comment-trigger.js';
 import { onAssignmentStatus } from './backend/mission.js';
 import { getStatusCategory } from './backend/jira.js';
 import { coordinatorProposal } from './backend/propose.js';
+import { announce } from './backend/live.js';
 
 /**
  * Product event: an issue was updated in Jira. Only status changes on Sightline assignments matter.
@@ -47,7 +48,10 @@ export async function onIssueUpdated(event) {
     if (items.length && !moved) return { handled: false, why: 'not a status change' };
     if (!category && !moved) return { handled: false, why: 'not a status change' };
     if (!category) category = await getStatusCategory(issueKey);
-    return await onAssignmentStatus(projectKey, issueKey, category, { propose: () => coordinatorProposal(projectKey) });
+    const done = await onAssignmentStatus(projectKey, issueKey, category, { propose: () => coordinatorProposal(projectKey) });
+    // A team marked back on the board shows on every open page at once.
+    if (done?.handled) await announce(projectKey, 'board');
+    return done;
   } catch (e) {
     console.warn(`issue update not handled: ${e.message}`);
     return { handled: false, why: 'error', error: e.message };

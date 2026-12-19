@@ -10,6 +10,7 @@
  * Inputs come from the language model and can be wrong, so the project is checked against what the
  * signed-in user is allowed to see before anything is read or written.
  */
+import { announce } from './backend/live.js';
 import * as mission from './backend/mission.js';
 import { checkAccess, isConsentNeeded } from './backend/access.js';
 import * as jira from './backend/jira.js';
@@ -81,7 +82,10 @@ const action =
         }
         throw e;
       }
-      return await fn({ payload, projectKey, accountId });
+      const out = await fn({ payload, projectKey, accountId });
+      // A write approved in Rovo chat shows on every open page at once (best effort, never an error).
+      if (write) await announce(projectKey, name ?? 'agent');
+      return out;
     } catch (e) {
       console.error(e);
       // A write one of Sightline's rules refused: listed as held back. Other failures are not.

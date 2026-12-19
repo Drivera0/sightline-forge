@@ -315,6 +315,42 @@ export default function App() {
     };
   }, [data?.started]);
 
+  // Live updates: the backend says when the mission changed (a teammate's click, an approval in Rovo
+  // chat, a team marked back on the board), and the page reads it again at once. The poll above
+  // stays as the fallback. The token is renewed a minute before it runs out.
+  useEffect(() => {
+    if (!data?.started) return undefined;
+    let live = true;
+    let sub = null;
+    let renew = null;
+    let soon = null;
+    const onChange = () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => document.visibilityState === 'visible' && pollOnce.current(), 250);
+    };
+    const connect = async () => {
+      try {
+        const next = await subscribeLive(onChange);
+        sub?.unsubscribe();
+        if (!live) return next.unsubscribe();
+        sub = next;
+        const ms = next.expiresAt ? next.expiresAt * 1000 - Date.now() - 60000 : 10 * 60000;
+        renew = setTimeout(connect, Math.max(30000, Math.min(ms, 30 * 60000)));
+      } catch (e) {
+        console.warn(`Live updates off, polling instead: ${e?.message ?? e}`);
+        if (live) renew = setTimeout(connect, 5 * 60000);
+      }
+      return undefined;
+    };
+    connect();
+    return () => {
+      live = false;
+      clearTimeout(renew);
+      clearTimeout(soon);
+      sub?.unsubscribe();
+    };
+  }, [data?.started]);
+
   // The server releases drone sweep waves on its own clock: every read of the mission releases any
   // wave that is due. While a sweep is in flight this page only reads a little more often than the
   // 10-second poll, so detections appear as a live flight's would. Closing the page does not stall
