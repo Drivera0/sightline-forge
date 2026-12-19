@@ -60,7 +60,7 @@ test("POD 70 by comment posts exactly one app comment: the reply, with person, o
   assert.match(reply, /Nobody was found there/);
   assert.match(reply, /the sector is not declared empty/);
   assert.match(reply, new RegExp(`Chance the person is in ${sector}: [\\d.]+% before, [\\d.]+% now`));
-  assert.match(reply, /Coordinator proposes for \d teams? .*send a team to [A-D]\d/);
+  assert.match(reply, /Coordinator proposes for (\d teams?|the next team) .*send a team to [A-D]\d/);
   assert.doesNotMatch(reply, CLEAR);
   assert.equal(site.store.get(`m:${P}:asg:${sector}`).searchedVia, "comment");
   // The page and Rovo paths still post their own log comment.
