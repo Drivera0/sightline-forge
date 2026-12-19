@@ -3910,9 +3910,47 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 }
 @keyframes pop-in {
   from {
-    opacity: 0;
     transform: translateY(-4px);
   }
+}
+/* A quiet "How this is costed" / "How it works" link that opens a popover with the method. */
+.pop-btn.how-link {
+  font: inherit;
+  font-size: 12px;
+  color: var(--link);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.pop p,
+.pop ol,
+.pop ul {
+  margin: 0;
+}
+/* The map help glossary: plain words first, the field acronym small after them. */
+.glossary {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.glossary dt {
+  font-weight: var(--w-semibold);
+}
+.glossary dd {
+  margin: 0;
+  color: var(--text-2);
+}
+.acr {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+}
+.plan-reasons {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
 }
 
 /* ---------- the map's one "?" ---------- */

@@ -178,6 +178,20 @@ export function MapHelp({ data, layer }) {
     <Popover label="?" buttonClass="help-q" ariaLabel="About this map" align="end" title="How to read this map">
       <div className="map-help">
         <b>How to read this map</b>
+        <dl className="glossary" aria-label="Words used on this page">
+          <dt>
+            Chance person is here<abbr className="acr" title="Probability of area">POA</abbr>
+          </dt>
+          <dd>How likely the person is in a sector, from the starting map and every search since. The sectors add up to 100%.</dd>
+          <dt>
+            Searched so far<abbr className="acr" title="Probability of detection">POD</abbr>
+          </dt>
+          <dd>How well a sector has been searched: the chance the searching would have found the person if they were there. It never means a sector is empty.</dd>
+          <dt>
+            Chance a team finds them<abbr className="acr" title="Probability of success">POS</abbr>
+          </dt>
+          <dd>What one more search would be worth: chance the person is here times how well the team would search.</dd>
+        </dl>
         <ul className="help-legend">
           <li>
             <span className="dot" style={{ background: 'var(--review)' }} /> needs review

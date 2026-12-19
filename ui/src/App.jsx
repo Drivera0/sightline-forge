@@ -831,7 +831,7 @@ export default function App() {
 
   const moreItems = [
     { label: 'Handover', onSelect: openHandover, disabled: !free, title: 'What changed in the last hours, for the next search manager' },
-    { label: 'Export map', onSelect: () => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1)), title: 'Sectors, POA, POD, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool' },
+    { label: 'Export map', onSelect: () => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1)), title: 'Sectors with their chances and how well each was searched, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool' },
     ...(!found && !training ? [{ label: 'Import detections', onSelect: () => setImportDlg({ text: '', result: null }), title: "Add detections from any detector's output" }] : []),
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
@@ -895,7 +895,7 @@ export default function App() {
                     Chance person is here <b>{pct(sel.poa)}</b>
                   </span>
                   <span>
-                    Searched so far <b>{pct(sel.coverage)} POD</b>
+                    Searched so far <b>{pct(sel.coverage)}</b>
                   </span>
                   <span>
                     {detections.filter((d) => d.sector === sel.sector && d.decision === 'pending').length} to review here
@@ -973,7 +973,7 @@ export default function App() {
                 ) : (
                   <div className="hint">
                     {sel.assignment?.status === 'searched'
-                      ? `Last team searched at ${pct(sel.assignment.pod)} POD${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}. A sector can always be searched again.`
+                      ? `Last team searched it ${pct(sel.assignment.pod)} thoroughly${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}. A sector can always be searched again.`
                       : sel.assignment?.status === 'recalled'
                         ? 'The last team was recalled before a result was recorded. A sector can always be searched again.'
                         : 'No team has searched this sector yet.'}
@@ -1429,7 +1429,7 @@ export default function App() {
                     {d.teamsOut.map((t) => (
                       <li key={t.sector}>
                         Sector {t.sector}, <IssueLink k={t.issueKey} />, sent {ago(t.sentAt)}
-                        {t.backAndWaitingForPod ? ' · back, POD needed' : ''}
+                        {t.backAndWaitingForPod ? ' · back, result needed' : ''}
                       </li>
                     ))}
                   </ul>
@@ -1444,7 +1444,7 @@ export default function App() {
                       <tr>
                         <th>Sector</th>
                         <th>Chance person is here</th>
-                        <th>Searched (POD)</th>
+                        <th>Searched so far</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1485,7 +1485,7 @@ export default function App() {
       {exportDlg && (
         <Dialog title="Export the map for a map tool" onClose={() => setExportDlg(null)}>
           <p className="hint">
-            GeoJSON of the sectors (POA, POD so far, assignment and issue), the last known point, detections and reports. Import it into CalTopo, SARTopo or
+            GeoJSON of the sectors (chance the person is there, how well searched so far, assignment and issue), the last known point, detections and reports. Import it into CalTopo, SARTopo or
             any GIS tool to see the same numbers next to your team's own map. It is built in this page; nothing is sent anywhere.
           </p>
           <textarea className="import-box" readOnly value={exportDlg} aria-label="Mission GeoJSON" onFocus={(e) => e.target.select()} />

@@ -28,6 +28,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { call } from './api.js';
 import { Btn } from './panels.jsx';
+import Popover from './Popover.jsx';
 
 const STATUS_LABEL = {
   holds: 'Plan holds',
@@ -123,7 +124,13 @@ export default function PlanInsights({ refreshKey = '', teams = undefined, free 
             <div className="pi-section">
               <h3 className="pi-h">Cheapest search that would change the plan</h3>
               <p>{cheap ? cheap.says : 'No plan to test.'}</p>
-              {cheap?.assumptions ? <p className="pi-note">{cheap.assumptions}</p> : null}
+              {cheap?.assumptions ? (
+                <div className="pi-note">
+                  <Popover label="How this is costed" buttonClass="linklike how-link" ariaLabel="How the search times are costed">
+                    <p>{cheap.assumptions}</p>
+                  </Popover>
+                </div>
+              ) : null}
             </div>
             <div className="pi-section">
               <h3 className="pi-h">Searches the plan rests on</h3>

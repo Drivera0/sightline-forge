@@ -323,7 +323,7 @@ function Frame({ bare, title, sub, tools, className = '', bodyClass = 'body', ch
 function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
   if (!effort)
     return (
-      <Btn kind="ghost" onClick={() => setEffort({ s: '', w: '' })} title="Work out POD from track spacing and sweep width, and cross-check the team's estimate">
+      <Btn kind="ghost" onClick={() => setEffort({ s: '', w: '' })} title="Work out how well the sector was searched (POD) from track spacing and sweep width, and cross-check the team's estimate">
         From spacing…
       </Btn>
     );
@@ -337,7 +337,7 @@ function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
       </label>
       {check && (
         <span className="effort-out">
-          Coverage {Math.round(check.coverage * 100) / 100} → POD {pct(check.pod)}{' '}
+          Coverage {Math.round(check.coverage * 100) / 100} → {pct(check.pod)} searched{' '}
           <Btn disabled={disabled} onClick={onRecord}>
             Record {pct(check.pod)}
           </Btn>
@@ -370,7 +370,7 @@ export function PodRecorder({ s, busy, free, onRecord, prompt }) {
           busy={busy === `pod-${s.sector}`}
           disabled={!free}
           onClick={() => onRecord(s, pod, eff)}
-          title={check ? `Team estimate ${pct(pod)}; with the coverage figure the map uses ${pct(Math.min(pod, check.pod))}, the lower of the two` : `Record that ${s.sector} was searched at ${pct(pod)} POD`}
+          title={check ? `Team estimate ${pct(pod)}; with the coverage figure the map uses ${pct(Math.min(pod, check.pod))}, the lower of the two` : `Record that ${s.sector} was searched ${pct(pod)} thoroughly (POD)`}
         >
           {pct(pod)}
         </Btn>
@@ -420,7 +420,7 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
                         Team for <b>{it.sector}</b> is back <IssueLink k={it.issueKey} />: how thoroughly did they search?
                       </span>
                     </div>
-                    <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="POD:" />
+                    <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="How thorough:" />
                   </>
                 )}
                 {it.kind === 'lead' && (
@@ -564,13 +564,14 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </div>
           </div>
         </div>
-        {top.tieNote && <div className="note-line">{top.tieNote}</div>}
         <div className="act-line">
-          <Btn kind="primary" data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
+          {/* One orange button per card: while a plan is on show, its Assign all is the primary. */}
+          <Btn kind={plan?.plan?.length || shift?.writesToApprove?.length ? '' : 'primary'} data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
             Assign a team to {top.sector}
           </Btn>
           <Why label="Why this sector?">
             <p className="hint">{top.tieNote ? top.reason.replace(top.tieNote, '').trim() : top.reason}</p>
+            {top.tieNote && <p className="hint">{top.tieNote}</p>}
           </Why>
         </div>
         {altGroups(rest).map((g) =>
@@ -609,7 +610,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             <Btn data-qs="plan" busy={busy === 'plan'} disabled={!free} onClick={() => onPlan(teams, teamOpts())}>
               Plan {teams} teams
             </Btn>
-            <Btn busy={busy === 'shift'} disabled={!free} onClick={() => onShift(teams, teamOpts())} title="What to review first, where to send each team with its radio briefing, and teams back needing a POD. Writes nothing.">
+            <Btn busy={busy === 'shift'} disabled={!free} onClick={() => onShift(teams, teamOpts())} title="What to review first, where to send each team with its radio briefing, and teams back needing a result. Writes nothing.">
               Plan the shift
             </Btn>
           </div>
@@ -630,10 +631,8 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                 {plan.plan.map((r, i) => (
                   <li key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
                     <span className="n">{i + 1}</span>
-                    <div className="grow">
-                      <b>Sector {r.sector}</b> · {pct1(r.poaNow ?? r.poa)} chance here now
-                      {i > 0 ? ` · ${pct1(r.poa)} if the teams before find nobody` : ''} · {pct1(r.pos)} chance this team finds them
-                      {r.reason && <div className="note-line">{r.reason}</div>}
+                    <div className="grow" title={r.reason || undefined}>
+                      <b>Sector {r.sector}</b> · {pct1(r.poaNow ?? r.poa)} here · {pct1(r.pos)} this team finds them
                     </div>
                     <span className="cum" title="Chance the person is found by the plan up to this team">
                       {pct1(r.cumulativePos)}
@@ -647,12 +646,20 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
               {plan.teamAdvice?.length > 0 && <TeamAdvice lines={plan.teamAdvice} />}
               <Why label="How are they ranked?">
                 <p className="hint">
-                  Picks are ranked by the chance a team finds the person, at {pct1(plan.teamPod)} POD. Each later pick&apos;s numbers assume the teams
-                  before it find nobody; that raises them but does not change the order.
+                  Picks are ranked by the chance a team finds the person, assuming each team searches {pct1(plan.teamPod)} thoroughly (POD). The
+                  number on the right is the running total for the plan so far.
                 </p>
+                <ol className="hint plan-reasons">
+                  {plan.plan.map((r, i) => (
+                    <li key={r.sector}>
+                      <b>{r.sector}</b>
+                      {i > 0 ? ` (${pct1(r.poa)} chance here if the teams before find nobody)` : ''}: {r.reason || `${pct1(r.pos)} chance this team finds them.`}
+                    </li>
+                  ))}
+                </ol>
               </Why>
               <div className="plan-actions">
-                <Btn kind="primary" busy={busy === 'assign-plan'} disabled={!free} onClick={onAssignPlan}>
+                <Btn kind={shift?.writesToApprove?.length ? '' : 'primary'} busy={busy === 'assign-plan'} disabled={!free} onClick={onAssignPlan}>
                   Assign all {plan.plan.length}
                 </Btn>
                 <Btn kind="ghost" onClick={onClearPlan}>
@@ -701,8 +708,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
               <li key={p.sector} onMouseEnter={() => onHover(p.sector)} onMouseLeave={() => onHover(null)}>
                 <span className="n">{p.team}</span>
                 <div className="grow">
-                  <b>Sector {p.sector}</b> · {p.chanceHereNow} chance here now
-                  {p.team > 1 ? ` · ${p.chanceHereIfEarlierFindNobody} if the teams before find nobody` : ''} · {p.chanceThisTeamFindsThemIfEarlierFindNobody} chance this team finds them
+                  <b>Sector {p.sector}</b> · {p.chanceHereNow} here · {p.chanceThisTeamFindsThemIfEarlierFindNobody} this team finds them
                   {p.radioBriefing && <div className="note-line">Radio: {p.radioBriefing}</div>}
                 </div>
                 <span className="cum" title="Chance the person is found by the plan up to this team">
@@ -720,7 +726,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
             <p className="hint">Picks are ranked by the chance a team finds the person; each later pick&apos;s numbers assume the teams before it find nobody, which does not change the order. Radio briefings quote the chance here now.</p>
           </Why>
         )}
-        <h4>Teams back, needing a POD</h4>
+        <h4>Teams back, needing a result</h4>
         {shift.teamsBack.length ? (
           <ul className="shift-list">
             {shift.teamsBack.map((t) => (
@@ -730,7 +736,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
             ))}
           </ul>
         ) : (
-          <p className="hint">No team is back waiting for a POD.</p>
+          <p className="hint">No team is back waiting for a result.</p>
         )}
       </Disclosure>
       <p className="note-line">{shift.nothingWritten}</p>
@@ -1088,7 +1094,7 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
           <div className="needs-quiet">No team in the field. Assign one from Needs you now or the map.</div>
         ) : (
           <ul className="team-list">
-            {out.map((s) => {
+            {out.map((s, _i, all) => {
               const a = s.assignment;
               const back = !!a.returned;
               const isOpen = open === s.sector;
@@ -1112,15 +1118,15 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
                   </div>
                   <div className="team-act">
                     {!data.found && (
-                      <Btn kind={`${back && !isOpen ? 'primary' : ''} sm`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.sector)} title="Team back: record how thoroughly it searched (30, 50, 70 or 90% POD, or from track spacing)">
-                        {isOpen ? 'Close' : 'Record POD'}
+                      <Btn kind={`${back && !isOpen && all.find((x) => x.assignment.returned)?.sector === s.sector ? 'primary' : ''} sm`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.sector)} title="Team back: record how thoroughly it searched (30, 50, 70 or 90% POD, or from track spacing)">
+                        {isOpen ? 'Close' : 'Record result'}
                       </Btn>
                     )}
                     <IssueLink k={a.issueKey} />
                   </div>
                   {isOpen && !data.found && (
                     <div className="team-pop">
-                      <PodRecorder s={s} busy={busy} free={free} onRecord={(...args) => (setOpen(null), onRecord(...args))} prompt="Searched at POD:" />
+                      <PodRecorder s={s} busy={busy} free={free} onRecord={(...args) => (setOpen(null), onRecord(...args))} prompt="How thorough:" />
                     </div>
                   )}
                 </li>
@@ -1132,7 +1138,7 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
           <div className="team-done" aria-label="Sectors searched">
             <span className="muted">Searched</span>
             {done.map((s) => (
-              <button key={s.sector} type="button" className="chip" onClick={() => onSelect(s.sector)} title={`Searched at ${pct(s.assignment.pod)} POD, nobody found. Show on the map.`}>
+              <button key={s.sector} type="button" className="chip" onClick={() => onSelect(s.sector)} title={`Searched ${pct(s.assignment.pod)} thoroughly, nobody found. Show on the map.`}>
                 {s.sector} · {pct(s.assignment.pod)}
               </button>
             ))}
@@ -1514,7 +1520,7 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
     { go: 'assign', label: 'Assign a team', done: data.sectors.some((s) => s.assignment), hint: 'In Where to search next, click Assign a team.' },
     {
       go: 'pod',
-      label: 'Record a search result (POD)',
+      label: 'Record a search result',
       done: data.sectors.some((s) => s.assignment?.status === 'searched'),
       hint: 'When a team is back, pick how thoroughly it searched: 30, 50, 70 or 90%.',
     },
@@ -1812,7 +1818,7 @@ export function StrategyCard({ data: given, bare }) {
           ))}
           {half('sightline') != null && <circle className="dot sl" cx={x(half('sightline'))} cy={y(data.curves.sightline[half('sightline') - 1])} r="3.5" />}
         </svg>
-        <div className="strategy-axis">teams sent, POD {Math.round((data.teamPod ?? 0.6) * 100)}% each</div>
+        <div className="strategy-axis">teams sent, each searching {Math.round((data.teamPod ?? 0.6) * 100)}% thoroughly</div>
         <div className="strategy-legend">
           {STRATEGY_LINES.map((s) => (
             <div key={s.key} className={`strategy-row ${s.cls}`}>

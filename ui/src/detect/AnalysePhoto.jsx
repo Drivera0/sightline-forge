@@ -11,6 +11,7 @@ import { readExifGps } from './exif.js';
 import { hitsToDetectionsCsv, MAX_ADD, DEFAULT_THRESHOLD } from './geometry.js';
 import { sectorCentre } from '../../../src/lib/scenario.js';
 import { sectorLabels } from '../../../src/lib/searchmap.js';
+import Popover from '../Popover.jsx';
 import './detect.css';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -228,10 +229,15 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
         <h3 id="detect-title" className="detect-title">Analyse a photo</h3>
         <p className="detect-privacy">Runs in your browser; the photo is not uploaded.</p>
       </div>
-      <p className="hint detect-hint">
-        Choose an aerial photo, or try the sample. A person detector runs on this page and marks possible people. Its output needs a person to review: it misses
-        people and marks things that are not people.
-      </p>
+      <div className="hint detect-hint">
+        Marks possible people for you to check.{' '}
+        <Popover label="How it works" buttonClass="linklike how-link" ariaLabel="How the photo detector works">
+          <p className="hint">
+            Choose an aerial photo, or try the sample. A person detector runs on this page and marks possible people. Its output needs a person to review: it
+            misses people and marks things that are not people.
+          </p>
+        </Popover>
+      </div>
 
       <div className="detect-row">
         {/* A real file input with a visible label: keyboard, screen readers and test tools all reach it. */}
