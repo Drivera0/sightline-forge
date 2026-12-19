@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames, call } from './api.js';
-import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts } from './format.js';
+import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst } from './format.js';
 import { Num } from './motion.js';
 import { podFromEffort } from '../../src/lib/searchmap.js';
 
@@ -346,7 +346,7 @@ export function PodRecorder({ s, busy, free, onRecord, prompt }) {
   }
   const eff = check ? { spacingM: check.spacingM, sweepWidthM: check.sweepWidthM } : null;
   return (
-    <div className="podrow">
+    <div className="podrow" data-qs="pod">
       <span>{prompt ?? (s.assignment.returned ? 'Marked done in Jira. How thoroughly did they search:' : 'Team back? How thoroughly did they search:')}</span>
       {POD_CHOICES.map((pod) => (
         <Btn
@@ -375,7 +375,7 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
       <header>
         <h2 id="needs-h">Needs you now</h2>
         <span className="spacer" />
-        <Btn kind="ghost" busy={busy === 'todo'} disabled={!free} onClick={onFullList} title="Everything that needs doing, most urgent first, including teams out longer than expected">
+        <Btn kind="ghost" data-qs="todo" busy={busy === 'todo'} disabled={!free} onClick={onFullList} title="Everything that needs doing, most urgent first, including teams out longer than expected">
           Full to-do list
         </Btn>
       </header>
@@ -441,13 +441,13 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
 }
 
 /** The top recommendation, with the numbers behind it, and two alternatives. */
-export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, shift, onShift, onAssignShift, onClearShift, callout, who, ask }) {
+export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, shift, onShift, onAssignShift, onClearShift, callout, who, ask, openPlan = 0, calm = false }) {
   const [top, ...rest] = data.recommendations;
   const [teams, setTeams] = useState(3);
   const [planOpen, setPlanOpen] = useState(false);
   useEffect(() => {
-    if (plan || shift) setPlanOpen(true);
-  }, [plan, shift]);
+    if (plan || shift || openPlan) setPlanOpen(true);
+  }, [plan, shift, openPlan]);
   if (data.found) return null;
   // Shown for a few seconds after a team's result is recorded: what that search did to the map.
   const note = callout ? (
@@ -463,7 +463,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
   ) : null;
   if (!top) {
     return (
-      <section className="card">
+      <section className="card" id="next-move" tabIndex={-1}>
         <header>
           <h2>Where to search next</h2>
         </header>
@@ -474,7 +474,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
     );
   }
   return (
-    <section className="card">
+    <section className="card" id="next-move" tabIndex={-1}>
       <header>
         <h2>Where to search next</h2>
         <span className="spacer" />
@@ -510,7 +510,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         </div>
         <p className="hint">{top.reason}</p>
         <div>
-          <Btn kind="primary" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
+          <Btn kind="primary" data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
             Assign a team to {top.sector}
           </Btn>
         </div>
@@ -537,14 +537,14 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                 </button>
               ))}
             </div>
-            <Btn busy={busy === 'plan'} disabled={!free} onClick={() => onPlan(teams)}>
+            <Btn data-qs="plan" busy={busy === 'plan'} disabled={!free} onClick={() => onPlan(teams)}>
               Plan {teams} teams
             </Btn>
             <Btn busy={busy === 'shift'} disabled={!free} onClick={() => onShift(teams)} title="What to review first, where to send each team with its radio briefing, and teams back needing a POD. Writes nothing.">
               Plan the shift
             </Btn>
           </div>
-          {shift && <ShiftPlan shift={shift} busy={busy} free={free} onHover={onHover} onAssign={onAssignShift} onClear={onClearShift} />}
+          {shift && <ShiftPlan shift={shift} busy={busy} free={free} onHover={onHover} onAssign={onAssignShift} onClear={onClearShift} calm={calm} />}
           {plan && (
             <>
               <ol className="plan-list">
@@ -590,7 +590,8 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
  * the teams' sectors with a radio briefing each, teams back needing a POD, and Assign all, which
  * creates the planned assignments through the same path as Plan several teams.
  */
-function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear }) {
+function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
+  const [details, setDetails] = useState(!calm);
   if (!shift.plan) {
     return (
       <div className="shift-plan">
@@ -604,49 +605,41 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear }) {
       <p>
         <b>Shift plan.</b> {shift.summary}
       </p>
-      <h4>Review first</h4>
-      {shift.reviewFirst.length ? (
-        <ul className="shift-list">
-          {shift.reviewFirst.map((d) => (
-            <li key={d.id}>
-              <b>{d.id}</b> <IssueLink k={d.issueKey} /> · {d.why}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="hint">Nothing is waiting for review.</p>
-      )}
-      <h4>Teams</h4>
-      {shift.plan.length ? (
-        <ol className="plan-list">
-          {shift.plan.map((p) => (
-            <li key={p.sector} onMouseEnter={() => onHover(p.sector)} onMouseLeave={() => onHover(null)}>
-              <span className="n">{p.team}</span>
-              <div className="grow">
-                <b>Sector {p.sector}</b> · {p.chanceThisTeamFindsThem} chance this team finds them
-                {p.radioBriefing && <div className="note-line">Radio: {p.radioBriefing}</div>}
-              </div>
-              <span className="cum" title="Chance the person is found by the plan up to this team">
-                {p.chanceFoundByPlanSoFar}
-              </span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
-      )}
-      <h4>Teams back, needing a POD</h4>
-      {shift.teamsBack.length ? (
-        <ul className="shift-list">
-          {shift.teamsBack.map((t) => (
-            <li key={t.issueKey}>
-              Sector <b>{t.sector}</b> <IssueLink k={t.issueKey} />: record how thoroughly they searched.
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="hint">No team is back waiting for a POD.</p>
-      )}
+      <Disclosure id="shift-details" label="Review list, teams with radio briefings, teams back" open={details} onToggle={() => setDetails((o) => !o)}>
+        <h4>Review first</h4>
+        {shift.reviewFirst.length ? <ReviewFirst items={shift.reviewFirst} /> : <p className="hint">Nothing is waiting for review.</p>}
+        <h4>Teams</h4>
+        {shift.plan.length ? (
+          <ol className="plan-list">
+            {shift.plan.map((p) => (
+              <li key={p.sector} onMouseEnter={() => onHover(p.sector)} onMouseLeave={() => onHover(null)}>
+                <span className="n">{p.team}</span>
+                <div className="grow">
+                  <b>Sector {p.sector}</b> · {p.chanceThisTeamFindsThem} chance this team finds them
+                  {p.radioBriefing && <div className="note-line">Radio: {p.radioBriefing}</div>}
+                </div>
+                <span className="cum" title="Chance the person is found by the plan up to this team">
+                  {p.chanceFoundByPlanSoFar}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
+        )}
+        <h4>Teams back, needing a POD</h4>
+        {shift.teamsBack.length ? (
+          <ul className="shift-list">
+            {shift.teamsBack.map((t) => (
+              <li key={t.issueKey}>
+                Sector <b>{t.sector}</b> <IssueLink k={t.issueKey} />: record how thoroughly they searched.
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="hint">No team is back waiting for a POD.</p>
+        )}
+      </Disclosure>
       <p className="note-line">{shift.nothingWritten}</p>
       <div className="plan-actions">
         {shift.writesToApprove.length > 0 && (
@@ -659,6 +652,34 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear }) {
         </Btn>
       </div>
     </div>
+  );
+}
+
+function ReviewFirst({ items }) {
+  const { groups, barely } = groupReviewFirst(items);
+  return (
+    <>
+      <ul className="shift-list">
+        {groups.map((g) =>
+          g.items.length > 1 ? (
+            <li key={g.key}>
+              {g.items.map((d, i) => (
+                <React.Fragment key={d.id}>
+                  {i > 0 && ', '}
+                  <b>{d.id}</b> <IssueLink k={d.issueKey} />
+                </React.Fragment>
+              ))}
+              : each {g.effect}.
+            </li>
+          ) : (
+            <li key={g.key}>
+              <b>{g.items[0].id}</b> <IssueLink k={g.items[0].issueKey} /> · {g.items[0].why}
+            </li>
+          ),
+        )}
+      </ul>
+      {barely && <p className="hint">Reviews would barely change the map now.</p>}
+    </>
   );
 }
 
@@ -751,7 +772,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
             <div className="q">{report ? 'Is this a credible lead?' : 'Is this a person?'}</div>
             <div className="decide">
               {answers.map(([decision, label, key, cls]) => (
-                <Btn key={decision} kind={cls} keyHint={key} busy={deciding === `${current.id}:${decision}`} disabled={!current.issueKey} onClick={() => onDecide(current, decision)}>
+                <Btn key={decision} kind={cls} keyHint={key} data-qs={decision === 'confirmed' ? 'review' : undefined} busy={deciding === `${current.id}:${decision}`} disabled={!current.issueKey} onClick={() => onDecide(current, decision)}>
                   {label}
                 </Btn>
               ))}
@@ -1052,17 +1073,17 @@ export function AgentLog({ log, bare }) {
   );
 }
 
-/** First-run guide: the four things worth trying, ticking off as they happen. */
+/** First-run guide: the steps worth trying, ticking off as they happen. */
 const QUICKSTART_KEY = 'sightline.quickstart.hidden';
 // Forge iframes can block storage, so every access is guarded; without it the guide just shows again.
-const readHidden = () => {
+export const readQuickStartHidden = () => {
   try {
     return window.localStorage.getItem(QUICKSTART_KEY) === '1';
   } catch {
     return false;
   }
 };
-const writeHidden = () => {
+export const writeQuickStartHidden = () => {
   try {
     window.localStorage.setItem(QUICKSTART_KEY, '1');
   } catch {
@@ -1071,18 +1092,18 @@ const writeHidden = () => {
 };
 
 /**
- * Quick start: seven steps that tick themselves from the mission, with the next one highlighted and
- * a line saying where to click. The Rovo step is a tip: it ticks when the Search Coordinator agent was
- * asked (the backend records data.agentAskedAt) or when the Full to-do list (the same list) was opened, and it
- * is never what holds up the guide. Planning ticks from data.plannedAt, so it survives a reload. Once the
- * person is found and the after-action report exists, the guide stays away even if a tip was skipped.
+ * Quick start: seven steps that tick themselves from the mission. The Rovo step is a tip: it ticks when
+ * the Search Coordinator agent was asked (the backend records data.agentAskedAt) or when the Full to-do
+ * list (the same list) was opened, and it is never what holds up the guide. Planning ticks from
+ * data.plannedAt, so it survives a reload. Each step has a `go` key: the page scrolls to that step's
+ * control and highlights it. Returns { steps, next, doneCount, finished, active }; `active` is true
+ * while the guide is still leading, which is when the page keeps secondary panels folded.
  */
-export function Goals({ data, wroteReport, planned, askedTodo }) {
-  const [hidden, setHidden] = useState(readHidden);
-  const [open, setOpen] = useState(false);
+export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
   const training = data.kind === 'training';
   const steps = [
     {
+      go: 'review',
       label: training ? 'Review a detection' : 'Review a detection or report',
       done: data.detections.some((d) => d.decision !== 'pending'),
       hint: data.detections.length
@@ -1091,31 +1112,40 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
           ? 'Detections arrive with the drone sweep; answer them in Review.'
           : 'Use Report a sighting or clue, or Import detections, then answer it in Review.',
     },
-    { label: 'Assign a team', done: data.sectors.some((s) => s.assignment), hint: 'In Where to search next, click Assign a team.' },
+    { go: 'assign', label: 'Assign a team', done: data.sectors.some((s) => s.assignment), hint: 'In Where to search next, click Assign a team.' },
     {
+      go: 'pod',
       label: 'Record a search result (POD)',
       done: data.sectors.some((s) => s.assignment?.status === 'searched'),
-      hint: 'Use Needs you now when a team is back, or click a sector with a team out on the map, then pick how thoroughly it was searched.',
+      hint: 'When a team is back, pick how thoroughly it searched: 30, 50, 70 or 90%.',
     },
-    { label: 'Plan several teams', done: !!(planned || data.plannedAt), hint: 'In Where to search next, open Plan several teams, pick 2 to 4 and click Plan.' },
+    { go: 'plan', label: 'Plan several teams', done: !!(planned || data.plannedAt), hint: 'In Where to search next, open Plan several teams, pick 2 to 4 and click Plan.' },
     {
+      go: 'ask',
       label: 'Ask Rovo “What needs doing now?”',
       done: !!(askedTodo || data.agentAskedAt),
       tip: true,
-      hint: 'Open Rovo chat, pick the Search Coordinator agent and ask. This ticks once the agent has been asked, or when you open the Full to-do list under Needs you now, which shows the same list.',
+      hint: 'Ask the Search Coordinator in Rovo chat. This ticks once the agent has been asked, or when you open the Full to-do list under Needs you now, which shows the same list.',
     },
-    { label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
-    { label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Open More at the top and click Write after-action report.' },
+    { go: 'found', label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
+    { go: 'report', label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report on the banner, or in More at the top.' },
   ];
   // The tip step only leads while nothing after it is done, so skipping it never stalls the guide.
   const next = steps.findIndex((s, i) => !s.done && !(s.tip && steps.slice(i + 1).some((x) => x.done)));
   const doneCount = steps.filter((s) => s.done).length;
   const finished = !!data.found && !!(wroteReport || data.report);
-  if (hidden || finished || next === -1) return null;
-  const hide = () => {
-    writeHidden();
-    setHidden(true);
-  };
+  return { steps, next, doneCount, finished, active: !hidden && !finished && next !== -1 };
+}
+
+/**
+ * The quick start strip: progress, and the one next step as a button that scrolls to its control and
+ * highlights it for a moment (`onGo(step.go)`). The full list is one click away.
+ */
+export function Goals({ qs, onHide, onGo }) {
+  const [open, setOpen] = useState(false);
+  if (!qs.active) return null;
+  const { steps, next, doneCount } = qs;
+  const step = steps[next];
   return (
     <section className="qs-strip" aria-labelledby="qs-title">
       <div className="qs-line">
@@ -1126,14 +1156,17 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
         <span className="qs-meter" aria-hidden="true">
           <i style={{ width: `${(doneCount / steps.length) * 100}%` }} />
         </span>
-        <span className="qs-next" aria-live="polite" title={steps[next].hint}>
-          <b>Next:</b> {steps[next].label}
+        <button type="button" className="qs-go" onClick={() => onGo(step.go)} aria-describedby="qs-next-hint">
+          <span className="qs-go-k">Next</span> {step.label} <span aria-hidden="true">→</span>
+        </button>
+        <span className="qs-next" id="qs-next-hint" aria-live="polite">
+          {step.hint}
         </span>
         <span className="spacer" />
-        <button className="qs-hide" aria-expanded={open} aria-controls="qs-body" onClick={() => setOpen((o) => !o)}>
-          {open ? "Hide steps" : "Show steps"}
+        <button type="button" className="qs-hide" aria-expanded={open} aria-controls="qs-body" onClick={() => setOpen((o) => !o)}>
+          {open ? 'Hide steps' : 'All steps'}
         </button>
-        <button className="qs-hide" onClick={hide} aria-label="Hide the quick start guide" title="Hide the quick start guide">
+        <button type="button" className="qs-hide" onClick={onHide} aria-label="Hide the quick start guide" title="Hide the quick start guide. The page then shows every panel open.">
           Hide
         </button>
       </div>
@@ -1141,9 +1174,9 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
         <div id="qs-body">
           <ol className="qs-steps">
             {steps.map((s, i) => (
-              <li key={s.label} className={`qs-step${s.done ? " done" : i === next ? " next" : ""}${s.tip ? " qs-tip" : ""}`} aria-current={i === next ? "step" : undefined}>
+              <li key={s.label} className={`qs-step${s.done ? ' done' : i === next ? ' next' : ''}${s.tip ? ' qs-tip' : ''}`} aria-current={i === next ? 'step' : undefined}>
                 <span className="qs-mark" aria-hidden="true">
-                  {s.done ? "\u2713" : i + 1}
+                  {s.done ? '\u2713' : i + 1}
                 </span>
                 <span className="qs-label">
                   {s.label}
@@ -1152,11 +1185,28 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
               </li>
             ))}
           </ol>
-          <p className="qs-hint">
-            <b>Next:</b> {steps[next].hint}
-          </p>
         </div>
       )}
+    </section>
+  );
+}
+
+/**
+ * A folded panel while the quick start leads: its title and one line saying what is inside, with a
+ * button that opens it. Keeps the first screen to the map, Needs you now, Review and Where to search next.
+ */
+export function Folded({ id, title, what, onOpen }) {
+  return (
+    <section className="card folded" id={id} tabIndex={-1} aria-labelledby={`${id}-h`}>
+      {/* The whole row opens it with a click; the button is the keyboard and screen-reader control. */}
+      <div className="folded-row" onClick={onOpen}>
+        <h2 id={`${id}-h`}>{title}</h2>
+        <span className="muted">{what}</span>
+        <span className="spacer" />
+        <button type="button" className="btn ghost folded-open" aria-expanded={false} aria-label={`Show ${title}: ${what}`} onClick={(e) => { e.stopPropagation(); onOpen(); }}>
+          Show <span aria-hidden="true">▸</span>
+        </button>
+      </div>
     </section>
   );
 }
@@ -1263,7 +1313,7 @@ export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRec
             Report <IssueLink k={report.issueKey} />
           </span>
         )}
-        <Btn kind={report || teamsOut > 0 ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
+        <Btn data-qs="report" kind={report || teamsOut > 0 ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
           {report ? 'Write it again' : 'Write after-action report'}
         </Btn>
       </div>

@@ -23,6 +23,10 @@ import {
   Detections,
   Timeline,
   Goals,
+  Folded,
+  quickStart,
+  readQuickStartHidden,
+  writeQuickStartHidden,
   Toasts,
   Dialog,
   IssueLink,
@@ -45,6 +49,27 @@ const jumpTo = (id) => {
   el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
   el.focus({ preventScroll: true });
 };
+
+/**
+ * Take the user to a control and make it obvious for a moment: scroll it to the middle, give it (or the
+ * first enabled button inside it) the keyboard, and pulse an outline for about two seconds. Returns
+ * false when the element is missing or not rendered, so the caller can try a fallback.
+ */
+const spotlight = (el) => {
+  if (!el || !el.getClientRects().length) return false;
+  el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  const target = el.matches('button, a, input, select, textarea, [tabindex]') ? el : el.querySelector('button:not(:disabled)') ?? el;
+  if (target === el && !el.matches('button, a, input, select, textarea, [tabindex]')) el.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+  el.classList.remove('qs-spot');
+  void el.offsetWidth; // restart the pulse if it is already running
+  el.classList.add('qs-spot');
+  setTimeout(() => el.classList.remove('qs-spot'), 2200);
+  return true;
+};
+
+/** Where each quick start step's control is, then a fallback if that control is not on the page. */
+const QS_FALLBACK = { review: 'review-card', assign: 'next-move', pod: 'map-card', plan: 'next-move', ask: 'todo', found: 'found', report: 'more' };
 
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
@@ -85,6 +110,11 @@ export default function App() {
   const [insightsTab, setInsightsTab] = useState(null); // 'score' | 'strategy'; null = the default for the mission
   const [recordTab, setRecordTab] = useState('sectors'); // Mission record: 'sectors' | 'detections' | 'log'
   const [detFilter, setDetFilter] = useState('all'); // filter in Mission record > Detections and reports
+  // While the quick start leads, secondary panels start folded so the first screen stays calm.
+  const [qsHidden, setQsHidden] = useState(readQuickStartHidden);
+  const [recordAll, setRecordAll] = useState(false); // Mission record: show every tab while the quick start leads
+  const [insightsOpen, setInsightsOpen] = useState(false); // Insights unfolded while the quick start leads
+  const [openPlan, setOpenPlan] = useState(0); // bumped to open Plan several teams from the quick start
   const releasing = useRef(false);
   const prev = useRef(null);
   const seq = useRef(0);
@@ -156,27 +186,44 @@ export default function App() {
   const acting = useRef(false);
   acting.current = !!busy || !!deciding;
   const idle = { get current() { return !acting.current && !releasing.current; } };
+  const lastPoll = useRef(0);
+  const pollOnce = useRef(null);
+  pollOnce.current = async () => {
+    if (!idle.current) return;
+    lastPoll.current = Date.now();
+    const before = prev.current?.events?.[0]?.at ?? '';
+    const order = ++asked.current;
+    try {
+      const fresh = await call('getMission');
+      if (!idle.current) return; // the user acted meanwhile: their own refresh will follow
+      const news = (fresh?.events ?? []).filter((e) => e.at > before);
+      apply(fresh, news.length > 0, order);
+      if (news.length && before) {
+        const e = news[0]; // events are newest first
+        toast(`Updated from Jira: ${e.what}${news.length > 1 ? ` (and ${news.length - 1} more)` : ''}.`, e.issueKey ? { issueKey: e.issueKey } : undefined);
+      }
+    } catch {
+      // A missed poll is harmless; the next one tries again.
+    }
+  };
   useEffect(() => {
     if (!data?.started) return undefined;
-    const t = setInterval(async () => {
-      if (document.visibilityState !== 'visible' || !idle.current) return;
-      const before = prev.current?.events?.[0]?.at ?? '';
-      const order = ++asked.current;
-      try {
-        const fresh = await call('getMission');
-        if (!idle.current) return; // the user acted meanwhile: their own refresh will follow
-        const news = (fresh?.events ?? []).filter((e) => e.at > before);
-        apply(fresh, news.length > 0, order);
-        if (news.length && before) {
-          const e = news[0]; // events are newest first
-          toast(`Updated from Jira: ${e.what}${news.length > 1 ? ` (and ${news.length - 1} more)` : ''}.`, e.issueKey ? { issueKey: e.issueKey } : undefined);
-        }
-      } catch {
-        // A missed poll is harmless; the next one tries again.
-      }
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') pollOnce.current();
     }, 10000);
-    return () => clearInterval(t);
-  }, [data?.started, apply, toast]);
+    // Coming back to the page (from Rovo chat, the board or another tab) reads the mission at once, so
+    // a write approved elsewhere shows without waiting for the next poll.
+    const back = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastPoll.current > 1500) pollOnce.current();
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
+  }, [data?.started]);
 
   // The server releases drone sweep waves on its own clock: every read of the mission releases any
   // wave that is due. While a sweep is in flight this page only reads a little more often than the
@@ -527,6 +574,27 @@ export default function App() {
   const score = training && data.scorecard ? data.scorecard : null;
   const insights = insightsTab ?? (score ? 'score' : 'strategy');
   const busyMenu = ['handover', 'aar', 'reset'].includes(busy);
+  const qs = quickStart(data, { wroteReport, planned: tried.plan, askedTodo: tried.todo, hidden: qsHidden });
+  const calm = qs.active; // fold Insights, the extra Mission record tabs and the shift plan details
+  const showInsights = !calm || insightsOpen || insightsTab !== null;
+  const showAllRecord = !calm || recordAll || recordTab !== 'sectors';
+  const agentWrites = data.agentLog?.entries?.length ?? 0;
+
+  /** The quick start's call to action: open what the step needs, then scroll to its control and highlight it. */
+  const goTo = (key) => {
+    if (key === 'pod' && !document.querySelector('[data-qs="pod"]')) {
+      const out = data.sectors.find((s) => s.assignment && s.assignment.status !== 'searched' && s.assignment.status !== 'recalled');
+      if (out) setSelSector(out.sector);
+    }
+    if (key === 'plan') setOpenPlan((n) => n + 1);
+    setTimeout(() => {
+      const fb = QS_FALLBACK[key];
+      if (spotlight(document.querySelector(`[data-qs="${key}"]`))) return;
+      if (spotlight(document.querySelector(`[data-qs="${fb}"]`))) return;
+      if (fb === 'more') return spotlight(document.querySelector('.menu-wrap > button'));
+      spotlight(document.getElementById(fb));
+    }, 60);
+  };
 
   /** Where each count in the status line takes you. */
   const onJump = (what) => {
@@ -584,7 +652,7 @@ export default function App() {
           )}
           <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
           {!found && (
-            <Btn kind="success" busy={busy === 'found'} disabled={!free} onClick={openFound}>
+            <Btn kind="success" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
               Person found
             </Btn>
           )}
@@ -613,7 +681,14 @@ export default function App() {
           </div>
         </div>
       )}
-      <Goals data={data} wroteReport={wroteReport} planned={tried.plan} askedTodo={tried.todo} />
+      <Goals
+        qs={qs}
+        onGo={goTo}
+        onHide={() => {
+          writeQuickStartHidden();
+          setQsHidden(true);
+        }}
+      />
 
       <div className="cols main">
         <section className="card" id="map-card" tabIndex={-1} aria-labelledby="map-h">
@@ -864,6 +939,8 @@ export default function App() {
             onShift={makeShift}
             onAssignShift={assignShift}
             onClearShift={() => setShift(null)}
+            openPlan={openPlan}
+            calm={calm}
             who={
               <WhoCanGoFold
                 assignmentsKey={`${data.teamsSent ?? ''}|${data.sectors
@@ -874,7 +951,7 @@ export default function App() {
               />
             }
             ask={
-              <div className="ask-row">
+              <div className="ask-row" data-qs="ask">
                 <AskCoordinator prompt="What needs doing now?" onOpened={() => setTried((x) => ({ ...x, todo: true }))}>
                   Ask the Coordinator: what needs doing now?
                 </AskCoordinator>
@@ -896,49 +973,78 @@ export default function App() {
               onChange={setRecordTab}
               tabs={[
                 { key: 'sectors', label: 'Sectors' },
-                { key: 'detections', label: `Detections and reports ${detections.length}` },
-                { key: 'log', label: 'Decision log' },
+                ...(showAllRecord
+                  ? [
+                      { key: 'detections', label: `Detections and reports ${detections.length}` },
+                      { key: 'log', label: 'Decision log' },
+                    ]
+                  : []),
               ]}
             />
           </header>
+          {!showAllRecord && (
+            <button
+              type="button"
+              className="fold-line"
+              aria-expanded={false}
+              onClick={() => {
+                setRecordAll(true);
+                setTimeout(() => document.getElementById('record-tab-detections')?.focus(), 0);
+              }}
+            >
+              Also in the record: Detections and reports ({detections.length}) and the Decision log <span aria-hidden="true">▸</span>
+            </button>
+          )}
           <TabPanel id="record" k="sectors" value={recordTab}>
             <Sectors bare data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />
           </TabPanel>
-          <TabPanel id="record" k="detections" value={recordTab}>
+          <TabPanel id="record" k="detections" value={showAllRecord ? recordTab : 'sectors'}>
             <Detections bare data={data} selectedId={current?.id} onSelect={setSelId} filter={detFilter} setFilter={setDetFilter} />
           </TabPanel>
-          <TabPanel id="record" k="log" value={recordTab}>
+          <TabPanel id="record" k="log" value={showAllRecord ? recordTab : 'sectors'}>
             <Timeline bare events={data.events} />
           </TabPanel>
         </section>
-        <section className="card" id="insights" tabIndex={-1} aria-labelledby="insights-h">
-          <header>
-            <h2 id="insights-h">Insights</h2>
-            <span className="spacer" />
-            <Tabs
-              id="insights"
-              label="Insights"
-              value={insights}
-              onChange={setInsightsTab}
-              tabs={[
-                ...(score ? [{ key: 'score', label: 'Training score' }] : []),
-                { key: 'strategy', label: 'Does re-ranking help?' },
-                { key: 'agent', label: `Agent log${data.agentLog?.entries?.length ? ` ${data.agentLog.entries.length}` : ''}` },
-              ]}
-            />
-          </header>
-          {score && (
-            <TabPanel id="insights" k="score" value={insights}>
-              <Scorecard bare score={score} onSelect={setSelId} />
+        {showInsights ? (
+          <section className="card" id="insights" tabIndex={-1} aria-labelledby="insights-h">
+            <header>
+              <h2 id="insights-h">Insights</h2>
+              <span className="spacer" />
+              <Tabs
+                id="insights"
+                label="Insights"
+                value={insights}
+                onChange={setInsightsTab}
+                tabs={[
+                  ...(score ? [{ key: 'score', label: 'Training score' }] : []),
+                  { key: 'strategy', label: 'Does re-ranking help?' },
+                  { key: 'agent', label: `Agent log${data.agentLog?.entries?.length ? ` ${data.agentLog.entries.length}` : ''}` },
+                ]}
+              />
+            </header>
+            {score && (
+              <TabPanel id="insights" k="score" value={insights}>
+                <Scorecard bare score={score} onSelect={setSelId} />
+              </TabPanel>
+            )}
+            <TabPanel id="insights" k="strategy" value={insights}>
+              <StrategyCard bare />
             </TabPanel>
-          )}
-          <TabPanel id="insights" k="strategy" value={insights}>
-            <StrategyCard bare />
-          </TabPanel>
-          <TabPanel id="insights" k="agent" value={insights}>
-            <AgentLog bare log={data.agentLog} />
-          </TabPanel>
-        </section>
+            <TabPanel id="insights" k="agent" value={insights}>
+              <AgentLog bare log={data.agentLog} />
+            </TabPanel>
+          </section>
+        ) : (
+          <Folded
+            id="insights"
+            title="Insights"
+            what={`${score ? 'Training score, ' : ''}Does re-ranking help? and the Agent log${agentWrites ? ` (${agentWrites})` : ''}`}
+            onOpen={() => {
+              setInsightsOpen(true);
+              setTimeout(() => document.getElementById('insights')?.focus({ preventScroll: true }), 0);
+            }}
+          />
+        )}
       </div>
 
       <div className="footer-row">

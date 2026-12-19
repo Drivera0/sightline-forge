@@ -124,3 +124,31 @@ export function teamWords(a, pctFn = pct) {
   if (a.status === 'recalled') return 'recalled';
   return a.returned ? 'team back, result needed' : 'team out';
 }
+
+/** A reviewFirst line's map effect, parsed from the resolver's `why` ("Not a person moves C2 from 9.2% to 9.1%, ..."). */
+const EFFECT = /^Not a person moves (\S+) from ([\d.]+)% to ([\d.]+)%/;
+
+/**
+ * The shift plan's "Review first" list. Items whose Not a person call has the same effect are one
+ * line ("D-27, D-26, D-30: each “Not a person” moves C2 from 9.2% to 9.1%"). When even the largest
+ * change is under half a percentage point (and every item is a photo), it says so: reviewing now would
+ * barely move the map.
+ */
+export function groupReviewFirst(items) {
+  const groups = [];
+  let largest = null; // largest drop in percentage points among items with a parsed effect
+  let allPhotos = true; // a field report has no such effect: marked credible, it reorders the map
+  for (const d of items) {
+    const m = EFFECT.exec(d.why ?? '');
+    if (!m) allPhotos = false;
+    if (m) {
+      const drop = Number(m[2]) - Number(m[3]);
+      largest = largest == null ? drop : Math.max(largest, drop);
+    }
+    const key = m ? m[0] : `id:${d.id}`;
+    const g = groups.find((x) => x.key === key);
+    if (g) g.items.push(d);
+    else groups.push({ key, effect: m ? m[0].replace(/^Not a person/, '“Not a person”') : null, items: [d] });
+  }
+  return { groups, barely: allPhotos && largest != null && largest < 0.5 };
+}

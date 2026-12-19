@@ -2879,3 +2879,102 @@ html[data-color-mode='dark'] .menu button.danger {
 .table.agent-log tbody tr {
   cursor: default;
 }
+
+/* ---------- calm first screen: quick start call to action, folded panels ---------- */
+.qs-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--w-semibold);
+  cursor: pointer;
+}
+.qs-go:hover {
+  background: var(--hover);
+}
+.qs-go:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.qs-go-k {
+  color: var(--accent);
+}
+.qs-line .qs-next {
+  flex: 1 1 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+/* The control the quick start just pointed to: a short outline pulse. */
+.qs-spot {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  animation: qs-spot 0.7s ease-out 3;
+}
+@keyframes qs-spot {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+.card.folded {
+  padding: 0;
+}
+.folded-row {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+.folded-row:hover {
+  background: var(--hover);
+  border-radius: var(--radius);
+}
+.folded-row h2 {
+  font-size: 14px;
+  font-weight: var(--w-semibold);
+}
+.folded-row .muted {
+  font-size: 12.5px;
+}
+.folded-row .spacer {
+  flex: 1;
+}
+.fold-line {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 0 16px 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.fold-line:hover {
+  background: var(--hover);
+}
+.fold-line:focus-visible,
+.folded-open:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .qs-spot {
+    animation: none;
+  }
+}
