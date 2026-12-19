@@ -4144,3 +4144,72 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 .replay.past .replay-what {
   color: var(--text);
 }
+
+/* ---------- What would change the plan (PlanInsights.jsx) ---------- */
+.plan-insights .body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  font-size: 13px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.plan-insights .body p,
+.plan-insights .body li {
+  overflow-wrap: anywhere;
+}
+.plan-insights .pi-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.plan-insights .pi-section + .pi-section {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+}
+.plan-insights .pi-h {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: var(--w-semibold);
+  color: var(--text-2);
+}
+.plan-insights .pi-note {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--text-3);
+}
+.plan-insights .pi-foot {
+  margin-top: calc(-1 * var(--s1));
+}
+.plan-insights .pi-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.plan-insights .pi-list li > span {
+  margin-right: var(--s2);
+}
+.plan-insights .pi-list li .btn,
+.plan-insights .pi-list li button {
+  margin-top: var(--s1);
+  max-width: 100%;
+  white-space: normal;
+}
+.plan-insights .plan-check {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.plan-insights > header .btn,
+.plan-insights > header button {
+  white-space: nowrap;
+}

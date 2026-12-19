@@ -119,37 +119,43 @@ export default function PlanInsights({ refreshKey = '', teams = undefined, free 
         ) : null}
         {data && !data.message ? (
           <>
-            <h3>Searches the plan rests on</h3>
-            {frag.length ? (
-              <ul>
-                {frag.map((f) => (
-                  <li key={`${f.sector}-${f.issueKey}`}>
-                    {f.says}{' '}
-                    {f.verifyWrite ? (
-                      <Btn kind="ghost" disabled={!free} busy={busy === f.sector} onClick={() => write(f.sector, f.verifyWrite.inputs)} aria-label={`Create a verification search of ${f.sector}`}>
-                        Verify this search
-                      </Btn>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">{data.fragilityLine}</p>
-            )}
-            <h3>Cheapest search that would change the plan</h3>
-            <p>{cheap ? cheap.says : 'No plan to test.'}</p>
-            {cheap?.assumptions ? <p className="muted">{cheap.assumptions}</p> : null}
-            <h3>Questions that change the plan</h3>
-            {qs.length ? (
-              <ol>
-                {qs.map((q) => (
-                  <li key={q.ask}>{q.says}</li>
-                ))}
-              </ol>
-            ) : (
-              <p className="muted">{data.questionsLine}</p>
-            )}
-            <p className="muted">{data.nothingWritten}</p>
+            <div className="pi-section">
+              <h3 className="pi-h">Cheapest search that would change the plan</h3>
+              <p>{cheap ? cheap.says : 'No plan to test.'}</p>
+              {cheap?.assumptions ? <p className="pi-note">{cheap.assumptions}</p> : null}
+            </div>
+            <div className="pi-section">
+              <h3 className="pi-h">Searches the plan rests on</h3>
+              {frag.length ? (
+                <ul className="pi-list">
+                  {frag.map((f) => (
+                    <li key={`${f.sector}-${f.issueKey}`}>
+                      <span>{f.says}</span>
+                      {f.verifyWrite ? (
+                        <Btn kind="ghost" disabled={!free} busy={busy === f.sector} onClick={() => write(f.sector, f.verifyWrite.inputs)} aria-label={`Create a verification search of ${f.sector}`}>
+                          Verify this search
+                        </Btn>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">{data.fragilityLine}</p>
+              )}
+            </div>
+            <div className="pi-section">
+              <h3 className="pi-h">Questions that change the plan</h3>
+              {qs.length ? (
+                <ol className="pi-list">
+                  {qs.map((q) => (
+                    <li key={q.ask}>{q.says}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="muted">{data.questionsLine}</p>
+              )}
+            </div>
+            {data.nothingWritten ? <p className="pi-note pi-foot">{data.nothingWritten}</p> : null}
           </>
         ) : null}
         {done ? <p role="status">{done}</p> : null}
