@@ -15,15 +15,20 @@ export function missionGeoJSON(data, now = new Date()) {
     return pt(p.lat, p.lon);
   };
   const maxPoa = Math.max(...data.sectors.map((s) => s.poa), 1e-9);
+  // A mission started from CalTopo or SARTopo segments exports each segment's own outline, so the
+  // file goes back onto the same map with the chance and search so far on every segment.
+  const segments = Object.fromEntries((data.map.segments ?? []).map((g) => [g.sector, g]));
   const sectors = data.sectors.map((s) => {
-    const b = sectorBox(n, s.sector);
+    const seg = segments[s.sector];
+    const b = seg ? null : sectorBox(n, s.sector);
     const a = s.assignment;
     const status = !a ? 'not assigned' : a.status === 'searched' ? `searched at ${pct(a.pod)} POD` : a.status === 'recalled' ? 'recalled after the person was found' : a.returned ? 'team back, result needed' : 'team out';
     return {
       type: 'Feature',
-      geometry: { type: 'Polygon', coordinates: [[corner(b.x, b.y), corner(b.x + b.w, b.y), corner(b.x + b.w, b.y + b.w), corner(b.x, b.y + b.w), corner(b.x, b.y)]] },
+      geometry: seg ? seg.geometry : { type: 'Polygon', coordinates: [[corner(b.x, b.y), corner(b.x + b.w, b.y), corner(b.x + b.w, b.y + b.w), corner(b.x, b.y + b.w), corner(b.x, b.y)]] },
       properties: {
-        title: `Sector ${s.sector}`,
+        title: seg ? s.sector : `Sector ${s.sector}`,
+        ...(seg ? { class: 'Shape', areaKm2: Number(seg.areaKm2.toFixed(3)) } : {}),
         description: `Chance the person is here (POA) ${pct(s.poa)}. Searched so far ${pct(s.coverage)} POD. ${status}${a?.issueKey ? ` (${a.issueKey})` : ''}.`,
         sector: s.sector,
         poa: Number(s.poa.toFixed(4)),
@@ -56,8 +61,9 @@ export function missionGeoJSON(data, now = new Date()) {
   let found = [];
   if (data.found) {
     const det = data.found.detectionId && data.detections.find((d) => d.id === data.found.detectionId);
-    const b = sectorBox(n, data.found.sector);
-    const at = det ? pt(det.lat, det.lon) : corner(b.x + b.w / 2, b.y + b.w / 2);
+    const seg = segments[data.found.sector];
+    const b = det || seg ? null : sectorBox(n, data.found.sector);
+    const at = det ? pt(det.lat, det.lon) : seg ? pt(seg.centre.lat, seg.centre.lon) : corner(b.x + b.w / 2, b.y + b.w / 2);
     found = [{ type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { title: `Person found${det ? ` at ${det.id}` : ` in sector ${data.found.sector}`}`, description: data.found.note ?? '', 'marker-color': '#00875a' } }];
   }
   return {

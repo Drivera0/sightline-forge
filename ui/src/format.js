@@ -60,6 +60,53 @@ export const sectorBox = (n, label) => {
   return { x: c / n, y: r / n, w: 1 / n };
 };
 
+/**
+ * A mission started from CalTopo or SARTopo segments (data.map.segments): each segment's outline as an
+ * SVG path on the map's 0..1000 viewBox, its rings as map fractions (for hit tests), the point its
+ * label sits on, and its bounding box. Null for a grid mission.
+ */
+export function segmentShapes(map) {
+  if (!map?.segments?.length) return null;
+  const f1 = (v) => (v * 1000).toFixed(1);
+  return Object.fromEntries(
+    map.segments.map((s) => {
+      const polys = s.geometry.type === 'Polygon' ? [s.geometry.coordinates] : s.geometry.coordinates;
+      const rings = polys.map((rs) => rs.map((ring) => ring.map(([lon, lat]) => toXY(map.grid, lat, lon))));
+      const d = rings
+        .flat()
+        .map((r) => `M${r.map(([x, y]) => `${f1(x)} ${f1(y)}`).join(' L')} Z`)
+        .join(' ');
+      const outer = rings.map((rs) => rs[0]).flat();
+      const xs = outer.map((p) => p[0]);
+      const ys = outer.map((p) => p[1]);
+      const box = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+      return [s.sector, { d, rings, centre: toXY(map.grid, s.centre.lat, s.centre.lon), box, areaKm2: s.areaKm2 }];
+    }),
+  );
+}
+
+const inRingXY = (x, y, ring) => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+
+/** The segment under a point of the map (fractions 0..1), or null outside every segment. */
+export function segmentAt(shapes, fx, fy) {
+  for (const [label, s] of Object.entries(shapes)) {
+    if (fx < s.box.x || fx > s.box.x + s.box.w || fy < s.box.y || fy > s.box.y + s.box.h) continue;
+    if (s.rings.some(([outer, ...holes]) => inRingXY(fx, fy, outer) && !holes.some((h) => inRingXY(fx, fy, h)))) return label;
+  }
+  return null;
+}
+
+/** A segment name shortened to `max` characters with an ellipsis, for labels on the map. */
+export const shortName = (name, max = 16) => (name.length > max ? `${name.slice(0, max - 1).trimEnd()}\u2026` : name);
+
 /** Words and colour class for a decision, by source. */
 export function decisionInfo(d) {
   const report = d.source === 'report';
@@ -198,7 +245,7 @@ export function statusParts(c, { minutes = null, found = null } = {}) {
  * the sector. `features` is data.map.scenarioFeatures ([{ kind, points: [[lat, lon]] }]).
  */
 export function sectorFeatureWords(grid, n, features, sector) {
-  if (!features?.length) return '';
+  if (!features?.length || !n) return '';
   const b = sectorBox(n, sector);
   const inside = ([fx, fy]) => fx >= b.x && fx < b.x + b.w && fy >= b.y && fy < b.y + b.w;
   const kinds = [];

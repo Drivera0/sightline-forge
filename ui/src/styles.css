@@ -4365,3 +4365,53 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 .plan-insights > header button {
   white-space: nowrap;
 }
+
+/* Segments from CalTopo or SARTopo: outlines always visible, and long segment names fit. */
+.segment-hit {
+  stroke: var(--map-ink);
+  stroke-opacity: 0.55;
+  stroke-width: 1.75;
+  stroke-linejoin: round;
+}
+.segment-hit.hover,
+.segment-hit.sel,
+.segment-hit.best,
+.segment-hit:focus-visible {
+  stroke-opacity: 1;
+}
+.plan-mark path {
+  fill: none;
+  stroke: var(--map-ink);
+  stroke-width: 3;
+  stroke-dasharray: 10 7;
+  vector-effect: non-scaling-stroke;
+}
+.team-sector {
+  width: auto;
+  min-width: 36px;
+  max-width: 10em;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sector-name {
+  display: inline-block;
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.chip {
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.segments-field textarea {
+  width: 100%;
+  min-height: 5.5em;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+}

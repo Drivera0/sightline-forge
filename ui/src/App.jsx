@@ -700,7 +700,12 @@ export default function App() {
           busy={busy}
           totalWaves={data.totalWaves}
           onTraining={() => run('start', () => call('startTraining'), false)}
-          onLive={(form) => run('live', () => call('startLive', form), false)}
+          onLive={(form) =>
+            run('live', () => call('startLive', form), false).then((r) => {
+              // Segments from CalTopo or SARTopo: say how many became sectors, and what was left out or renamed.
+              if (r?.segments) toast([`${r.segments} segments imported as sectors.`, ...(r.segmentNotes ?? [])].join(' '));
+            })
+          }
           onSample={() => run('sample', () => call('startSample'), false)}
         />
       </div>

@@ -1045,7 +1045,7 @@ export function Sectors({ data, selected, onSelect, onHover, bare }) {
             {shown.map((s) => (
               <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
                 <td>
-                  <b>{s.sector}</b>
+                  <b className="sector-name" title={s.sector}>{s.sector}</b>
                 </td>
                 <td>
                   <div className="bar">
@@ -1233,7 +1233,7 @@ export function SectorsMini({ data, selected, onSelect, onHover }) {
               return (
                 <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
                   <td>
-                    <b>{s.sector}</b>
+                    <b className="sector-name" title={s.sector}>{s.sector}</b>
                   </td>
                   <td className="num">{pct(s.poa)}</td>
                   <td className="num">{s.coverage > 0 ? pct(s.coverage) : <span className="muted">–</span>}</td>
