@@ -380,8 +380,8 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
 
           {onAdd && (
             <div className="detect-row">
-              <button type="button" className="btn primary" onClick={add} disabled={disabled || adding || !position || !chosen.length}>
-                {adding ? 'Adding…' : `Add ${plural(Math.min(chosen.length, MAX_ADD), 'hit')} to the mission`}
+              <button type="button" className="btn primary" onClick={add} disabled={disabled || adding || added?.ok || !position || !chosen.length}>
+                {adding ? 'Adding…' : added?.ok ? 'Added to the mission' : `Add ${plural(Math.min(chosen.length, MAX_ADD), 'hit')} to the mission`}
               </button>
               <span className="hint">
                 {!position

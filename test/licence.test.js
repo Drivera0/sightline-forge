@@ -43,6 +43,6 @@ test("README matches what ships: detector weights reused, detector runs on live 
   assert.ok(!readme.includes("Sightline does not run a detector itself"));
   assert.ok(!readme.includes("Person detection on new photos is not part of this app"));
   assert.match(readme, /## Licence/);
-  assert.match(readme, /not yet checked live in Jira/i);
+  assert.match(readme, /Checked live in Jira on Dec 18, 2026/);
   assert.ok(!read("docs/PRIVACY.md").includes("Person detection on new photos is not part of this app"));
 });
