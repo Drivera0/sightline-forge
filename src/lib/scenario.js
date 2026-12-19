@@ -418,7 +418,11 @@ export function validateConsensus(input, labels = gridLabels(LIMITS.sectorsPerSi
   return { planners, shares };
 }
 
-export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, consensus, segments }) {
+/**
+ * `sectorsPerSide` is stored with each real mission when it starts (see mission.startLive), so a
+ * mission keeps its layout when the default changes. Missions started before it was stored used 4.
+ */
+export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, consensus, segments, sectorsPerSide = LIMITS.sectorsPerSide }) {
   if (Array.isArray(segments) && segments.length) return buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus });
   const n = LIMITS.cellsPerSide;
   const cellM = (2 * radiusM) / n;
@@ -440,7 +444,7 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
   // distance prior, so the chance still leans towards the last known point within each sector.
   const shares = consensus?.shares;
   if (shares) {
-    const sps = LIMITS.sectorsPerSide;
+    const sps = sectorsPerSide;
     const secOf = (i) => String.fromCharCode(65 + Math.floor((Math.floor(i / n) * sps) / n)) + String(Math.floor(((i % n) * sps) / n) + 1);
     const sums = {};
     raw.forEach((v, i) => { sums[secOf(i)] = (sums[secOf(i)] ?? 0) + v; });
@@ -453,7 +457,7 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
     name,
     lkp: { lat, lon },
     grid,
-    sectorsPerSide: LIMITS.sectorsPerSide,
+    sectorsPerSide,
     prior: raw.map((v) => (v / total) * inside),
     params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}), ...(useRings && ringSource ? { ringSource } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
   };

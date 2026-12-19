@@ -189,6 +189,25 @@ test("grid missions keep their layout: no segment fields, 25 sectors A1 to E5", 
   assert.equal(resolveSector(4, "E1"), null, "the training mission's 4 x 4 grid has no row E");
 });
 
+test("a real mission keeps the layout it started with: 5 x 5 stored now, 4 x 4 for one started before", async () => {
+  const site = install("LAY");
+  const P = site.projectKey;
+  await mission.startLive(P, "user-1", { name: "Layout", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 });
+  const key = `m:${P}`;
+  const stored = site.store.get(key);
+  assert.equal(stored.geo.sectorsPerSide, 5, "the layout is stored with the mission");
+  let m = await mission.getMission(P);
+  assert.equal(m.sectors.length, 25);
+  assert.equal(m.recommendations[0].sector, "C3");
+  // A mission started before the layout was stored has no sectorsPerSide: it stays on 4 x 4, so its
+  // recorded searches keep their squares.
+  const { sectorsPerSide: _gone, ...oldGeo } = stored.geo;
+  site.store.set(key, { ...stored, geo: oldGeo });
+  m = await mission.getMission(P);
+  assert.equal(m.sectors.length, 16);
+  assert.ok(m.sectors.some((s) => s.sector === "D4") && !m.sectors.some((s) => s.sector === "E5"));
+});
+
 test("sector names resolve in any case, and errors list the segment names", () => {
   const L = layoutOf(buildScenario(validateMissionInput(FORM)));
   assert.equal(resolveSector(L, "seg 2 LAKE shore"), "Seg 2 Lake shore");

@@ -42,7 +42,7 @@ import { parseTrack, trackCredit, sectorSummary, sampleTrackGpx } from '../lib/t
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
 import { lpbBasis } from '../lib/lpb.js';
-import { buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
+import { LIMITS, buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 import { readHeldBack, heldBackKey } from './heldback.js';
@@ -246,11 +246,16 @@ async function load(projectKey) {
 
 const scenarioCache = new Map();
 /** Grid, prior, sectors and (for training) sweep waves of a mission. */
+const LEGACY_SECTORS_PER_SIDE = 4;
+
 function scenarioOf(mission) {
   if (mission.kind !== 'live') return { ...training, kind: 'training' };
   const cacheKey = JSON.stringify(mission.geo);
   if (!scenarioCache.has(cacheKey)) {
-    scenarioCache.set(cacheKey, { ...buildScenario(mission.geo), kind: 'live', simulatedPath: false, waves: [], detections: [] });
+    // A mission keeps the sector layout it started with: 4 x 4 for missions started before the layout
+    // was stored with the mission (Dec 19, 2026), the stored value after.
+    const geo = { ...mission.geo, sectorsPerSide: mission.geo.sectorsPerSide ?? LEGACY_SECTORS_PER_SIDE };
+    scenarioCache.set(cacheKey, { ...buildScenario(geo), kind: 'live', simulatedPath: false, waves: [], detections: [] });
   }
   return scenarioCache.get(cacheKey);
 }
@@ -1451,7 +1456,10 @@ export async function startTraining(projectKey, accountId) {
 
 /** Start a real mission from the last known point and search area the manager entered. */
 export async function startLive(projectKey, accountId, input) {
-  const geo = validateMissionInput(input);
+  const valid = validateMissionInput(input);
+  // The grid layout is stored with the mission, so a later change of the default never moves the
+  // sectors of a mission already running.
+  const geo = valid.segments ? valid : { ...valid, sectorsPerSide: LIMITS.sectorsPerSide };
   // Segments from CalTopo or SARTopo: build the map once now, so a file that cannot be mapped is
   // refused here rather than on the first read.
   if (geo.segments) buildScenario(geo);
