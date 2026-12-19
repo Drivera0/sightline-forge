@@ -16,12 +16,6 @@ export {
   planShift,
   markPersonFound,
   writeAfterActionReport,
-  createAssignmentMcp,
-  recordDecisionMcp,
-  recordSearchResultMcp,
-  markPersonFoundMcp,
-  reportSightingMcp,
-  writeAfterActionReportMcp,
 } from './rovo.js';
 export { onNudgeSchedule } from './nudge-trigger.js';
 export { onIssueCommented } from './comment-trigger.js';

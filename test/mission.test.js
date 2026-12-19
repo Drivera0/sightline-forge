@@ -558,6 +558,32 @@ test("two requests to assign the same sector at once create one assignment", asy
   assert.equal(m.sectors.find((s) => s.sector === "C3").assignment.status, "open");
 });
 
+test("two results for the same assignment at once record one search and post one comment", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const { issueKey } = await mission.createAssignment(P, "C3", ME);
+  const before = site.issues.get(issueKey).comments.length;
+  // A click in the panel and a Rovo approval for the same team, at the same moment.
+  const results = await Promise.allSettled([
+    mission.completeAssignment(P, issueKey, 0.7, ME),
+    mission.completeAssignment(P, issueKey, 0.5, "user-2", "rovo"),
+  ]);
+  const ok = results.filter((r) => r.status === "fulfilled");
+  const refused = results.filter((r) => r.status === "rejected");
+  assert.equal(ok.length, 1);
+  assert.equal(refused.length, 1);
+  assert.match(refused[0].reason.message, /being recorded by someone else|already recorded as searched/);
+  const posted = site.issues.get(issueKey).comments.slice(before).filter((c) => /as searched at/.test(String(c)));
+  assert.equal(posted.length, 1, "one Sightline comment");
+  const rec = site.store.get(`m:${P}:asg:C3`);
+  assert.equal(rec.status, "searched");
+  assert.equal(rec.pod, ok[0] === results[0] ? 0.7 : 0.5, "the stored POD is the winner's");
+  assert.ok(![...site.store.keys()].some((k) => k.includes(":result:")), "the claim is released");
+  // A later result for the same issue is refused plainly.
+  await assert.rejects(mission.completeAssignment(P, issueKey, 0.9, ME), /already recorded as searched/);
+});
+
 test("training score: a label stays hidden until someone decides, then the review is scored against it", async () => {
   const site = fresh();
   const P = site.projectKey;

@@ -3,9 +3,9 @@
  *
  * Read actions (GET) give the agent live mission data to reason over. Write actions (CREATE, UPDATE)
  * change the mission; Rovo chat shows the person an approval card before each one runs, so the agent
- * proposes and a person decides. The same tools are offered to outside MCP clients (rovo:mcp) through
- * their own handlers, recorded as via 'mcp': such a client confirms in its own way. Every action also
- * has a button in the app, so nothing depends on Rovo.
+ * proposes and a person decides. Outside MCP clients (rovo:mcp) get the read actions only: the app
+ * cannot show such a client an approval card, so it writes nothing. Every action also has a button in
+ * the app, so nothing depends on Rovo.
  *
  * Inputs come from the language model and can be wrong, so the project is checked against what the
  * signed-in user is allowed to see before anything is read or written.
@@ -302,24 +302,16 @@ const writeAfterActionReportVia = (via) =>
 );
 
 /*
- * One handler per channel for every write. The Rovo agent's actions point at the plain handlers;
- * the rovo:mcp server's tools point at the *-mcp actions in manifest.yml, which call the Mcp handlers.
- * Forge's documented action payload has no field that says which of the two called a shared action,
- * so they are kept apart in the manifest instead. Rovo chat shows an approval card before each write; an
- * outside MCP client confirms in its own way, so its writes are stored with via 'mcp' and never
- * described as approved in Rovo.
+ * The write handlers, used by the Rovo agent only: Rovo chat shows an approval card before each one
+ * runs. The rovo:mcp server offers the read actions only, because the app cannot show an outside MCP
+ * client an approval card. The handlers still take a channel so records stored by earlier builds with
+ * via 'mcp' keep their wording.
  */
 export const createAssignment = createAssignmentVia('rovo');
-export const createAssignmentMcp = createAssignmentVia('mcp');
 export const recordDecision = recordDecisionVia('rovo');
-export const recordDecisionMcp = recordDecisionVia('mcp');
 export const recordSearchResult = recordSearchResultVia('rovo');
-export const recordSearchResultMcp = recordSearchResultVia('mcp');
 export const markPersonFound = markPersonFoundVia('rovo');
-export const markPersonFoundMcp = markPersonFoundVia('mcp');
 export const reportSighting = reportSightingVia('rovo');
-export const reportSightingMcp = reportSightingVia('mcp');
 export const writeAfterActionReport = writeAfterActionReportVia('rovo');
-export const writeAfterActionReportMcp = writeAfterActionReportVia('mcp');
 
 export { action };

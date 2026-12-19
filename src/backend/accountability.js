@@ -5,8 +5,8 @@
  *
  * Rovo chat shows the signed-in person an approval card before every write action runs, and the
  * action runs as that person, so each agent write is stored with that person's account id and
- * `via: 'rovo'`. The same tools called by an outside MCP client (the rovo:mcp server) run their own
- * handlers and are stored with `via: 'mcp'`: that client decides how to confirm, so those writes are
+ * `via: 'rovo'`. The rovo:mcp server is read-only now; writes an outside MCP client made in an earlier
+ * build are stored with `via: 'mcp'`: that client decided how to confirm, so those writes are
  * counted as requested by the person named, never as approved in Rovo.
  * A result or report a field team sends by commenting on its Jira issue is stored with the comment
  * author's account id and `via: 'comment'`. Anything else was done in the Sightline page.

@@ -174,7 +174,7 @@ this app.
 | Distance rings | On a real mission the manager can enter the distances within which 25%, 50%, 75% and 95% of subjects of this kind are found, from their own reference. Sightline ships no lost-person statistics. |
 | Pre-flight check | The start screen checks that you can browse, create and transition issues, that the project has a usable issue type and a Done status, and gives one fix for anything missing. |
 | Overdue reminders | An hourly job comments on the assignment of a team out over 3 hours with no result: one comment per assignment in each 3-hour window while the team stays out, none after the find. It also releases training sweep waves that fell due. |
-| Live page and layout | The page checks the mission every 10 seconds while open and idle, and again as soon as you come back to it (the page gets focus or its tab becomes visible), so a Rovo approval, a board drag or a teammate's review shows up with the map moving and a note. The header has a mission clock and a status line with counts; below it **Quick start**, the map, **Needs you now**, **Review**, **Where to search next**, **Mission record** (Sectors, Detections and reports, Decision log) and **Insights**. While the quick start is unfinished the page stays calm: **Insights**, the extra **Mission record** tabs and the details of a shift plan are folded behind one-line **Show** rows, and the quick start's **Next** button scrolls to the control for the next step and highlights it. Hiding the quick start opens everything. **More** holds Handover, Export map, Import detections, Write after-action report, and Reset or End mission. |
+| Live page and layout | The page checks the mission every 10 seconds while open and idle, and again as soon as you come back to it (the page gets focus or its tab becomes visible), so a Rovo approval, a board drag or a teammate's review shows up with the map moving and a note. The header has a mission clock and a status line with counts; below it **Quick start**, the map, **Needs you now**, **Review**, **Where to search next**, **Mission record** (Sectors, Detections and reports, Decision log) and **Insights**. While the quick start is unfinished the page stays calm: **Insights**, the extra **Mission record** tabs and the details of a shift plan are folded behind one-line **Show** rows, and the quick start's **Next** button scrolls to the control for the next step and highlights it. Hiding the quick start opens everything. **Focus mode** (on by default while the quick start leads) outlines the panel for the current step and dims the rest; dimmed panels stay clickable. Toggle it with **Show everything** / **Focus** on the quick start strip; the choice is remembered per browser (not yet checked live). **More** holds Handover, Export map, Import detections, Write after-action report, and Reset or End mission. |
 | Accountability | Review and result comments are posted as the person who acted; where Forge cannot act as them, the app posts with their name in the text. The decision log marks entries "(from a field team comment)" or "(through the Rovo agent)", and the report counts actions by channel and names who approved each agent action. |
 | Reusable pieces | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows. Two read actions are offered to Jira Automation (experimental, not checked live; refuses when the rule has no user); see [Using the Search Coordinator from Jira Automation](docs/AGENT_EVAL.md#using-the-search-coordinator-from-jira-automation). |
 
@@ -219,11 +219,10 @@ prompt tells the agent to use the actions and never invent numbers, to give its 
 wait for approval, and never to say that nobody is in an area. After each answer it suggests up to
 three follow-up questions built only from sectors, issue keys and numbers already in the answer.
 
-The same seventeen actions are also the seventeen tools of a `rovo:mcp` server, "Sightline search tools"
-(Preview; a site admin must turn it on). The eleven reads are shared; the six writes are separate MCP copies (names ending in `-mcp`) so the
-record says a write came through an outside MCP client, which decides how to confirm it, not Rovo's
-card; the app still checks the user's Jira permissions. Not yet checked live with an outside
-client.
+The eleven read actions are also the eleven tools of a read-only `rovo:mcp` server, "Sightline read-only tools"
+(Preview; a site admin must turn it on). It offers no write: the app cannot show an outside MCP client
+an approval card, so writes go only through Rovo chat (behind its card) or the page's buttons. The app
+still checks the user's Jira permissions on every read. Not yet checked live with an outside client.
 
 ## How it works
 
@@ -254,7 +253,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record: standard Jira tasks with labels and issue properties; no custom fields, issue
   types or project setup.
 
-**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 17 actions (23 `action` modules: the 17 plus MCP copies of the 6 writes); a `rovo:skill` (skills/search-theory); an `automation:actionProvider` offering `get-next-steps` and `get-situation` to Jira Automation (experimental, not checked live; refuses when the rule has no user); `trigger` modules on `avi:jira:updated:issue` and `avi:jira:commented:issue`; an hourly `scheduledTrigger`; an `llm` module (`field-report-reader`); and a `rovo:mcp` module ("Sightline search tools").
+**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 17 actions (17 `action` modules); a `rovo:skill` (skills/search-theory); an `automation:actionProvider` offering `get-next-steps` and `get-situation` to Jira Automation (experimental, not checked live; refuses when the rule has no user); `trigger` modules on `avi:jira:updated:issue` and `avi:jira:commented:issue`; an hourly `scheduledTrigger`; an `llm` module (`field-report-reader`); and a read-only `rovo:mcp` module ("Sightline read-only tools", the 11 read actions).
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members, for Who can go).
 
@@ -301,7 +300,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` runs 272 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` runs 281 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -353,11 +352,21 @@ search theory never declares an area empty and gave B2's POD (81.7%) and POA (2.
 assignees gave three separate approval cards, each showing the assignee's name, and created one
 assignment for each person; the page's **Plan the shift** button; and, on an assignment issue, the
 "Coordinator proposes" block in the reply to a `POD 70` comment and the `assign C1` comment command.
+The **Agent log** tab (Dec 18, 2026): on a fresh site it shows its empty state; on the demo site it
+lists the 5 writes made through the Rovo agent, each with the person who approved it and its issue.
+`plan-shift` through Rovo chat (row 15 of docs/AGENT_EVAL.md, rechecked on build 7f1b105): Rovo showed
+the plan's fixed-column table as given, with only "Chance here now" called the sector's POA.
+
+**Clean install on a second site** (Dec 18, 2026): a new free Jira site in dark theme, with a new Kanban
+project. Installed from the share link with no setup; the six pre-flight checks were green; then Start
+the training mission, review a detection, assign a team (the issue was created) and record 70% POD (the
+sector's chance dropped and the others rose). On build 7f1b105 the same site showed the loading state at
+once instead of a blank frame, and the dark-theme map.
 
 **Not yet checked live:** the
-`POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the **Agent log** tab, the
-keyboard map, the Jira Automation actions (experimental), and the `rovo:mcp` tools with an outside
-client. The unit tests cover their backend logic.
+`POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the keyboard map, the Jira
+Automation actions (experimental), the read-only `rovo:mcp` tools with an outside client, and, on the
+second site, Rovo, a user who is not a site admin, and Reset. The unit tests cover their backend logic.
 
 ## Limits
 

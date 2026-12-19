@@ -196,8 +196,8 @@ function dispatchesOf(a) {
 }
 /** How an action reached Sightline, for the decision log: nothing for the Sightline page itself. */
 // How each channel reads in comments and the decision log. 'rovo' is a Rovo agent action (Rovo chat
-// shows an approval card before each write); 'mcp' is the same tool called by an outside MCP client
-// (src/rovo.js, the *-mcp actions), which confirms in its own way, so it is never called "approved".
+// shows an approval card before each write); 'mcp' is a write an outside MCP client made in an earlier
+// build (the MCP server is read-only now). That client confirmed in its own way, so it is never called "approved".
 export const viaPhrase = (via) =>
   via === 'rovo' ? ' through the Rovo agent' : via === 'mcp' ? ' through an outside MCP client' : via === 'comment' ? ' from a field team comment' : '';
 const channelNote = (via) =>
@@ -1910,6 +1910,12 @@ export async function resolveAssignment(projectKey, ref) {
  * continuous and held at the mission's POD ceiling. With both, the map credits the LOWER of the two
  * (conservative: a sector is never credited with more searching than either figure supports), and
  * both are kept on the record and shown (src/lib/coverage.js).
+ *
+ * A result can arrive on two channels at once (a "POD 70" comment and a click in the panel, or a
+ * Rovo approval). As in createAssignment, a short claim record for this assignment issue, written
+ * and read back, lets only one of them go on; the status is checked only after the claim is held, and
+ * the record is read back after it is written, so only the writer whose result id is stored posts the
+ * Jira comment and moves the issue. The other gets "already recorded" and nothing is posted twice.
  */
 export async function completeAssignment(projectKey, issueKey, pod, accountId, via, { effort = null } = {}) {
   const teamGiven = pod != null && pod !== '' && !(effort && !(Number(pod) > 0));
@@ -1917,6 +1923,23 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   const prop = await jira.getIssueProperty(issueKey, PROPERTY);
   if (prop?.kind !== 'assignment') throw new Error('This issue is not a Sightline assignment.');
   const key = asgKey(projectKey, prop.sector);
+  const claimKey = `${key}:result:${issueKey}`;
+  const busyMsg = `A search result for sector ${prop.sector} is being recorded by someone else right now. Refresh to see it.`;
+  const held = await kvs.get(claimKey);
+  if (held && Date.now() - Date.parse(held.at) < ASSIGN_CLAIM_MS) throw new Error(busyMsg);
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  await kvs.set(claimKey, { token, at: new Date().toISOString() });
+  await settle();
+  if ((await kvs.get(claimKey))?.token !== token) throw new Error(busyMsg);
+  try {
+    return await completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, teamGiven, prop, key, token });
+  } finally {
+    // The claim expires on its own; a failed cleanup must not turn a recorded result into an error.
+    await kvs.delete(claimKey).catch((e) => console.warn(`claim cleanup failed: ${e.message}`));
+  }
+}
+
+async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, teamGiven, prop, key, token }) {
   const a = await kvs.get(key);
   const current = await kvs.get(missionKey(projectKey));
   if (current && a && !issueInMission(current, prop, a, issueKey)) throw new Error(EARLIER_MISSION_MESSAGE);
@@ -1928,7 +1951,10 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   const cross = check.podCoverage == null ? {} : { podTeam: check.podTeam, podCoverage: check.podCoverage, effort: check.effort };
   pod = check.pod;
   const at = new Date().toISOString();
-  await kvs.set(key, { ...a, status: 'searched', pod, ...cross, searchedBy: accountId, searchedAt: at, ...(via ? { searchedVia: via } : {}) });
+  await kvs.set(key, { ...a, status: 'searched', pod, ...cross, searchedBy: accountId, searchedAt: at, resultId: token, ...(via ? { searchedVia: via } : {}) });
+  // Only the writer whose result is stored answers on the issue, so a second writer that slipped
+  // past the claim never posts a second comment or transition.
+  if ((await kvs.get(key))?.resultId !== token) throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
   await Promise.all([
     // A result reported by a field team comment gets one answer on the issue: the reply that the
     // comment handler posts (it names the person, the change in chance and the next sector).

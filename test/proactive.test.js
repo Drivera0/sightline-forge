@@ -1,7 +1,7 @@
 /**
  * The coordinator on events (src/backend/propose.js): when a team result comes in from Jira, the one
  * reply Sightline already posts also proposes the next sector(s) and the top review item, and
- * "assign B3" in a comment acts on it. Also the MCP channel (via 'mcp') for the same write tools.
+ * "assign B3" in a comment acts on it. Also the read-only MCP server and records stored with via 'mcp' by earlier builds.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -203,21 +203,43 @@ test("assign on a sector that already has a team out says so; assign off a Sight
   assert.equal(site.issues.get(plain).comments.length, 0);
 });
 
+test("a POD 70 comment and a panel click at once record one search: one says recorded, the other nothing was recorded", async () => {
+  const site = fresh();
+  const { P, sector, issueKey } = await teamOut(site);
+  const before = site.issues.get(issueKey).comments.length;
+  const [byComment, byClick] = await Promise.allSettled([handleFieldComment(commentEvent(issueKey, "POD 70")), mission.completeAssignment(P, issueKey, 0.5, OTHER)]);
+  assert.equal(byComment.status, "fulfilled");
+  const commentWon = byComment.value.did === "search";
+  assert.equal(byClick.status === "fulfilled", !commentWon, "exactly one channel records");
+  if (!commentWon) assert.equal(byComment.value.did, "error");
+  else assert.match(byClick.reason.message, /being recorded by someone else|already recorded as searched/);
+  const rec = site.store.get(`m:${P}:asg:${sector}`);
+  assert.equal(rec.status, "searched");
+  assert.equal(rec.pod, commentWon ? 0.7 : 0.5);
+  const added = site.issues.get(issueKey).comments.slice(before).map(String);
+  assert.equal(added.filter((c) => /as searched at/.test(c)).length, 1, "one comment says the sector was recorded");
+});
+
 // ---------- the MCP channel ----------
 
-test("MCP writes are recorded as via 'mcp' and never described as approved in Rovo", async () => {
+test("MCP is read-only: rovo.js has no MCP write handlers", () => {
+  for (const k of Object.keys(rovo)) assert.ok(!k.endsWith("Mcp"), k);
+});
+
+// Earlier builds let MCP clients write and stored those records with via 'mcp'; they keep wording
+// that never calls them approved in Rovo.
+test("records stored with via 'mcp' by an earlier build are never described as approved in Rovo", async () => {
   const site = fresh();
   const P = site.projectKey;
   await mission.startTraining(P, ME);
   const target = (await mission.getMission(P)).recommendations[0].sector;
-  const a = await rovo.createAssignmentMcp({ projectKey: P, sector: target }, { accountId: ME });
-  assert.equal(a.created, true);
+  const a = await mission.createAssignment(P, target, ME, "mcp");
+  assert.ok(a.issueKey);
   assert.equal(site.store.get(`m:${P}:asg:${target}`).via, "mcp");
   const log = site.issues.get(a.issueKey).comments.at(-1);
   assert.match(log, /through an outside MCP client/);
   assert.doesNotMatch(log, /approved/);
-  const r = await rovo.recordSearchResultMcp({ projectKey: P, sector: target, pod: 70 }, { accountId: ME });
-  assert.equal(r.recorded, true);
+  await mission.completeAssignment(P, a.issueKey, 0.7, ME, "mcp");
   assert.equal(site.store.get(`m:${P}:asg:${target}`).searchedVia, "mcp");
 
   const m = await mission.getMission(P);

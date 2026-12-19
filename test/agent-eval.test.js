@@ -47,12 +47,8 @@ function manifestActions() {
   return { actions: out, agentActions, mcpTools };
 }
 
-/** One harmless payload per action, for checks that run every action; each write also runs as its MCP twin. */
-const PAYLOADS = (P) => {
-  const p = BASE_PAYLOADS(P);
-  for (const w of ["createAssignment", "recordDecision", "recordSearchResult", "reportSighting", "markPersonFound", "writeAfterActionReport"]) p[`${w}Mcp`] = p[w];
-  return p;
-};
+/** One harmless payload per action, for checks that run every action. */
+const PAYLOADS = (P) => BASE_PAYLOADS(P);
 const BASE_PAYLOADS = (P) => ({
   getSituation: { projectKey: P },
   getDetections: { projectKey: P },
@@ -267,16 +263,11 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions, mcpTools } = manifestActions();
   assert.equal(agentActions.length, 17);
-  // The MCP server's writes are their own action modules (key-mcp, handler nameMcp), so the app records via 'mcp'.
-  const mcpWrites = Object.keys(actions).filter((k) => k.endsWith("-mcp"));
-  assert.deepEqual(mcpWrites.map((k) => k.slice(0, -4)).sort(), agentActions.filter((k) => actions[k].verb !== "GET").sort(), "every agent write has an MCP twin");
-  for (const k of mcpWrites) {
-    const base = actions[k.slice(0, -4)];
-    assert.equal(actions[k].verb, base.verb, k);
-    assert.equal(actions[k].handler, `${base.handler}Mcp`, k);
-  }
-  assert.deepEqual([...mcpTools].sort(), agentActions.map((k) => (actions[k].verb === "GET" ? k : `${k}-mcp`)).sort(), "MCP tools: the agent's reads and the -mcp writes");
-  assert.deepEqual(Object.keys(actions).filter((k) => !k.endsWith("-mcp")).sort(), [...agentActions].sort(), "every other action module is on the agent");
+  // The MCP server is read-only: the app cannot show an outside MCP client an approval card, so it
+  // offers exactly the agent's GET actions and nothing that writes.
+  assert.deepEqual([...mcpTools].sort(), agentActions.filter((k) => actions[k].verb === "GET").sort(), "MCP tools: the agent's reads only");
+  assert.ok(mcpTools.every((k) => actions[k]?.verb === "GET"), "no MCP tool writes");
+  assert.deepEqual(Object.keys(actions).sort(), [...agentActions].sort(), "every action module is on the agent");
   const handlers = Object.values(actions).map((a) => a.handler);
   assert.deepEqual([...handlers].sort(), Object.keys(PAYLOADS(P)).sort(), "every action maps to a function in src/rovo.js");
 
