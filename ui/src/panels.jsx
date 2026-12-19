@@ -23,6 +23,23 @@ const rowKeys = (fn) => ({
   },
 });
 
+/**
+ * Long lists show their first `n` rows and a "Show all" button, instead of a fixed-height box with its
+ * own scrollbar (inside the Jira page's scrollbar that made two). Returns [rows to show, footer or null].
+ */
+export function useFirst(rows, n) {
+  const [all, setAll] = useState(false);
+  if (rows.length <= n) return [rows, null];
+  const foot = (
+    <div className="more-rows">
+      <button type="button" className="linklike" aria-expanded={all} onClick={() => setAll((x) => !x)}>
+        {all ? `Show the first ${n}` : `Show all ${rows.length}`}
+      </button>
+    </div>
+  );
+  return [all ? rows : rows.slice(0, n), foot];
+}
+
 export const Btn = ({ kind = '', busy, children, keyHint, ...rest }) => (
   <button {...rest} className={`btn ${kind}`} disabled={rest.disabled || busy}>
     {busy && <span className="spin" aria-hidden="true" />}
@@ -386,8 +403,9 @@ export function PodRecorder({ s, busy, free, onRecord, prompt }) {
  */
 export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onAssign, onSelect, onFullList, compact = false }) {
   const bySector = Object.fromEntries(data.sectors.map((s) => [s.sector, s]));
-  // In the console layout Review and Where to search next sit right under this card, so it keeps only
-  // what they do not show: teams back waiting for a result and leads with no team.
+  // In the console layout Review and Where to search next sit right under this card, and in the guided
+  // view the Mission Brief says the next step, so it keeps only what they do not show: teams back
+  // waiting for a result and leads with no team.
   const items = compact ? all.filter((it) => it.kind === 'result' || it.kind === 'lead') : all;
   return (
     <section className={`card needs${compact ? ' compact' : ''}`} id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
@@ -493,7 +511,7 @@ function AltRow({ r, busy, free, onAssign, onHover, grouped = false }) {
 }
 
 /** The top recommendation, with the numbers behind it, and two alternatives. */
-export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, shift, onShift, onAssignShift, onClearShift, callout, who, ask, openPlan = 0, calm = false }) {
+export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, shift, onShift, onAssignShift, onClearShift, callout, who, ask, openPlan = 0, calm = false, guided = false }) {
   const [top, ...rest] = data.recommendations;
   const [teams, setTeams] = useState(3);
   // Optional, as the agent's teamNotes and hoursAvailable: "Team A 4 people, Team B 2 people", and hours.
@@ -565,8 +583,9 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
           </div>
         </div>
         <div className="act-line">
-          {/* One orange button per card: while a plan is on show, its Assign all is the primary. */}
-          <Btn kind={plan?.plan?.length || shift?.writesToApprove?.length ? '' : 'primary'} data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
+          {/* One blue primary per card: while a plan is on show its Assign all is the primary, and in the
+              guided view the Mission Brief's button is the one next step, so this one is secondary. */}
+          <Btn kind={guided || plan?.plan?.length || shift?.writesToApprove?.length ? '' : 'primary'} data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
             Assign a team to {top.sector}
           </Btn>
           <Why label="Why this sector?">
@@ -574,6 +593,14 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             {top.tieNote && <p className="hint">{top.tieNote}</p>}
           </Why>
         </div>
+        {rest.length > 0 && (
+        <details className="alt-more">
+          <summary>
+            <span className="grow">
+              Next best: <b>{rest.map((r) => r.sector).join(', ')}</b>
+            </span>
+            <span className="linklike">Show</span>
+          </summary>
         {altGroups(rest).map((g) =>
           g.length === 1 ? (
             <AltRow key={g[0].sector} r={g[0]} busy={busy} free={free} onAssign={onAssign} onHover={onHover} />
@@ -593,6 +620,8 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
               ))}
             </details>
           ),
+        )}
+        </details>
         )}
         <div className="folds">
         {who}
@@ -993,8 +1022,9 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
 export function Sectors({ data, selected, onSelect, onHover, bare }) {
   const rows = [...data.sectors].sort((a, b) => b.poa - a.poa);
   const max = Math.max(...rows.map((r) => r.poa), 0.0001);
+  const [shown, more] = useFirst(rows, 6);
   return (
-    <Frame bare={bare} title="Sectors" sub="most likely first" bodyClass="body scroll">
+    <Frame bare={bare} title="Sectors" bodyClass="body">
         <table className="table">
           <thead>
             <tr>
@@ -1007,7 +1037,7 @@ export function Sectors({ data, selected, onSelect, onHover, bare }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((s) => (
+            {shown.map((s) => (
               <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
                 <td>
                   <b>{s.sector}</b>
@@ -1037,13 +1067,14 @@ export function Sectors({ data, selected, onSelect, onHover, bare }) {
                       </span>
                     </>
                   ) : (
-                    <span className="muted">none</span>
+                    <span className="muted" title="No team yet">–</span>
                   )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        {more}
     </Frame>
   );
 }
@@ -1084,7 +1115,7 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
         <span className="muted">{out.length ? `${out.length} out` : 'none out'}</span>
         <span className="spacer" />
         {data.found && out.length > 0 && onRecall && (
-          <Btn kind="primary" busy={busy === 'recall'} disabled={!free} onClick={onRecall} title="Comment on each open assignment that the team is recalled and move it to done. No search result is recorded.">
+          <Btn busy={busy === 'recall'} disabled={!free} onClick={onRecall} title="Comment on each open assignment that the team is recalled and move it to done. No search result is recorded.">
             Recall {out.length}
           </Btn>
         )}
@@ -1295,6 +1326,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
   const rows = data.detections
     .filter((d) => filter === 'all' || d.decision === filter)
     .sort((a, b) => (b.confidence ?? (b.source === 'report' ? 1.01 : -1)) - (a.confidence ?? (a.source === 'report' ? 1.01 : -1)));
+  const [shown, more] = useFirst(rows, 8);
   const chips = (
     <div className="chips" role="group" aria-label="Filter by decision">
       {FILTERS.map(([k, label]) => (
@@ -1306,7 +1338,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
     </div>
   );
   return (
-    <Frame bare={bare} title="Detections and reports" tools={chips} bodyClass="body scroll">
+    <Frame bare={bare} title="Detections and reports" tools={chips} bodyClass="body">
         {rows.length === 0 ? (
           <div className="empty">{data.detections.length ? 'None with this decision.' : 'None yet.'}</div>
         ) : (
@@ -1323,7 +1355,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
               </tr>
             </thead>
             <tbody>
-              {rows.map((d) => (
+              {shown.map((d) => (
                 <tr key={d.id} className={selectedId === d.id ? 'sel' : ''} onClick={() => onSelect(d.id)} {...rowKeys(() => onSelect(d.id))}>
                   <td className="mono">{d.id}</td>
                   <td>{d.source === 'report' ? `Report (${d.kind})` : 'Drone'}</td>
@@ -1343,6 +1375,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
             </tbody>
           </table>
         )}
+        {rows.length > 0 && more}
     </Frame>
   );
 }
@@ -1364,8 +1397,9 @@ export function Timeline({ events, bare, compact = false }) {
   useEffect(() => {
     if (ids) userNames(ids.split(',')).then(setNames);
   }, [ids]);
+  const rows = compact ? (filter === 'all' ? events : events.filter((e) => eventKind(e.what) === filter)) : events;
+  const [shown, more] = useFirst(rows, compact ? 6 : 10);
   if (compact) {
-    const rows = filter === 'all' ? events : events.filter((e) => eventKind(e.what) === filter);
     return (
       <div className="frame tl-strip">
         <div className="frame-tools">
@@ -1377,12 +1411,12 @@ export function Timeline({ events, bare, compact = false }) {
             ))}
           </div>
         </div>
-        <div className="body scroll tl-scroll">
+        <div className="body tl-scroll">
           {rows.length === 0 ? (
             <div className="empty">{events.length ? 'Nothing of this kind yet.' : 'No decisions yet.'}</div>
           ) : (
             <ul className="tl-list">
-              {rows.map((e, i) => (
+              {shown.map((e, i) => (
                 <li key={`${e.at}-${i}`}>
                   <time className="tl-time" dateTime={e.at} title={`${new Date(e.at).toLocaleString()} (${ago(e.at)})`}>
                     {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -1397,17 +1431,18 @@ export function Timeline({ events, bare, compact = false }) {
               ))}
             </ul>
           )}
+          {rows.length > 0 && more}
         </div>
       </div>
     );
   }
   return (
-    <Frame bare={bare} title="Decision log" sub="who decided what, and when" bodyClass="body scroll">
+    <Frame bare={bare} title="Decision log" bodyClass="body">
         {events.length === 0 ? (
           <div className="empty">No decisions yet.</div>
         ) : (
           <ul className="timeline">
-            {events.map((e, i) => {
+            {shown.map((e, i) => {
               const name = names[e.by] ?? (e.by ? 'Team member' : 'Sightline');
               return (
                 <li key={i}>
@@ -1427,6 +1462,7 @@ export function Timeline({ events, bare, compact = false }) {
             })}
           </ul>
         )}
+        {events.length > 0 && more}
     </Frame>
   );
 }
@@ -1442,13 +1478,14 @@ export function AgentLog({ log, bare }) {
   const entries = [...writes, ...held.map((h) => ({ ...h, held: true }))].sort((x, y) => String(y.at ?? '').localeCompare(String(x.at ?? '')));
   const approved = log?.viaRovo ?? writes.length;
   const summary = `${approved} approved write${approved === 1 ? '' : 's'} · ${held.length} held back`;
+  const [shown, more] = useFirst(entries, 8);
   const [names, setNames] = useState({});
   const ids = [...new Set(entries.map((e) => e.by).filter(Boolean))].join(',');
   useEffect(() => {
     if (ids) userNames(ids.split(',')).then(setNames);
   }, [ids]);
   return (
-    <Frame bare={bare} title="Agent log" sub="every write made through the Search Coordinator, who approved it, and what was held back" bodyClass="body scroll">
+    <Frame bare={bare} title="Agent log" sub="every write made through the Search Coordinator, who approved it, and what was held back" bodyClass="body">
       {entries.length === 0 ? (
         <div className="empty">No actions through the Search Coordinator yet.</div>
       ) : (
@@ -1465,7 +1502,7 @@ export function AgentLog({ log, bare }) {
               </tr>
             </thead>
             <tbody>
-              {entries.map((e, i) => (
+              {shown.map((e, i) => (
                 <tr key={`${e.held ? 'held' : e.kind}-${e.issueKey ?? ''}-${i}`} className={e.held ? 'muted' : undefined}>
                   <td title={e.at ? new Date(e.at).toLocaleString() : ''}>{e.at ? new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}</td>
                   <td>{e.by ? names[e.by] ?? 'Team member' : e.held ? 'No signed-in person' : 'No account on record'}</td>
@@ -1485,6 +1522,7 @@ export function AgentLog({ log, bare }) {
               ))}
             </tbody>
           </table>
+          {more}
           <p className="note-line">Rovo asks the person to approve each write before it runs, and the action runs as that person. A held-back write changed nothing.</p>
         </>
       )}
@@ -1544,7 +1582,8 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
       label: 'Ask Rovo “What needs doing now?”',
       done: !!(askedTodo || data.agentAskedAt),
       tip: true,
-      hint: 'Ask the Search Coordinator in Rovo chat. Questions to the agent are not stored, so this ticks once you approve a change the agent proposes (for example an assignment), or when you open the Full to-do list under Needs you now, which shows the same list.',
+      hint: 'Ask the Search Coordinator in Rovo chat, or open the Full to-do list under Needs you now: the same list.',
+      more: 'Questions to the agent are not stored, so this ticks once you approve a change the agent proposes (for example an assignment), or when you open the Full to-do list.',
     },
     { go: 'found', label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
     { go: 'report', label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report on the banner, or in More at the top.' },
@@ -1578,7 +1617,7 @@ export function Goals({ qs, onHide, onGo, focus, onFocus }) {
         <button type="button" className="qs-go" onClick={() => onGo(step.go)} aria-describedby="qs-next-hint">
           <span className="qs-go-k">Next</span> {step.label} <span aria-hidden="true">→</span>
         </button>
-        <span className="qs-next" id="qs-next-hint" aria-live="polite" title={typeof step.hint === 'string' ? step.hint : undefined}>
+        <span className="qs-next" id="qs-next-hint" aria-live="polite" title={typeof step.hint === 'string' ? [step.hint, step.more].filter(Boolean).join(' ') : undefined}>
           {step.hint}
         </span>
         <span className="spacer" />

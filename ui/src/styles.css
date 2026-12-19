@@ -3,13 +3,16 @@
  *
  * Colours come from Atlassian design tokens (--ds-*) when Jira provides them, so the page follows
  * the site's light or dark theme. Every token has a fallback for both modes.
- * Semantic colours, one per meaning, used on the map, in badges and in the log:
- *   --review   needs a decision      amber
- *   --lead     person / credible lead green (the good outcome)
- *   --unsure   unsure                 blue
+ * One colour, one meaning (ADS roles; test/ui-colour.test.js holds the rule):
+ *   --primary  the one primary action per card, and links   ADS brand blue
+ *   --review   needs a person (a review, a team back)        amber/orange
+ *   --lead     person / credible lead, success, found       green
+ *   --danger   destructive actions and errors only           red
+ *   --guide    the guided-view outline only                  purple (discovery)
+ *   --unsure   unsure                 blue (information)
  *   --dismiss  dismissed              grey
- *   --searched searched ground        blue
- *   --accent   the one primary action Sightline orange
+ *   --searched searched ground        blue (map data)
+ *   --brand    the Sightline logo mark only
  */
 :root {
   --bg: var(--ds-surface, #ffffff);
@@ -23,12 +26,16 @@
   --border-strong: var(--ds-border-bold, #758195);
   --link: var(--ds-link, #0c66e4);
   --focus: var(--ds-border-focused, #388bff);
-  --accent: #c9460b;
-  --accent-hover: #ae3c08;
-  --on-accent: #ffffff;
-  --accent-soft: #fff1e8;
+  --primary: var(--ds-background-brand-bold, #0c66e4);
+  --primary-hover: var(--ds-background-brand-bold-hovered, #0055cc);
+  --on-primary: var(--ds-text-inverse, #ffffff);
+  --primary-soft: var(--ds-background-selected, #e9f2ff);
+  --primary-text: var(--ds-text-selected, #0c66e4);
+  --brand: #c9460b;
+  --on-brand: #ffffff;
   --review: var(--ds-text-warning, #974f0c);
   --review-bg: var(--ds-background-warning, #fff4e0);
+  --review-strong: var(--ds-border-warning, #e56910);
   --lead: var(--ds-text-success, #216e4e);
   --lead-bg: var(--ds-background-success, #dcfff1);
   --danger: var(--ds-background-danger-bold, #c9372c);
@@ -66,12 +73,16 @@ html[data-color-mode='dark'] {
   --border: var(--ds-border, #a6c5e229);
   --border-strong: var(--ds-border-bold, #738496);
   --link: var(--ds-link, #579dff);
-  --accent: #ff8b3d;
-  --accent-hover: #ffa05e;
-  --on-accent: #1b1206;
-  --accent-soft: #3a2410;
+  --primary: var(--ds-background-brand-bold, #579dff);
+  --primary-hover: var(--ds-background-brand-bold-hovered, #85b8ff);
+  --on-primary: var(--ds-text-inverse, #1d2125);
+  --primary-soft: var(--ds-background-selected, #1c2b41);
+  --primary-text: var(--ds-text-selected, #579dff);
+  --brand: #ff8b3d;
+  --on-brand: #1b1206;
   --review: var(--ds-text-warning, #f5b544);
   --review-bg: var(--ds-background-warning, #3d2e00);
+  --review-strong: var(--ds-border-warning, #f38a3f);
   --lead: var(--ds-text-success, #4bce97);
   --lead-bg: var(--ds-background-success, #1c3329);
   --danger: var(--ds-background-danger-bold, #f87168);
@@ -218,13 +229,13 @@ button {
   cursor: default;
 }
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
 }
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 .btn.ghost {
   border-color: transparent;
@@ -554,7 +565,7 @@ html[data-color-mode='dark'] .map-wrap canvas {
   stroke-width: 3.5;
 }
 .sector-hit.best {
-  stroke: var(--accent);
+  stroke: var(--primary);
   stroke-dasharray: 6 5;
 }
 .pin {
@@ -968,7 +979,7 @@ html[data-color-mode='dark'] .map-wrap canvas {
   display: block;
 }
 .bar > i > b {
-  /* POA bars: neutral ink; orange is kept for the recommended sector and the one primary action */
+  /* POA bars: neutral ink; colour is kept for meaning (blue: the next action; orange: needs a person) */
   display: block;
   height: 100%;
   border-radius: 3px;
@@ -978,9 +989,11 @@ html[data-color-mode='dark'] .map-wrap canvas {
 .bar.pod > i > b {
   background: var(--searched);
 }
-.scroll {
-  max-height: 420px;
-  overflow: auto;
+/* Long lists show their first rows and a "Show all" button (useFirst in panels.jsx), never a fixed-height
+   box with its own scrollbar: inside the Jira page that made two scrollbars. */
+.more-rows {
+  padding: var(--s2, 8px) 0 0;
+  font-size: 13px;
 }
 .chips {
   display: flex;
@@ -1133,8 +1146,8 @@ html[data-color-mode='dark'] .hero .art img {
   place-items: center;
   font-size: 12px;
   font-weight: 700;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--primary-soft);
+  color: var(--primary-text);
 }
 .step h3 {
   font-size: 14px;
@@ -1331,8 +1344,8 @@ html[data-color-mode='dark'] .hero .art img {
   color: var(--ok-bg);
 }
 .goal.next {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--primary);
+  color: var(--primary-text);
 }
 .flash {
   fill: none;
@@ -1556,7 +1569,7 @@ abbr[title] {
   fill: var(--searched);
 }
 .map-wrap svg text.delta.up {
-  fill: var(--accent);
+  fill: var(--map-ink);
 }
 @keyframes delta-float {
   0% {
@@ -2031,7 +2044,7 @@ abbr[title] {
 }
 .todo li.p1::marker,
 .todo li.p2::marker {
-  color: var(--danger, #c9372c);
+  color: var(--review);
   font-weight: 700;
 }
 
@@ -2067,7 +2080,7 @@ abbr[title] {
   stroke-linecap: round;
 }
 .strategy-chart .line.sl {
-  stroke: var(--accent);
+  stroke: var(--text);
   stroke-width: 2.5;
 }
 .strategy-chart .line.st {
@@ -2079,7 +2092,7 @@ abbr[title] {
   stroke-dasharray: 1.5 3;
 }
 .strategy-chart .dot.sl {
-  fill: var(--accent);
+  fill: var(--text);
   stroke: var(--card);
   stroke-width: 1.5;
 }
@@ -2112,7 +2125,7 @@ abbr[title] {
   border-top: 2px solid var(--dismiss);
 }
 .strategy-row.sl > i {
-  border-top: 3px solid var(--accent);
+  border-top: 3px solid var(--text);
 }
 .strategy-row.st > i {
   border-top: 2px dashed var(--unsure);
@@ -2129,7 +2142,8 @@ abbr[title] {
   color: var(--text);
 }
 .strategy-row.sl > b {
-  color: var(--accent);
+  color: var(--text);
+  font-weight: var(--w-bold);
 }
 .strategy-cap {
   text-align: right;
@@ -2909,9 +2923,9 @@ html[data-color-mode='dark'] .menu button.danger {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--primary);
   border-radius: var(--radius);
-  background: var(--accent-soft);
+  background: var(--primary-soft);
   color: var(--text);
   font: inherit;
   font-weight: var(--w-semibold);
@@ -2925,7 +2939,7 @@ html[data-color-mode='dark'] .menu button.danger {
   outline-offset: 2px;
 }
 .qs-go-k {
-  color: var(--accent);
+  color: var(--primary-text);
 }
 .qs-line .qs-next {
   /* The hint wraps to a second line instead of being cut mid-word. */
@@ -2938,13 +2952,13 @@ html[data-color-mode='dark'] .menu button.danger {
 }
 /* The control the quick start just pointed to: a short outline pulse. */
 .qs-spot {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
   animation: qs-spot 0.7s ease-out 3;
 }
 @keyframes qs-spot {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--focus) 45%, transparent);
   }
   100% {
     box-shadow: 0 0 0 10px transparent;
@@ -3259,7 +3273,7 @@ html[data-color-mode='dark'] .menu button.danger {
   background: color-mix(in srgb, var(--review-bg) 60%, transparent);
 }
 .team-row.sel {
-  box-shadow: inset 3px 0 0 var(--accent);
+  box-shadow: inset 3px 0 0 var(--primary);
 }
 .team-main {
   display: flex;
@@ -3363,7 +3377,6 @@ html[data-color-mode='dark'] .menu button.danger {
   padding-top: var(--s2);
 }
 .tl-scroll {
-  max-height: 240px;
   padding-top: var(--s1);
 }
 .tl-list {
@@ -3526,7 +3539,7 @@ html[data-color-mode='dark'] .menu button.danger {
 .report-quote {
   margin: 0;
   padding: 10px 12px;
-  border-left: 3px solid var(--lead);
+  border-left: 3px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--sunken);
   align-self: start;
@@ -3571,6 +3584,31 @@ html[data-color-mode='dark'] .menu button.danger {
 }
 .alt-group > .alt {
   padding-left: 12px;
+}
+/* Where to search next: the other choices folded into one "Next best" line. */
+.alt-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-2);
+  list-style: none;
+  cursor: pointer;
+}
+.alt-more > summary::-webkit-details-marker {
+  display: none;
+}
+.alt-more > summary .grow {
+  flex: 1;
+  min-width: 0;
+}
+.alt-more > summary b {
+  color: var(--text);
+}
+.alt-more[open] > summary .linklike {
+  visibility: hidden;
 }
 .table.mini .tie-row td {
   white-space: normal;
@@ -3689,7 +3727,7 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   gap: var(--s2) var(--s5);
   padding: var(--s4) var(--s5);
   border: 1px solid var(--border);
-  border-left: 4px solid var(--accent);
+  border-left: 4px solid var(--primary);
   border-radius: var(--radius);
   background: var(--card);
   animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
@@ -3726,10 +3764,10 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   background: var(--border);
 }
 .brief-steps i.done {
-  background: var(--accent);
+  background: var(--primary);
 }
 .brief-steps i.now {
-  background: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--primary) 45%, var(--border));
 }
 @container (max-width: 720px) {
   .brief {
@@ -3790,7 +3828,7 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 /* A panel that just joined the brief: an outline and a "New" tag for a moment. */
 .page [data-unlocked] {
   position: relative;
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--guide);
   outline-offset: 2px;
   animation: unlocked-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards, unlocked-glow 2.6s ease-out forwards;
 }
@@ -3801,8 +3839,8 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   right: 12px;
   padding: 0 8px;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--guide-bg);
+  color: var(--guide-on);
   font-size: 11px;
   font-weight: var(--w-bold);
   line-height: 18px;
@@ -3816,13 +3854,13 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 }
 @keyframes unlocked-glow {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--guide) 50%, transparent);
   }
   30% {
     box-shadow: 0 0 0 8px transparent;
   }
   85% {
-    outline-color: var(--accent);
+    outline-color: var(--guide);
   }
   100% {
     outline-color: transparent;
@@ -4172,15 +4210,15 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
     transform: translateX(-70px) scale(0.96);
   }
 }
-/* The answered sector on the map: blue as its chance drains, orange as a lead brightens it. */
+/* The answered sector on the map: blue as its chance drains, green as a lead brightens it. */
 .map-wrap svg .flash.drain {
   stroke: var(--searched);
   fill: color-mix(in srgb, var(--searched) 22%, transparent);
   stroke-width: 5;
 }
 .map-wrap svg .flash.lead {
-  stroke: var(--accent);
-  fill: color-mix(in srgb, var(--accent) 26%, transparent);
+  stroke: var(--lead);
+  fill: color-mix(in srgb, var(--lead) 26%, transparent);
   stroke-width: 5;
 }
 .map-wrap svg .flash.unsure {
@@ -4226,7 +4264,7 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 .replay input[type='range'] {
   flex: 1 1 160px;
   min-width: 120px;
-  accent-color: var(--accent);
+  accent-color: var(--primary);
 }
 .replay-what {
   min-width: 0;
@@ -4259,9 +4297,24 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   gap: var(--s1);
   min-width: 0;
 }
-.plan-insights .pi-section + .pi-section {
+.plan-insights .pi-section + .pi-section,
+.plan-insights .pi-more .pi-section {
   padding-top: var(--s3);
   border-top: 1px solid var(--border);
+}
+.plan-insights .pi-more > summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+}
+.plan-insights .pi-more > summary::-webkit-details-marker {
+  display: none;
+}
+.plan-insights .pi-more[open] > summary {
+  margin-bottom: var(--s2);
+}
+.plan-insights .pi-more[open] > summary .muted {
+  display: none;
 }
 .plan-insights .pi-h {
   font-size: 12px;

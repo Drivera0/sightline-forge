@@ -27,9 +27,11 @@ export function useMissionMinutes(startedAt, found) {
 
 /**
  * The brief: context in plain words, the job, and one primary button. `step` is { index, label } of
- * the step it leads with; the small "Step 2 of 7" line says how far the guide has come.
+ * the step it leads with; the small "Step 2 of 7" line says how far the guide has come. The brief is the
+ * page's one next step: its button is the one blue primary, except while a plan waits for Assign all
+ * (`quiet`), when that button is the next step instead.
  */
-export function MissionBrief({ copy, step, total, busy, onAct }) {
+export function MissionBrief({ copy, step, total, busy, onAct, quiet = false }) {
   return (
     <section className="brief" aria-labelledby="brief-job">
       <div className="brief-text">
@@ -39,7 +41,7 @@ export function MissionBrief({ copy, step, total, busy, onAct }) {
         </h2>
       </div>
       {copy.cta && (
-        <Btn kind="primary lg brief-cta" busy={busy} onClick={() => onAct(copy.cta)}>
+        <Btn kind={`${quiet ? '' : 'primary '}lg brief-cta`} busy={busy} onClick={() => onAct(copy.cta)}>
           {copy.cta.label}
         </Btn>
       )}

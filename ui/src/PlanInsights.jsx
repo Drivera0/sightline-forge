@@ -132,6 +132,11 @@ export default function PlanInsights({ refreshKey = '', teams = undefined, free 
                 </div>
               ) : null}
             </div>
+            {/* One headline (the cheapest search above) shows; the rest is one click away. */}
+            <details className="pi-more">
+              <summary>
+                <span className="linklike">Details</span> <span className="muted">what the plan rests on</span>
+              </summary>
             <div className="pi-section">
               <h3 className="pi-h">Searches the plan rests on</h3>
               {frag.length ? (
@@ -180,6 +185,7 @@ export default function PlanInsights({ refreshKey = '', teams = undefined, free 
               )}
             </div>
             {data.nothingWritten ? <p className="pi-note pi-foot">{data.nothingWritten}</p> : null}
+            </details>
           </>
         ) : null}
         {done ? <p role="status">{done}</p> : null}

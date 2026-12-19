@@ -123,10 +123,10 @@ const QS_FALLBACK = { review: 'review-card', assign: 'next-move', pod: 'map-card
 
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
-    <rect width="30" height="30" rx="7" fill="var(--accent)" />
-    <circle cx="15" cy="15" r="7.5" fill="none" stroke="var(--on-accent)" strokeWidth="2" />
-    <circle cx="15" cy="15" r="2.5" fill="var(--on-accent)" />
-    <path d="M15 3.5v5M15 21.5v5M3.5 15h5M21.5 15h5" stroke="var(--on-accent)" strokeWidth="2" strokeLinecap="round" />
+    <rect width="30" height="30" rx="7" fill="var(--brand)" />
+    <circle cx="15" cy="15" r="7.5" fill="none" stroke="var(--on-brand)" strokeWidth="2" />
+    <circle cx="15" cy="15" r="2.5" fill="var(--on-brand)" />
+    <path d="M15 3.5v5M15 21.5v5M3.5 15h5M21.5 15h5" stroke="var(--on-brand)" strokeWidth="2" strokeLinecap="round" />
   </svg>
 );
 
@@ -1055,7 +1055,7 @@ export default function App() {
               onAssign={assign}
               onSelect={setSelSector}
               onFullList={openTodo}
-              compact={wide}
+              compact={wide || brief}
             />
           )}
           {has('review-card') && (
@@ -1102,6 +1102,7 @@ export default function App() {
             onClearShift={() => setShift(null)}
             openPlan={openPlan}
             calm={calm}
+            guided={brief}
             who={wide ? null : <WhoCanGoFold w={who} />}
             ask={
               <div className="ask-row" data-qs="ask">
@@ -1120,7 +1121,8 @@ export default function App() {
             />
           )}
           {brief && has('teams-panel') && teamsCard}
-          {brief && has('sectors-mini') && sectorsMiniCard}
+          {/* In the guided view the Mission record under the map already lists the sectors; one sector table, not two. */}
+          {brief && has('sectors-mini') && !has('mission-record') && sectorsMiniCard}
     </>
   );
   const recordCard = (
@@ -1162,7 +1164,7 @@ export default function App() {
                 setTimeout(() => document.getElementById('record-tab-detections')?.focus(), 0);
               }}
             >
-              Also in the record: Detections and reports ({detections.length}) and the Decision log <span aria-hidden="true">▸</span>
+              Also here: Detections and reports ({detections.length}), Decision log <span aria-hidden="true">▸</span>
             </button>
           )}
           <TabPanel id="record" k="sectors" value={recTab}>
@@ -1297,7 +1299,7 @@ export default function App() {
 
       {brief ? (
         <>
-          <MissionBrief copy={copy} step={bStep} total={qs.steps.length} busy={briefBusy} onAct={briefAct} />
+          <MissionBrief copy={copy} step={bStep} total={qs.steps.length} busy={briefBusy} onAct={briefAct} quiet={!!(plan?.plan?.length || shift?.writesToApprove?.length)} />
           {/* The brief: the map large, and only the panels the steps so far have unlocked beside it. */}
           <div className={`brief-grid${shownIds.some((id) => id !== 'map-card' && id !== 'mission-record' && id !== 'insights') || report ? '' : ' solo'}`}>
             <div className="stack brief-main">
@@ -1363,7 +1365,7 @@ export default function App() {
             <Btn kind="ghost" onClick={() => setConfirmEnd(false)}>
               Cancel
             </Btn>
-            <Btn kind={training ? 'danger' : 'primary'} onClick={endMission}>
+            <Btn kind="danger" onClick={endMission}>
               {training ? 'Delete and reset' : 'End mission'}
             </Btn>
           </footer>
