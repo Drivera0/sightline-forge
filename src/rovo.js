@@ -357,7 +357,7 @@ const reportSightingVia = (via) =>
       if (text.length < 3 || text.length > 420) throw new Error('Describe what was seen or found in 3 to 420 characters.');
       const mid = await mission.sectorMiddle(projectKey, payload.sector);
       middleOf = mid.sector;
-      input = { ...payload, lat: mid.lat, lon: mid.lon, note: `${text} (No exact position was given: placed at the middle of ${mid.sector}.)` };
+      input = { ...payload, lat: mid.lat, lon: mid.lon, title: text, note: `${text} (No exact position was given: placed at the middle of ${mid.sector}.)` };
     }
     const r = await mission.reportSighting(projectKey, accountId, input, via);
     return {

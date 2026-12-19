@@ -1724,7 +1724,15 @@ export async function sectorMiddle(projectKey, sectorText) {
   return { sector, lat: c.lat, lon: c.lon };
 }
 
-export async function reportSighting(projectKey, accountId, { kind, lat, lon, note }, via) {
+/** At most 80 characters, cut at a word and marked when cut. */
+function shortTitle(s) {
+  if (s.length <= 80) return s;
+  const cut = s.slice(0, 79);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > 40 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, '')}…`;
+}
+
+export async function reportSighting(projectKey, accountId, { kind, lat, lon, note, title }, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
@@ -1750,7 +1758,8 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   const issueKey = await jira.createIssue({
     projectKey,
     issueTypeId: mission.issueTypeId,
-    summary: `Report ${id}: ${k} in sector ${sector}: ${text.slice(0, 80)}`,
+    // The issue title carries what was seen, never a note about where the report was placed.
+    summary: `Report ${id}: ${k} in sector ${sector}: ${shortTitle(String(title ?? '').trim() || text)}`,
     labels: [LABEL, kindLabel(mission), LABEL_REPORT],
     properties: { [PROPERTY]: propFor(mission, { kind: 'report', id, sector, mission: mission.kind }) },
     description: {

@@ -395,10 +395,18 @@ test("A glove was found in B3 -> report-sighting takes a sector when no position
   assert.equal(r.sector, "B3");
   assert.equal(r.placedAtMiddleOfSector, "B3");
   assert.match(r.message, /placed at the middle of B3/);
+  const long = await rovo.reportSighting({ projectKey: P, kind: "clue", sector: "C3", note: "A torn blue rain jacket with a broken zip, lying beside the creek crossing below the second switchback" }, CTX);
+  const title = site.issues.get(long.issueKey).summary;
+  assert.match(title, /…$/);
+  assert.doesNotMatch(title, /No exact position/);
+  assert.ok(title.split(": ").slice(2).join(": ").length <= 80);
   const m = await mission.getMission(P);
   const rep = m.detections.find((d) => d.id === r.id);
   assert.equal(rep.sector, "B3");
   assert.match(rep.note, /No exact position was given: placed at the middle of B3/);
+  // The issue title is what was found, with no note about where the report was placed (seen live Dec 19:
+  // the note ran into the title and was cut mid-word).
+  assert.equal(site.issues.get(r.issueKey).summary, `Report ${r.id}: clue in sector B3: A glove by the creek`);
   // Neither a position nor a sector, or a sector that is not on the map: refused, nothing created.
   assert.match((await rovo.reportSighting({ projectKey: P, kind: "clue", note: "A glove" }, CTX)).error, /latitude and longitude, or the sector/);
   assert.match((await rovo.reportSighting({ projectKey: P, kind: "clue", sector: "Z9", note: "A glove" }, CTX)).error, /not a sector on this map/);

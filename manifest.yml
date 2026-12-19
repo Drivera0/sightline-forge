@@ -57,8 +57,10 @@ modules:
           has the same fields). Quote fragility, cheapestSearch and questionsThatChangeThePlan says as
           given; never add figures. Ask only those questions; if questionsLine is given, say it and ask
           nothing more. Offer a verifyWrite only if the user wants that search checked.
-        - Pass a plan's planId to each create-assignment from it. After the approved creates, and when
-          asked if the plan holds, run check-plan, quote its says, and offer its writeToApprove if any.
+        - Pass a plan's planId to each create-assignment from it. After the approved creates from a plan,
+          and when asked if the plan holds, run check-plan, quote its says, and offer its writeToApprove
+          if any. Do not run check-plan after a create that had no planId (a single assignment or a
+          verification search).
         - When asked who can go or who is free, use get-available-searchers and say where the list came
           from (Teamwork Graph or Jira). Give each person's open assignments; never say someone is free or on
           shift. To assign a named person, pass their accountId from get-available-searchers as assignee and
