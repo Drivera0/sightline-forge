@@ -1674,6 +1674,22 @@ async function createDetectionIssue(projectKey, mission, id, waveNumber) {
 }
 
 /** A searcher or member of the public reports a sighting or a clue at a location. */
+/**
+ * The middle of a sector named in words (any letter case), for a report that gives the sector and no
+ * exact position. On a segment mission it is the segment's own middle point, which lies inside it.
+ */
+export async function sectorMiddle(projectKey, sectorText) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission) throw new Error(NO_MISSION);
+  const scn = scenarioOf(mission);
+  const layout = layoutOf(scn);
+  const want = String(sectorText ?? '').trim().toLowerCase();
+  const sector = sectorLabels(layout).find((l) => l.toLowerCase() === want);
+  if (!sector) throw new Error(`"${String(sectorText ?? '').trim().slice(0, 40)}" is not a sector on this map. Sectors are ${sectorNamesText(layout)}.`);
+  const c = sectorCentre(scn.grid, layout, sector);
+  return { sector, lat: c.lat, lon: c.lon };
+}
+
 export async function reportSighting(projectKey, accountId, { kind, lat, lon, note }, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);

@@ -12,6 +12,7 @@ export {
   getNextSteps,
   whatIf,
   reportSighting,
+  recallTeams,
   planTeams,
   planShift,
   markPersonFound,

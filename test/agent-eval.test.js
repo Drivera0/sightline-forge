@@ -66,6 +66,7 @@ const BASE_PAYLOADS = (P) => ({
   reportSighting: { projectKey: P, kind: "clue", lat: LIVE.lat, lon: LIVE.lon, note: "A glove on the trail" },
   markPersonFound: { projectKey: P, sector: "B2" },
   writeAfterActionReport: { projectKey: P },
+  recallTeams: { projectKey: P },
   stressTest: { projectKey: P },
   checkPlan: { projectKey: P },
 });
@@ -263,7 +264,7 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions } = manifestActions();
-  assert.equal(agentActions.length, 19);
+  assert.equal(agentActions.length, 20);
   // No outside MCP server: writes reach Jira only through Rovo's approval card or the app's buttons.
   assert.doesNotMatch(readFileSync(new URL("../manifest.yml", import.meta.url), "utf8"), /rovo:mcp|automation:actionProvider/);
   assert.deepEqual(Object.keys(actions).sort(), [...agentActions].sort(), "every action module is on the agent");
@@ -383,4 +384,44 @@ test("Plan the next shift for 3 teams -> plan-shift composes review, plan, brief
   assert.equal(storeCopy(site), before, "plan-shift changed nothing");
   assert.equal(site.issues.size, issues, "plan-shift created no issue");
   assert.doesNotMatch(JSON.stringify(r), CLEAR);
+});
+
+test("A glove was found in B3 -> report-sighting takes a sector when no position is known, and says where it put the report", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const r = await rovo.reportSighting({ projectKey: P, kind: "clue", sector: "b3", note: "A glove by the creek" }, CTX);
+  assert.equal(r.created, true);
+  assert.equal(r.sector, "B3");
+  assert.equal(r.placedAtMiddleOfSector, "B3");
+  assert.match(r.message, /placed at the middle of B3/);
+  const m = await mission.getMission(P);
+  const rep = m.detections.find((d) => d.id === r.id);
+  assert.equal(rep.sector, "B3");
+  assert.match(rep.note, /No exact position was given: placed at the middle of B3/);
+  // Neither a position nor a sector, or a sector that is not on the map: refused, nothing created.
+  assert.match((await rovo.reportSighting({ projectKey: P, kind: "clue", note: "A glove" }, CTX)).error, /latitude and longitude, or the sector/);
+  assert.match((await rovo.reportSighting({ projectKey: P, kind: "clue", sector: "Z9", note: "A glove" }, CTX)).error, /not a sector on this map/);
+  assert.equal((await mission.getMission(P)).detections.filter((d) => d.source === "report").length, m.detections.filter((d) => d.source === "report").length);
+});
+
+test("Recall the teams -> recall-teams is refused while the search is on, and after a find recalls every team out with no result", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  await rovo.createAssignment({ projectKey: P, sector: "B2" }, CTX);
+  await rovo.createAssignment({ projectKey: P, sector: "C3" }, CTX);
+  assert.match((await rovo.recallTeams({ projectKey: P }, CTX)).error, /only after the person is marked found/);
+  const before = await mission.getMission(P);
+  await rovo.markPersonFound({ projectKey: P, sector: "D4" }, CTX);
+  const r = await rovo.recallTeams({ projectKey: P }, CTX);
+  assert.equal(r.recalledCount, 2);
+  assert.deepEqual(r.recalled.map((x) => x.sector).sort(), ["B2", "C3"]);
+  assert.match(r.message, /No search result was recorded for them, so the map did not change/);
+  const after = await mission.getMission(P);
+  for (const s of ["B2", "C3"]) {
+    assert.equal(after.sectors.find((x) => x.sector === s).assignment.status, "recalled");
+    assert.equal(after.sectors.find((x) => x.sector === s).coverage, before.sectors.find((x) => x.sector === s).coverage);
+  }
+  assert.equal((await rovo.recallTeams({ projectKey: P }, CTX)).recalledCount, 0);
 });

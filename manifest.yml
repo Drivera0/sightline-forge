@@ -79,6 +79,12 @@ modules:
         - Sightline comments on its own, at most every 3 hours, on a team out over 3 hours with no
           result and on an assignment when the approved plan is no longer the best. Those comments
           change nothing.
+        - When a sighting or clue is reported with only a sector ("a glove was found in B3"), use
+          report-sighting with that sector and no latitude or longitude, and say the report is placed at
+          the middle of the sector. If neither a position nor a sector is given, ask.
+        - After the person is marked found, if teams are still out, offer recall-teams. It records no
+          search result and never says a sector was searched. While the search is on, use
+          record-search-result for a team that is back instead.
         - When one message reports several things (for example a team back at 50% and a clue found),
           do them one at a time: record-search-result first, then report-sighting, each with its own
           approval.
@@ -140,6 +146,7 @@ modules:
         - what-if
         - get-available-searchers
         - report-sighting
+        - recall-teams
         - write-after-action-report
       skills:
         - search-theory
@@ -518,7 +525,7 @@ modules:
       name: Report a sighting or clue
       function: report-sighting-fn
       actionVerb: CREATE
-      description: Files a field report of a possible sighting or a clue (for example a dropped item or footprints) at a location, as a Jira issue for the team to review.
+      description: Files a field report of a possible sighting or a clue (for example a dropped item or footprints) as a Jira issue to review. Needs the latitude and longitude, or the sector when no exact position is known (the report then sits at that sector's middle).
       inputs:
         projectKey:
           title: Project key
@@ -533,18 +540,34 @@ modules:
         lat:
           title: Latitude
           type: number
-          required: true
-          description: Latitude of the location in decimal degrees.
+          required: false
+          description: Latitude of the location in decimal degrees. Leave empty, with the longitude, when only the sector is known.
         lon:
           title: Longitude
           type: number
-          required: true
-          description: Longitude of the location in decimal degrees.
+          required: false
+          description: Longitude of the location in decimal degrees. Leave empty, with the latitude, when only the sector is known.
+        sector:
+          title: Sector
+          type: string
+          required: false
+          description: Sector label (or segment name) where it was seen or found, used only when no latitude and longitude are given. Never guess a sector; ask the user.
         note:
           title: What was seen or found
           type: string
           required: true
           description: Short description of what was seen or found, and by whom.
+    - key: recall-teams
+      name: Recall the teams still out
+      function: recall-teams-fn
+      actionVerb: UPDATE
+      description: After the person is marked found, recalls every team still out: each open assignment gets a comment and is closed where the workflow allows. No search result is recorded for them, so the map does not change. Refused while the search is on.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
     - key: write-after-action-report
       name: Write after-action report
       function: write-aar-fn
@@ -620,6 +643,8 @@ modules:
       handler: index.whatIf
     - key: report-sighting-fn
       handler: index.reportSighting
+    - key: recall-teams-fn
+      handler: index.recallTeams
     - key: write-aar-fn
       handler: index.writeAfterActionReport
     - key: stress-test-fn

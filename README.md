@@ -288,7 +288,8 @@ on the Sightline page. Every action is also run by the permission and wording ch
 | `what-if` | Tests a plan without recording it: if a sector is searched at a POD and nobody is found, how each sector's chance moves and whether the top pick changes. | Read | None | **What if searched?** in the sector panel | `agent-eval`, `mission` |
 | `get-handover` | Shift handover: what happened since a time (default 12 hours), how each sector's probability and POD moved because of it, teams still out and what waits for review. | Read | None | **More**, then **Handover** | `agent-eval`, `mission` |
 | `get-available-searchers` | People the search manager could send, with open Sightline assignments, from the Teamwork Graph or Jira's assignable users. Says which. Never says anyone is free or on shift. | Read | None | **Who can go** in **Where to search next** | `twg` |
-| `report-sighting` | Files a field report (sighting or clue) at a latitude and longitude. | Write (`CREATE`) | Rovo approval card | **Report a sighting or clue**, then **File report** | `agent-eval`, `accountability` |
+| `report-sighting` | Files a field report (sighting or clue) at a latitude and longitude, or in a named sector when no exact position is known (placed at the sector's middle, and the report says so). | Write (`CREATE`) | Rovo approval card | **Report a sighting or clue**, then **File report** | `agent-eval`, `accountability` |
+| `recall-teams` | After the person is found, recalls every team still out. No search result is recorded for them, so the map does not change. Refused while the search is on. | Write (`UPDATE`) | Rovo approval card | **Recall N teams** on the found banner | `agent-eval` |
 | `write-after-action-report` | Writes the after-action report issue. | Write (`CREATE`) | Rovo approval card | **Write after-action report** (in **More**, or on the found banner) | `agent-eval` |
 
 The write actions are declared with the `CREATE` or `UPDATE` verb, so in Rovo chat Rovo asks the person
@@ -332,7 +333,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record: standard Jira tasks with labels and issue properties; no custom fields, issue
   types or project setup.
 
-**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 19 actions (19 `action` modules); a `rovo:skill` (skills/search-theory); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); and an `llm` module (`field-report-reader`).
+**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 20 actions (20 `action` modules); a `rovo:skill` (skills/search-theory); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); and an `llm` module (`field-report-reader`).
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members, for Who can go).
 
@@ -379,7 +380,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 459 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 461 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -396,7 +397,7 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   the board trigger, person found, the report, reset, concurrent assignment of one sector, sweep waves
   released once, and a site where transitions, assignees and links all fail.
 - **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`, `team-advice`): blank inputs treated as not given, team sizes and hours, every action's
-  permission check, refusals, the POD-only wording check across all nineteen agent actions, and the
+  permission check, refusals, the POD-only wording check across all twenty agent actions, and the
   actions called with no signed-in user. Each row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md)
   says how it is checked: by unit tests spread across these files (most in `agent-eval`), by a live check, or both.
 - **What would change the plan** (`plan-sensitivity`): fragility, the cheapest search that could change

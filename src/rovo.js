@@ -342,10 +342,46 @@ const markPersonFoundVia = (via) =>
 const reportSightingVia = (via) =>
   action(
   async ({ payload, projectKey, accountId }) => {
-    const r = await mission.reportSighting(projectKey, accountId, payload, via);
-    return { created: true, ...r, message: `Created ${r.issueKey}: report ${r.id} in sector ${r.sector}. Someone should review it.` };
+    // A position, or failing that the sector: a report by radio often names only the sector. It is then
+    // placed at the middle of that sector, and the report says so in its own words.
+    const given = (v) => v != null && v !== '';
+    let input = payload;
+    let middleOf = null;
+    if (!(given(payload.lat) && given(payload.lon))) {
+      if (!given(payload.sector)) throw new Error('Say where it was seen or found: the latitude and longitude, or the sector (for example B3).');
+      const text = String(payload.note ?? '').trim();
+      if (text.length < 3 || text.length > 420) throw new Error('Describe what was seen or found in 3 to 420 characters.');
+      const mid = await mission.sectorMiddle(projectKey, payload.sector);
+      middleOf = mid.sector;
+      input = { ...payload, lat: mid.lat, lon: mid.lon, note: `${text} (No exact position was given: placed at the middle of ${mid.sector}.)` };
+    }
+    const r = await mission.reportSighting(projectKey, accountId, input, via);
+    return {
+      created: true,
+      ...r,
+      ...(middleOf ? { placedAtMiddleOfSector: middleOf } : {}),
+      message: `Created ${r.issueKey}: report ${r.id} in sector ${r.sector}.${middleOf ? ` No exact position was given, so it is placed at the middle of ${middleOf}; say so.` : ''} Someone should review it.`,
+    };
   },
   { write: true, name: 'report-sighting' },
+);
+
+const recallTeamsVia = (via) =>
+  action(
+  async ({ projectKey, accountId }) => {
+    // Only after the person is found (the backend refuses otherwise). A recalled team gets no POD, so
+    // the map does not change, and nothing says its sector was searched.
+    const r = await mission.recallTeams(projectKey, accountId, via);
+    const n = r.recalled.length;
+    return {
+      recalledCount: n,
+      recalled: r.recalled,
+      message: n
+        ? `Recalled ${n} ${n === 1 ? 'team' : 'teams'}: ${r.recalled.map((x) => `${x.sector} (${x.issueKey})`).join(', ')}. No search result was recorded for ${n === 1 ? 'it' : 'them'}, so the map did not change.`
+        : 'No team was still out, so nobody was recalled.',
+    };
+  },
+  { write: true, name: 'recall-teams' },
 );
 
 const writeAfterActionReportVia = (via) =>
@@ -367,6 +403,7 @@ export const recordDecision = recordDecisionVia('rovo');
 export const recordSearchResult = recordSearchResultVia('rovo');
 export const markPersonFound = markPersonFoundVia('rovo');
 export const reportSighting = reportSightingVia('rovo');
+export const recallTeams = recallTeamsVia('rovo');
 export const writeAfterActionReport = writeAfterActionReportVia('rovo');
 
 export { action };
