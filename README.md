@@ -193,8 +193,9 @@ wait for approval, and never to say that nobody is in an area. After each answer
 three follow-up questions built only from sectors, issue keys and numbers already in the answer.
 
 The same seventeen actions are also tools of a `rovo:mcp` server, "Sightline search tools" (Preview; a
-site admin must turn it on). Through it the outside MCP client decides how to confirm a write, not
-Rovo's card; the app still checks the user's Jira permissions. Not yet checked live with an outside
+site admin must turn it on). The six writes are separate MCP copies (names ending in `-mcp`) so the
+record says a write came through an outside MCP client, which decides how to confirm it, not Rovo's
+card; the app still checks the user's Jira permissions. Not yet checked live with an outside
 client.
 
 ## How it works
