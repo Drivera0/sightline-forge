@@ -84,9 +84,11 @@ resolver.define(
 );
 resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
 // Where to send several teams at once. Creates nothing.
-resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(projectOf(context), payload?.teams)));
+// Optional team sizes ("Team A 4 people, Team B 2 people") and hours give the same teamAdvice as the agent.
+const teamOpts = (payload) => ({ teamNotes: payload?.teamNotes ?? null, hoursAvailable: payload?.hoursAvailable ?? null });
+resolver.define('planTeams', read(({ payload, context }) => mission.planTeams(projectOf(context), payload?.teams, teamOpts(payload))));
 // Plan the next shift (the same answer as the agent's plan-shift action). Creates nothing.
-resolver.define('shiftPlan', read(({ payload, context }) => mission.shiftPlan(projectOf(context), payload?.teams)));
+resolver.define('shiftPlan', read(({ payload, context }) => mission.shiftPlan(projectOf(context), payload?.teams, teamOpts(payload))));
 resolver.define('preflight', read(({ context }) => preflight(projectOf(context), context.accountId)));
 resolver.define('strategyCheck', read(({ context }) => mission.strategyCheck(projectOf(context))));
 resolver.define('availableSearchers', read(({ context }) => availableSearchers(projectOf(context), context.accountId)));

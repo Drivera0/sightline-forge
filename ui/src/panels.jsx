@@ -496,6 +496,10 @@ function AltRow({ r, busy, free, onAssign, onHover, grouped = false }) {
 export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, shift, onShift, onAssignShift, onClearShift, callout, who, ask, openPlan = 0, calm = false }) {
   const [top, ...rest] = data.recommendations;
   const [teams, setTeams] = useState(3);
+  // Optional, as the agent's teamNotes and hoursAvailable: "Team A 4 people, Team B 2 people", and hours.
+  const [teamSizes, setTeamSizes] = useState('');
+  const [hours, setHours] = useState('');
+  const teamOpts = () => ({ ...(teamSizes.trim() ? { teamNotes: teamSizes.trim() } : {}), ...(String(hours).trim() ? { hoursAvailable: String(hours).trim() } : {}) });
   const [planOpen, setPlanOpen] = useState(false);
   useEffect(() => {
     if (plan || shift || openPlan) setPlanOpen(true);
@@ -602,12 +606,22 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                 </button>
               ))}
             </div>
-            <Btn data-qs="plan" busy={busy === 'plan'} disabled={!free} onClick={() => onPlan(teams)}>
+            <Btn data-qs="plan" busy={busy === 'plan'} disabled={!free} onClick={() => onPlan(teams, teamOpts())}>
               Plan {teams} teams
             </Btn>
-            <Btn busy={busy === 'shift'} disabled={!free} onClick={() => onShift(teams)} title="What to review first, where to send each team with its radio briefing, and teams back needing a POD. Writes nothing.">
+            <Btn busy={busy === 'shift'} disabled={!free} onClick={() => onShift(teams, teamOpts())} title="What to review first, where to send each team with its radio briefing, and teams back needing a POD. Writes nothing.">
               Plan the shift
             </Btn>
+          </div>
+          <div className="plan-head team-sizes">
+            <label>
+              <span className="hint">Team sizes (optional)</span>{' '}
+              <input type="text" value={teamSizes} maxLength={200} placeholder="Team A 4 people, Team B 2 people" aria-label="Team sizes" onChange={(e) => setTeamSizes(e.target.value)} />
+            </label>
+            <label>
+              <span className="hint">Hours</span>{' '}
+              <input type="number" min="0.5" max="24" step="0.5" value={hours} placeholder="4" aria-label="Hours available" style={{ width: '4.5em' }} onChange={(e) => setHours(e.target.value)} />
+            </label>
           </div>
           {shift && <ShiftPlan shift={shift} busy={busy} free={free} onHover={onHover} onAssign={onAssignShift} onClear={onClearShift} calm={calm} />}
           {plan && (
@@ -630,6 +644,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
               <p className="plan-total">
                 Together: <b>{pct1(plan.plan[plan.plan.length - 1]?.cumulativePos ?? 0)}</b> chance these {plan.plan.length} teams find the person
               </p>
+              {plan.teamAdvice?.length > 0 && <TeamAdvice lines={plan.teamAdvice} />}
               <Why label="How are they ranked?">
                 <p className="hint">
                   Picks are ranked by the chance a team finds the person, at {pct1(plan.teamPod)} POD. Each later pick&apos;s numbers assume the teams
@@ -699,6 +714,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
         ) : (
           <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
         )}
+        {shift.teamAdvice?.length > 0 && <TeamAdvice lines={shift.teamAdvice} />}
         {shift.plan.length > 1 && (
           <Why label="How are they ranked?">
             <p className="hint">Picks are ranked by the chance a team finds the person; each later pick&apos;s numbers assume the teams before it find nobody, which does not change the order. Radio briefings quote the chance here now.</p>
@@ -728,6 +744,23 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
           Discard shift plan
         </Btn>
       </div>
+    </div>
+  );
+}
+
+/** Which team goes where and the POD each can expect, from the Team sizes and Hours fields (the agent's teamAdvice). */
+function TeamAdvice({ lines }) {
+  const body = lines.slice(0, -1);
+  const assumptions = lines[lines.length - 1];
+  return (
+    <div className="team-advice" aria-label="Team advice">
+      <h4>Team sizes</h4>
+      <ul className="shift-list">
+        {body.map((l) => (
+          <li key={l}>{l}</li>
+        ))}
+      </ul>
+      <p className="note-line">{assumptions}</p>
     </div>
   );
 }
@@ -1273,9 +1306,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
                       {d.labelledPerson === undefined ? (d.source === 'drone' ? 'hidden' : '') : d.labelledPerson ? 'Person' : 'Not labelled'}
                     </td>
                   )}
-                  <td>
-                    <IssueLink k={d.issueKey} />
-                  </td>
+                  <td>{d.issueKey ? <IssueLink k={d.issueKey} /> : d.source === 'drone' ? <span className="muted">issue being created</span> : null}</td>
                 </tr>
               ))}
             </tbody>

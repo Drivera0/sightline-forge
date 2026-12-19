@@ -39,7 +39,10 @@ statistics.
    the training mission**.
    - Expect: a "Drone sweep in progress" bar, then 36 detections arriving as Jira issues in 6 waves
      within about a minute, each labelled `sightline-training`, on a map of 16 sectors. No real person
-     is missing.
+     is missing. The sweep runs on the server's clock: if you go straight to the Rovo agent after
+     **Start**, every read already counts the waves flown by then (map and detection lists); detections
+     whose Jira issue is not made yet say "issue being created" until the page is next opened by
+     someone who can create issues, or the hourly job runs. Read actions write nothing.
 2. **Review photos.** Click any item in **Review** and decide **Person**, **Not a person** or
    **Unsure** (or press **P**, **N**, **U**). The card says what a call does to the map before you make it.
    - Expect: a "Training check" line saying whether your call matches the dataset label, the **Review**
@@ -108,7 +111,13 @@ numbers depend on what you did before, so none is given.
   does not change the order). Each shows the chance the person is there now and the chance they are
   there if earlier teams find nobody; sectors with a team out are skipped. In Rovo, "I have three teams,
   where should they go?" gives the same plan as a table whose column names are fixed by the app; Rovo
-  asks for approval before it creates the assignments.
+  asks for approval before it creates the assignments. Optionally type **Team sizes** ("Team A 4 people,
+  Team B 2 people") and **Hours** first: the plan then says which team goes where (the biggest to the
+  sector with the highest chance here now), the POD each can expect there from the coverage model
+  (1 - e^(-W/S), assumed sweep width 20 m, 1 km of track per searcher per hour, the walk in from the
+  last known point at 3 km/h; all stated under the list), and the walk. The agent gives the same lines
+  when you name teams and sizes ("Team A has 4, Team B has 2, we have 3 hours"). The pick order and
+  table do not change.
 - **Who can go.** Open **Who can go** in **Where to search next**, or ask the agent "Who can go?". The
   list comes from the Teamwork Graph when you are a member of an Atlassian team, otherwise from Jira's
   assignable users, and says which.
@@ -173,7 +182,7 @@ this app.
 | Handover, export, import | **Handover** shows what happened in the last 2, 6, 12 or 24 hours. **Export map** gives GeoJSON (sectors with POA, POD and assignment, last known point, detections, reports, find), built in the page. **Import detections** (real missions) takes CSV or JSON from any person detector, or GeoJSON from CalTopo, SARTopo or a GIS tool, up to 50 at a time; bad rows are skipped with a reason. A one-click sample real mission at a public trailhead imports 8 sample detections the same way. |
 | Distance rings | On a real mission the manager can enter the distances within which 25%, 50%, 75% and 95% of subjects of this kind are found, from their own reference. Sightline ships no lost-person statistics. |
 | Pre-flight check | The start screen checks that you can browse, create and transition issues, that the project has a usable issue type and a Done status, and gives one fix for anything missing. |
-| Overdue reminders | An hourly job comments on the assignment of a team out over 3 hours with no result: one comment per assignment in each 3-hour window while the team stays out, none after the find. It also releases training sweep waves that fell due. |
+| Overdue reminders | An hourly job comments on the assignment of a team out over 3 hours with no result: one comment per assignment in each 3-hour window while the team stays out, none after the find. It also creates the issues of training sweep waves that fell due (every read already counts those waves on the map and in the lists, without writing). |
 | Live page and layout | The page checks the mission every 10 seconds while open and idle, and again as soon as you come back to it (the page gets focus or its tab becomes visible), so a Rovo approval, a board drag or a teammate's review shows up with the map moving and a note. The header has a mission clock and a status line with counts; below it **Quick start**, the map, **Needs you now**, **Review**, **Where to search next**, **Mission record** (Sectors, Detections and reports, Decision log) and **Insights**. While the quick start is unfinished the page stays calm: **Insights**, the extra **Mission record** tabs and the details of a shift plan are folded behind one-line **Show** rows, and the quick start's **Next** button scrolls to the control for the next step and highlights it. Hiding the quick start opens everything. **Focus mode** (on by default while the quick start leads) outlines the panel for the current step and dims the rest; dimmed panels stay clickable. Toggle it with **Show everything** / **Focus** on the quick start strip; the choice is remembered per browser (checked live on the second site, Dec 18). **More** holds Handover, Export map, Import detections, Write after-action report, and Reset or End mission. |
 | Accountability | Review and result comments are posted as the person who acted; where Forge cannot act as them, the app posts with their name in the text. The decision log marks entries "(from a field team comment)" or "(through the Rovo agent)", and the report counts actions by channel and names who approved each agent action. |
 | Reusable pieces | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows. Two read actions are offered to Jira Automation (experimental, not checked live; refuses when the rule has no user); see [Using the Search Coordinator from Jira Automation](docs/AGENT_EVAL.md#using-the-search-coordinator-from-jira-automation). |
@@ -197,8 +206,8 @@ on the Sightline page. Every action is also run by the permission and wording ch
 | `get-detections` | Detections and field reports, filterable by decision, with confidence, sector, location, and distance and direction from the last known point. Can put first the pending photos whose Not a person call would lower their sector's chance the most. | Read | None | **Review** card and **Detections and reports** table | `impact` |
 | `get-probability-map` | Every sector's POA and cumulative POD, most likely first, with any open assignment and the probability outside the map. | Read | None | **Search map** and **Sectors** table | `agent-eval` |
 | `propose-assignment` | The best next sector for a team of a given POD (default 60%), with the reason in numbers and two alternatives. | Read | None | **Where to search next** | `agent-eval`, `mission` |
-| `plan-teams` | Where to send 1 to 6 teams at once: for each pick, the chance here now, the chance here if earlier teams find nobody, POD so far, that team's chance of a find and the plan's running total. Creates nothing. | Read | None. The prompt tells the agent to offer the assignments and create them only if the user agrees. | **Plan N teams** (2 to 4) | `agent-eval`, `mission`, `plan`, `demo-replay` |
-| `plan-shift` | Plans the next shift in one read, composing the other reads: the three pending detections or reports whose decision would move the map most, where to send 1 to 6 teams (default 3) with a radio briefing for each sector, teams back and needing a POD, and a numbered list of the writes to approve (`create-assignment` with its sector, never a decision). Writes nothing. | Read | None. The prompt tells the agent to present the plan, then ask before each listed write and run them one at a time. | **Plan the shift** in **Plan several teams**, with **Assign all N** | `plan-shift`, `agent-eval` |
+| `plan-teams` | Where to send 1 to 6 teams at once (default 3; a count outside 1 to 6 is held at the nearest end and the result says so): for each pick, the chance here now, the chance here if earlier teams find nobody, POD so far, that team's chance of a find and the plan's running total. With optional `teamNotes` ("Team A 4 people, Team B 2 people") and `hoursAvailable`, also `teamAdvice`: which team goes where and the POD it can expect, from the coverage model with its assumptions stated. Creates nothing. | Read | None. The prompt tells the agent to offer the assignments and create them only if the user agrees. | **Plan N teams** (2 to 4), with the optional **Team sizes** and **Hours** fields | `agent-eval`, `mission`, `plan`, `demo-replay`, `team-advice` |
+| `plan-shift` | Plans the next shift in one read, composing the other reads: up to three pending field reports, or photos whose decision would move a sector's chance by 0.5 percentage points or more (otherwise no list, and a line saying why), where to send 1 to 6 teams (default 3, the same count rule as `plan-teams`) with a radio briefing for each sector, teams back and needing a POD, and a numbered list of the writes to approve (`create-assignment` with its sector, never a decision). Takes the same `teamNotes` and `hoursAvailable` for `teamAdvice`. Writes nothing. | Read | None. The prompt tells the agent to present the plan, then ask before each listed write and run them one at a time. | **Plan the shift** in **Plan several teams** (same **Team sizes** and **Hours** fields), with **Assign all N** | `plan-shift`, `agent-eval`, `team-advice` |
 | `create-assignment` | Creates the assignment issue for one sector, assigned to the user or to a person named from `get-available-searchers`. For another person the agent passes the name with the account id, so Rovo's approval card shows the assignee's name as well as the account id (Rovo sets the order of the inputs on the card); a name that does not match that account in Jira is refused. | Write (`CREATE`) | Rovo approval card | **Assign a team** (sector panel), **Assign a team to** (top sector), **Assign all N** | `agent-eval`, `mission`, `accountability` |
 | `mark-person-found` | Records that the person was found, from a detection, a report or a sector. Ends the search and comments on the detection's issue. | Write (`UPDATE`) | Rovo approval card. The prompt tells the agent to ask where first if the user did not say. | **Person found**, then **Mark person found** | `agent-eval`, `mission`, `accountability` |
 | `record-decision` | Records confirmed, dismissed or unsure on a detection or report, by id or issue key. | Write (`UPDATE`) | Rovo approval card | **Person** / **Not a person** / **Unsure** in **Review** (**Credible lead** / **Not credible** / **Unsure** for reports) | `mission`, `accountability`, `consent` |
@@ -214,7 +223,9 @@ on the Sightline page. Every action is also run by the permission and wording ch
 The write actions are declared with the `CREATE` or `UPDATE` verb, so in Rovo chat Rovo asks the person
 to approve them ("Please review", **Confirm selected**) and nothing runs before that. Rovo may group
 several writes in one card. Every action checks first, as the signed-in user, that they can browse the
-project (and create issues, for writes), because the agent's inputs come from a language model. The
+project (and create issues, for writes), because the agent's inputs come from a language model. An
+input left blank (empty, spaces, or the text "null" or "undefined") counts as not given, so for example
+a blank project key falls back to the project the user is on. The
 prompt tells the agent to use the actions and never invent numbers, to give its reasons, to propose and
 wait for approval, and never to say that nobody is in an area. After each answer it suggests up to
 three follow-up questions built only from sectors, issue keys and numbers already in the answer.
@@ -300,7 +311,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` runs 281 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` runs 291 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -312,7 +323,7 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 - **Mission flows** (`mission`, `walkthrough-fixes`, `review-fixes`, `waves`): assignments, decisions,
   the board trigger, person found, the report, reset, concurrent assignment of one sector, sweep waves
   released once, and a site where transitions, assignees and links all fail.
-- **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`): every action's
+- **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`, `team-advice`): blank inputs treated as not given, team sizes and hours, every action's
   permission check, refusals, the POD-only wording check across all seventeen agent actions, and the
   Automation actions with no signed-in user. One test per row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md).
 - **Field reports** (`fieldcomment`, `llm-fieldreport`, `llm-model-pick`, `coverage`): commands, the
@@ -365,8 +376,10 @@ once instead of a blank frame, and the dark-theme map.
 
 **Not yet checked live:** the
 `POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the keyboard map, the Jira
-Automation actions (experimental), the read-only `rovo:mcp` tools with an outside client, and, on the
-second site, Rovo, a user who is not a site admin, and Reset. The unit tests cover their backend logic.
+Automation actions (experimental), the read-only `rovo:mcp` tools with an outside client, team sizes
+and hours (`teamNotes`, `hoursAvailable`, the **Team sizes** field), reads counting sweep waves flown
+before their issues exist ("issue being created"), and, on the second site, Rovo, a user who is not a
+site admin, and Reset. The unit tests cover their backend logic.
 
 ## Limits
 
@@ -385,6 +398,14 @@ second site, Rovo, a user who is not a site admin, and Reset. The unit tests cov
   sectors) with a starting map that falls off with distance, not terrain-bounded search segments or
   lost-person-behaviour statistics by subject category. The training map's trail corridor and creek
   drainage are the scenario author's assumption, not statistics. Recommendations assume a team POD of 60%.
+- Team advice (from **Team sizes** and **Hours**) is a planning estimate on stated assumptions: a 20 m
+  sweep width per searcher, 1 km of track per searcher per hour, a straight 3 km/h walk from the last
+  known point. Terrain, cover and the subject change all three. The training sectors are small (about
+  0.06 km²), so most teams reach the POD ceiling well within a few hours; the advice then says how long
+  that takes and how much time is left.
+- The Jira issues of sweep waves that fell due are created by the next page read from someone who can
+  create issues, by a write action, or by the hourly job (Forge's scheduled triggers run at most every
+  5 minutes; hourly also paces the overdue reminders). Read actions count those waves without writing.
 - Plain-words field reports depend on Forge LLMs. A model can misread a comment, which is why nothing
   is recorded until a person replies "confirm".
 - One mission per project at a time. Once the person is marked found, the search cannot be reopened.

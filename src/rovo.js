@@ -17,10 +17,25 @@ import * as jira from './backend/jira.js';
 // Jira project keys: a capital letter, then capitals, digits or underscores (admins can allow long keys).
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,254}$/;
 
+/**
+ * True for an input the model filled with nothing: undefined, null, an empty or whitespace string,
+ * or the words "null" / "undefined" (models sometimes pass those as text).
+ */
+export const isBlank = (v) => v == null || (typeof v === 'string' && /^\s*(null|undefined)?\s*$/i.test(v));
+
+/**
+ * The action's inputs with blank ones removed, so a blank value falls back exactly like a missing one
+ * (for example projectKey "" falls back to the page the user is on). `context` is left as it is.
+ */
+export function cleanInputs(payload) {
+  if (!payload || typeof payload !== 'object') return payload ?? {};
+  return Object.fromEntries(Object.entries(payload).filter(([k, v]) => k === 'context' || !isBlank(v)));
+}
+
 function projectFrom(payload) {
-  const fromContext = payload?.context?.jira?.projectKey;
-  const fromInput = typeof payload?.projectKey === 'string' ? payload.projectKey.trim().toUpperCase() : null;
-  const fromIssue = typeof payload?.issueKey === 'string' ? payload.issueKey.trim().toUpperCase().split('-')[0] : null;
+  const fromContext = isBlank(payload?.context?.jira?.projectKey) ? null : String(payload.context.jira.projectKey).trim().toUpperCase();
+  const fromInput = typeof payload?.projectKey === 'string' && !isBlank(payload.projectKey) ? payload.projectKey.trim().toUpperCase() : null;
+  const fromIssue = typeof payload?.issueKey === 'string' && !isBlank(payload.issueKey) ? payload.issueKey.trim().toUpperCase().split('-')[0] : null;
   // A project the user named wins over the page they happen to be on. Access is checked either way.
   const key = fromInput ?? fromIssue ?? fromContext;
   if (!key || !PROJECT_RE.test(key)) {
@@ -35,8 +50,9 @@ export const NO_USER_TEXT = (projectKey) =>
 /** Wrap an action: resolve the project, check access, and turn errors into a message the agent can relay. */
 const action =
   (fn, { write = false } = {}) =>
-  async (payload, context) => {
+  async (rawPayload, context) => {
     try {
+      const payload = cleanInputs(rawPayload);
       const projectKey = projectFrom(payload);
       const accountId = context?.accountId ?? context?.principal?.accountId ?? payload?.context?.accountId ?? null;
       // The same check the page and the issue panel use: browse to read, create issues to write.
@@ -223,17 +239,19 @@ export const getHandover = action(({ payload, projectKey }) => mission.handover(
 
 /** Where to send several teams at once. Read-only: the user approves each assignment separately. */
 export const planTeams = action(async ({ payload, projectKey }) => {
-  const asked = Number(payload.teams);
-  const r = await mission.planTeams(projectKey, asked);
+  const r = await mission.planTeams(projectKey, payload.teams, { teamNotes: payload.teamNotes, hoursAvailable: payload.hoursAvailable });
   const pc = (x) => `${Math.round(x * 1000) / 10}%`;
   const plan = r.plan.map(mission.planRow);
+  const message = [r.teamsNote, r.message].filter(Boolean).join(' ');
   return {
-    teamsAsked: Number.isFinite(asked) ? asked : null,
+    teamsAsked: r.teamsAsked ?? null,
     teamsPlanned: r.plan.length,
+    ...(r.teamsNote ? { teamsNote: r.teamsNote } : {}),
     assumedTeamPod: pc(r.teamPod),
     plan,
     ...(plan.length ? { table: mission.planTable(plan), tableNote: mission.PLAN_TABLE_NOTE } : {}),
-    ...(r.message ? { message: r.message } : {}),
+    ...(r.teamAdvice ? { teamAdvice: r.teamAdvice, teamAdviceNote: mission.TEAM_ADVICE_NOTE } : {}),
+    ...(message ? { message } : {}),
     howToRead: `${mission.PLAN_HOW_TO_READ} Nothing has been created.`,
     nextStep: r.plan.length
       ? `If the user agrees, create the assignments one sector at a time with create-assignment: ${r.plan.map((p) => p.sector).join(', ')}. The user approves each one.`
@@ -246,7 +264,9 @@ export const planTeams = action(async ({ payload, projectKey }) => {
  * back and needing a POD, and the numbered writes to approve. Read-only: the agent runs each listed
  * write separately, and Rovo asks the user to approve each one.
  */
-export const planShift = action(({ payload, projectKey }) => mission.shiftPlan(projectKey, payload.teams));
+export const planShift = action(({ payload, projectKey }) =>
+  mission.shiftPlan(projectKey, payload.teams, { teamNotes: payload.teamNotes, hoursAvailable: payload.hoursAvailable }),
+);
 
 /** The person has been found: end the search. */
 const markPersonFoundVia = (via) =>

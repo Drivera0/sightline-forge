@@ -203,10 +203,19 @@ test("a plan for several teams skips sectors with a team out and puts a confirme
   }
   assert.ok(r.plan[2].cumulativePos > r.plan[1].cumulativePos && r.plan[1].cumulativePos > r.plan[0].cumulativePos);
 
-  // Clamped to 1..6.
-  assert.equal((await mission.planTeams(P, 0)).plan.length, 1);
-  assert.equal((await mission.planTeams(P, "many")).plan.length, 1);
-  assert.equal((await mission.planTeams(P, 40)).plan.length, 6);
+  // Held at 1..6 and said; blank or unreadable means the default of 3, the same as plan-shift.
+  let c = await mission.planTeams(P, 0);
+  assert.equal(c.plan.length, 1);
+  assert.equal(c.teamsNote, "Planned 1 team, the fewest Sightline plans (asked for 0).");
+  c = await mission.planTeams(P, 40);
+  assert.equal(c.plan.length, 6);
+  assert.equal(c.teamsNote, "Planned 6 teams, the most Sightline plans at once (asked for 40).");
+  c = await mission.planTeams(P, "many");
+  assert.equal(c.plan.length, 3);
+  assert.match(c.teamsNote, /"many" is not a number of teams, so Sightline planned 3, the default\./);
+  assert.equal((await mission.planTeams(P, undefined)).plan.length, 3);
+  assert.equal((await mission.planTeams(P, "")).teamsNote, undefined, "blank is the default, with no note");
+  assert.equal((await mission.planTeams(P, 2)).teamsNote, undefined);
 
   // A team out in the top sector: the plan leaves that sector alone.
   await mission.createAssignment(P, top, ME);

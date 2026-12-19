@@ -1378,6 +1378,18 @@ html[data-color-mode='dark'] .hero .art img {
   gap: 10px;
   flex-wrap: wrap;
 }
+.team-sizes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.team-sizes input[type='text'] {
+  width: 18em;
+  max-width: 100%;
+}
+.team-advice h4 {
+  margin: 4px 0;
+}
 .plan-list {
   list-style: none;
   margin: 0;

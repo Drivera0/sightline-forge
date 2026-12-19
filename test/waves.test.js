@@ -71,8 +71,12 @@ test("Rovo's situation read and the issue panel create no issues; the hourly tri
   await mission.startTraining(P, ME);
   age(site, mission.WAVE_SPACING_MS * 2);
   const issuesBefore = site.issues.size;
+  const storeBefore = JSON.stringify([...site.store]);
   const s = await mission.situation(P);
-  assert.equal(s.droneSweep, `1 of ${TOTAL} waves flown`, "a read action releases nothing");
+  // Waves 2 and 3 are due: a read shows them, and creates no issue for them.
+  const awaiting = training.waves[1].detections.length + training.waves[2].detections.length;
+  assert.equal(s.droneSweep, `3 of ${TOTAL} waves flown; issue being created for ${awaiting} new detection${awaiting === 1 ? "" : "s"}`, "a read action shows due waves and creates nothing");
+  assert.equal(JSON.stringify([...site.store]), storeBefore, "the read wrote nothing");
   const firstKey = [...site.issues.keys()][0];
   const view = await mission.getIssueView(P, firstKey);
   assert.equal(view.kind, "detection");
@@ -137,4 +141,51 @@ test("a live mission has no sweep: reads release nothing", async () => {
   const m = await mission.getMission(P);
   assert.equal(m.totalWaves, 0);
   assert.equal(creates(site), 0);
+});
+
+test("straight to Rovo after Start: due waves count in every read action, with no write; issues follow on the next write-capable read", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  const rovo = await import("../src/rovo.js");
+  const CTX = { accountId: ME };
+  await mission.startTraining(P, ME);
+  age(site, mission.WAVE_SPACING_MS * TOTAL);
+  const storeBefore = JSON.stringify([...site.store]);
+  const issuesBefore = site.issues.size;
+
+  const list = await rovo.getDetections({ projectKey: P }, CTX);
+  assert.equal(list.count, Math.min(40, allDetections.length), "every flown detection is listed");
+  const waiting = list.detections.filter((d) => !d.issueKey);
+  assert.ok(waiting.length > 0);
+  for (const d of waiting) assert.equal(d.issue, "issue being created", d.id);
+  assert.match(list.issueNote, /issue being created/);
+  const sit = await rovo.getSituation({ projectKey: P }, CTX);
+  assert.equal(sit.detections.total, allDetections.length);
+  assert.match(sit.droneSweep, new RegExp(`^${TOTAL} of ${TOTAL} waves flown; issue being created for \\d+ new detections$`));
+  // The map moved with the flown waves too: the same as after the issues exist.
+  const mapNow = await rovo.getProbabilityMap({ projectKey: P }, CTX);
+  await rovo.planShift({ projectKey: P }, CTX);
+  await rovo.getNextSteps({ projectKey: P }, CTX);
+  assert.equal(JSON.stringify([...site.store]), storeBefore, "no read action wrote anything");
+  assert.equal(site.issues.size, issuesBefore, "no read action created an issue");
+
+  // A read that may create issues (the page of someone with Create issues) creates them; the map is unchanged.
+  const m = await mission.getMission(P);
+  assert.equal(m.wavesReleased, TOTAL);
+  assert.ok(m.detections.every((d) => d.issueKey));
+  assert.deepEqual(await rovo.getProbabilityMap({ projectKey: P }, CTX), mapNow);
+  assert.equal((await rovo.getSituation({ projectKey: P }, CTX)).droneSweep, `${TOTAL} of ${TOTAL} waves flown`);
+});
+
+test("record-decision on a flown detection whose issue is still being created creates the due issues first", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  const rovo = await import("../src/rovo.js");
+  await mission.startTraining(P, ME);
+  age(site, mission.WAVE_SPACING_MS * TOTAL);
+  const last = training.waves[TOTAL - 1].detections[0];
+  const r = await rovo.recordDecision({ projectKey: P, detection: last, decision: "unsure" }, { accountId: ME });
+  assert.equal(r.error, undefined);
+  assert.equal(r.recorded, true);
+  assert.equal(r.detection, last);
 });

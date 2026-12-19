@@ -35,6 +35,7 @@ import {
 import { compareStrategies } from '../lib/strategy.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
+import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
@@ -99,7 +100,8 @@ async function load(projectKey) {
   const reportIds = [...new Set([...(mission.reportIds ?? []), ...queried])];
   const importedQueried = (await listByPrefix(`${missionKey(projectKey)}:det:I-`)).map((r) => r.key.split(':det:')[1]);
   const importIds = [...new Set([...(mission.importIds ?? []), ...importedQueried])];
-  const detIds = [...scn.waves.slice(0, mission.wavesReleased).flatMap((w) => w.detections), ...importIds, ...reportIds];
+  // Waves whose time has passed count as flown in every read, even before their issues exist (see wavesVisible).
+  const detIds = [...scn.waves.slice(0, wavesVisible(mission, scn.waves.length)).flatMap((w) => w.detections), ...importIds, ...reportIds];
   const sectors = sectorLabels(scn.sectorsPerSide);
   const [dets, asgs] = await Promise.all([
     Promise.all(detIds.map((id) => kvs.get(detKey(projectKey, id)))),
@@ -268,8 +270,14 @@ async function snapshot(projectKey, { release = false } = {}) {
   // Releasing a wave creates issues, so only callers that may create issues ask for it (the mission
   // page of someone with Create issues, write actions, and the hourly scheduled trigger).
   if (release) await releaseDueWaves(projectKey);
-  const { mission, decisions, assignments } = await load(projectKey);
-  if (!mission) return null;
+  const { mission: stored, decisions, assignments } = await load(projectKey);
+  if (!stored) return null;
+  // A sweep wave whose time has passed is on the map and in the lists of every read, Rovo's read-only
+  // actions included, with nothing written: its coverage and detections come from the scenario. Only
+  // its Jira issues wait for the next read that may create issues (or the scheduled trigger); until
+  // then those detections have no issue key and are reported as "issue being created".
+  const visible = wavesVisible(stored, scenarioOf(stored).waves.length);
+  const mission = visible === stored.wavesReleased ? stored : { ...stored, wavesReleased: visible };
   const scn = scenarioOf(mission);
   const map = computeMap(mission, scn, decisions, assignments);
   const poa = sectorProbabilities(map.state, map.grid, map.sectorsPerSide);
@@ -349,7 +357,9 @@ async function snapshot(projectKey, { release = false } = {}) {
         overallPod,
       }
     : null;
-  return { projectKey, mission, scn, decisions, assignments, map, poa, coverage, detections, ranked, events, openSectors, confirmedSectors, overallPod, teamsSent, found };
+  // Drone detections from waves flown by now whose Jira issue is not created yet.
+  const awaitingIssue = detections.filter((d) => d.source === 'drone' && !d.issueKey).length;
+  return { projectKey, mission, storedWavesReleased: stored.wavesReleased, awaitingIssue, scn, decisions, assignments, map, poa, coverage, detections, ranked, events, openSectors, confirmedSectors, overallPod, teamsSent, found };
 }
 
 /** Distance in metres from the last known point to each sector's centre: the tie-break for the ranking. */
@@ -521,7 +531,10 @@ export async function getMission(projectKey, { release = true } = {}) {
     // null). Read actions write nothing, so asking the agent a question is not recorded here.
     plannedAt: mission.plannedAt ?? null,
     agentAskedAt: agentLog({ mission, decisions: s.decisions, assignments })[0]?.at ?? null,
-    wavesReleased: mission.wavesReleased,
+    // Waves whose issues exist (the page keeps reading while this is behind), and waves flown by now.
+    wavesReleased: s.storedWavesReleased,
+    wavesVisible: mission.wavesReleased,
+    awaitingIssue: s.awaitingIssue,
     totalWaves: scn.waves.length,
     outside: map.state.outside,
     sectors: sectorLabels(map.sectorsPerSide).map((sec) => ({
@@ -624,6 +637,13 @@ export async function getIssueView(projectKey, issueKey) {
 
 const NO_MISSION = 'No mission is running in this project. Open the project\'s Sightline mission page (under More in the project menu) and start the training mission, or a real mission from a last known point.';
 
+/**
+ * A detection's issue for the agent: its key, or for a detection from a wave flown by now whose Jira
+ * issue is not created yet, issueKey null and a plain "issue being created".
+ */
+export const ISSUE_BEING_CREATED = 'issue being created';
+const issueOf = (d) => (d.issueKey ? { issueKey: d.issueKey } : { issueKey: null, issue: ISSUE_BEING_CREATED });
+
 const notStarted = (projectKey) => ({
   started: false,
   message: `No Sightline mission is running in project ${projectKey}. Start one from the project's Sightline mission page (a training mission, or a real mission from a last known point).`,
@@ -655,14 +675,16 @@ export async function situation(projectKey) {
         : 'Real mission entered by the search manager.',
     ...(s.scn.kind === 'training' && s.scn.priorNote ? { startingMap: s.scn.priorNote } : {}),
     lastKnownPoint: s.scn.lkp,
-    droneSweep: s.scn.waves.length ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown` : 'none',
+    droneSweep: s.scn.waves.length
+      ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown${s.awaitingIssue ? `; issue being created for ${s.awaitingIssue} new detection${s.awaitingIssue === 1 ? '' : 's'}` : ''}`
+      : 'none',
     detections: { total: s.detections.length, needsReview: count('pending'), person: count('confirmed'), notAPerson: count('dismissed'), unsure: count('unsure') },
     confirmedSightings: s.detections.filter((d) => d.decision === 'confirmed').map((d) => ({ id: d.id, issueKey: d.issueKey, sector: d.sector, lat: d.lat, lon: d.lon })),
     highestConfidencePending: s.detections
       .filter((d) => d.decision === 'pending')
       .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
       .slice(0, 5)
-      .map((d) => ({ id: d.id, issueKey: d.issueKey, sector: d.sector, confidence: d.confidence })),
+      .map((d) => ({ id: d.id, ...issueOf(d), sector: d.sector, confidence: d.confidence })),
     assignments: Object.entries(s.assignments).map(([sector, a]) => ({ sector, issueKey: a.issueKey, status: a.status, pod: a.pod ?? null, ...(a.status === 'searched' && podNote({ pod: a.pod, ...crossCheckOf(a) }) ? { podCrossCheck: podNote({ pod: a.pod, ...crossCheckOf(a) }) } : {}) })),
     probabilityOutsideMappedArea: pct(s.map.state.outside),
     teamsSent: s.teamsSent,
@@ -711,7 +733,7 @@ export async function detectionList(projectKey, decision, order) {
     .slice(0, 40)
     .map((d) => ({
       id: d.id,
-      issueKey: d.issueKey,
+      ...issueOf(d),
       source: d.source === 'drone' ? 'drone detector' : `field report (${d.kind})`,
       note: d.note,
       confidence: d.confidence,
@@ -736,6 +758,9 @@ export async function detectionList(projectKey, decision, order) {
     count: list.length,
     order: orderBy,
     detections: list,
+    ...(list.some((d) => d.issue === ISSUE_BEING_CREATED)
+      ? { issueNote: 'Detections marked "issue being created" are from drone sweep waves flown by now; their Jira issues are created the next time the mission page is opened by someone who can create issues, or by the scheduled trigger. They are on the map already.' }
+      : {}),
     ...(list.some((d) => d.ifNotAPerson)
       ? { howToRead: 'ifNotAPerson is what deciding "Not a person" on that photo would do to its sector\'s chance (POA), the same figures the review card shows. Quote them as given. A larger drop means the decision moves the map more.' }
       : {}),
@@ -791,13 +816,14 @@ export async function proposal(projectKey, teamPod) {
  * nearer the last known point first). Each later pick's numbers assume the teams before it find
  * nobody; that raises them but does not reorder the picks. Creates nothing.
  */
-export async function planTeams(projectKey, teams) {
+export async function planTeams(projectKey, teams, { teamNotes = null, hoursAvailable = null } = {}) {
   const s = await snapshot(projectKey);
   if (!s) throw new Error(NO_MISSION);
   const teamPod = TEAM_POD_DEFAULT;
   if (s.found) return { teamPod, plan: [], message: FOUND_MESSAGE };
-  const want = Number(teams);
-  const count = Math.min(MAX_PLAN_TEAMS, Math.max(1, Number.isFinite(want) ? Math.round(want) : 1));
+  // The same team-count rule as plan-shift: 1 to 6, blank means 3, out of range held at the end and said.
+  const tc = teamCount({ teams, teamNotes });
+  const count = tc.count;
   const leads = s.ranked.filter((r) => r.confirmedSighting).map((r) => r.sector);
   const picks = planSectors(s.map.state, s.map.missed, s.scn.prior, s.map.grid, s.map.sectorsPerSide, {
     teams: count,
@@ -833,13 +859,93 @@ export async function planTeams(projectKey, teams) {
     // poa and pos are conditional on the earlier picks finding nobody (equal to today's for the first pick).
     return { sector: p.sector, poaNow, poa: p.poa, coverage: p.coverage, pos: p.pos, cumulativePos: p.cumulativePos, tiedWith: p.tiedWith ?? 0, reason };
   });
+  const hrs = hoursFrom(hoursAvailable);
+  const sized = tc.teams.some((t) => t.people);
+  const advice = plan.length && (sized || hrs.given) ? teamAdviceFor(s, plan, tc.teams, hrs) : null;
+  const teamsNote = [tc.note, hrs.note].filter(Boolean).join(' ') || null;
   return {
     teamPod,
     plan,
+    teamsAsked: tc.asked,
+    teamsCounted: count,
+    ...(teamsNote ? { teamsNote } : {}),
+    ...(advice ? { teamAdvice: advice.lines, teamFor: advice.teamFor } : {}),
     ...(plan.length < count
       ? { message: plan.length ? `Only ${plan.length} sector${plan.length === 1 ? ' is' : 's are'} free: every other sector already has a team out.` : 'Every sector already has a team out. Record the results of those searches first.' }
       : {}),
   };
+}
+
+/** Chance a team at `pod` finds the person in `sector`, on the map as it is now (POD ceiling allowed for). */
+function posAt(s, sector, pod) {
+  const { grid, sectorsPerSide } = s.map;
+  const credited = capLook(s.map.missed, cellsInSector(grid, sectorsPerSide, sector).map((c) => [c, pod]), s.scn.params.podCap ?? 1);
+  return credited.reduce((sum, [i, p]) => sum + s.map.state.p[i] * p, 0);
+}
+
+const ONE_PLACE = (x) => `${Math.round(x * 10) / 10}`;
+
+/**
+ * Trade-off lines for a plan when the user gave team sizes or the hours they have: which team goes
+ * where (the biggest team to the sector with the highest chance here now), the POD each team can
+ * expect there from the coverage model (src/lib/teams.js, assumptions stated in the last line), the
+ * chance of a find that gives on today's map, and the walk from the last known point. Every number
+ * comes from here; the plan's order and its table are unchanged. Returns { lines, teamFor }.
+ */
+function teamAdviceFor(s, plan, teams, hrs) {
+  const areaKm2 = sectorAreaKm2(s.map.grid, s.map.sectorsPerSide);
+  const podCap = s.scn.params.podCap ?? 1;
+  // Biggest team first (unknown sizes last), to the picks by chance here now (plan order breaks ties).
+  const bySize = teams.map((t, i) => ({ ...t, i })).sort((a, b) => (b.people ?? -1) - (a.people ?? -1) || a.i - b.i);
+  const byPoa = plan.map((p, i) => ({ p, i })).sort((a, b) => b.p.poaNow - a.p.poaNow || a.i - b.i);
+  const teamFor = {};
+  byPoa.forEach(({ p }, k) => (teamFor[p.sector] = bySize[k] ?? null));
+  const sizes = teams.map((t) => t.people).filter(Boolean);
+  const biggest = sizes.length ? Math.max(...sizes) : null;
+  const smallest = sizes.length ? Math.min(...sizes) : null;
+  const lines = plan.map((p, i) => {
+    const t = teamFor[p.sector];
+    const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, p.sector);
+    const travelM = distanceM(s.scn.lkp, centre);
+    const travel = `${p.sector}'s centre is ${km(travelM)} ${bearing(s.scn.lkp, centre).word} of the last known point`;
+    const who = t ? `${t.name}${t.people ? ` (${t.people} ${t.people === 1 ? 'person' : 'people'})` : ''}` : 'a team';
+    const rank = byPoa.findIndex((x) => x.p.sector === p.sector);
+    const why =
+      t?.people && sizes.length > 1 && biggest !== smallest
+        ? t.people === biggest
+          ? `, the largest team, because ${p.sector} has the highest chance here now of the picks (${pct(p.poaNow)})`
+          : `, because ${p.sector} is number ${rank + 1} of the picks by chance here now (${pct(p.poaNow)})`
+        : '';
+    if (!t?.people) {
+      const e = expectedPod({ people: 1, hours: hrs.hours, areaKm2, travelKm: travelM / 1000, podCap });
+      return `Pick ${i + 1}, ${p.sector}: ${who}. ${travel}: about ${e.walkMinutes} min on foot, leaving ${ONE_PLACE(e.searchHours)} h of searching. Give the team's size for an expected POD.`;
+    }
+    const e = expectedPod({ people: t.people, hours: hrs.hours, areaKm2, travelKm: travelM / 1000, podCap });
+    const other = t.people === biggest ? smallest : biggest;
+    const o = other && other !== t.people ? expectedPod({ people: other, hours: hrs.hours, areaKm2, travelKm: travelM / 1000, podCap }) : null;
+    let podText;
+    let alt = '';
+    if (e.capped) {
+      // A small sector or a long shift: the team reaches the mission's POD ceiling before time is up.
+      const spare = Math.max(0, e.searchHours - e.hoursToCap);
+      podText = `Expected POD reaches the ${pct(podCap)} ceiling after about ${ONE_PLACE(e.hoursToCap)} h of searching (of ${ONE_PLACE(e.searchHours)} h), leaving about ${ONE_PLACE(spare)} h for another sector`;
+      if (o) alt = o.capped ? ` A team of ${other} would need about ${ONE_PLACE(o.hoursToCap)} h to reach it.` : ` A team of ${other} would reach about ${pct(o.pod)} in the same time.`;
+    } else {
+      const effort = e.trackKm > 0 ? ` (${t.people} × ${ASSUMED.searchKmh} km/h × ${ONE_PLACE(e.searchHours)} h = ${ONE_PLACE(e.trackKm)} km of track over ${areaKm2.toFixed(2)} km², tracks about ${Math.round(e.spacingM)} m apart)` : ' (the walk in uses all the hours)';
+      podText = `Expected POD about ${pct(e.pod)} in ${ONE_PLACE(e.searchHours)} h of searching${effort}`;
+      if (o) alt = o.capped ? ` A team of ${other} would reach the ${pct(podCap)} ceiling after about ${ONE_PLACE(o.hoursToCap)} h.` : ` A team of ${other} there would reach about ${pct(o.pod)}.`;
+    }
+    return (
+      `Pick ${i + 1}, ${p.sector}: send ${who}${why}. ${podText}, so about ${pct(posAt(s, p.sector, e.pod))} chance this team finds the person on today's map.${alt} ` +
+      `${travel}: about ${e.walkMinutes} min on foot, counted out of the ${ONE_PLACE(hrs.hours)} h.`
+    );
+  });
+  lines.push(
+    `Assumptions: sweep width ${ASSUMED.sweepWidthM} m per searcher (a planning figure; use the team's own when known), ${ASSUMED.searchKmh} km of search track per searcher per hour, ` +
+      `walking ${ASSUMED.walkKmh} km/h straight from the last known point, ${ONE_PLACE(hrs.hours)} h available${hrs.given ? '' : ' (assumed; give the hours to change it)'}; POD = 1 - e^(-W/S). ` +
+      `Every sector is the same size, so a bigger team goes where the chance here now is highest. The pick order and the table still use ${pct(TEAM_POD_DEFAULT)} POD per team.`,
+  );
+  return { lines, teamFor: Object.fromEntries(Object.entries(teamFor).map(([k, v]) => [k, v ? { name: v.name, people: v.people } : null])) };
 }
 
 /**
@@ -930,6 +1036,16 @@ export const WAVE_SPACING_MS = 2200;
  * long, so the read itself finishes within about 15 seconds. The rest wait for the next read.
  */
 const RELEASE_START_CUTOFF_MS = 10000;
+
+/**
+ * How many sweep waves count as flown for reading: those released (issues created) and those whose
+ * time has passed. Pure, writes nothing. None after the person is found: the sweep stopped then.
+ */
+export function wavesVisible(mission, totalWaves, now = Date.now()) {
+  const released = mission?.wavesReleased ?? 0;
+  if (!mission || mission.found) return released;
+  return Math.max(released, wavesDue(mission, totalWaves, now));
+}
 
 /** How many waves should have been released by `now`, from the mission's start time. */
 export function wavesDue(mission, totalWaves, now = Date.now()) {
@@ -1282,7 +1398,13 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
 export async function resolveDetectionIssue(projectKey, ref) {
   const r = String(ref ?? '').trim().toUpperCase();
   if (new RegExp(`^${projectKey}-\\d+$`).test(r)) return r;
-  const rec = await kvs.get(detKey(projectKey, r));
+  let rec = await kvs.get(detKey(projectKey, r));
+  // A detection from a wave flown by now whose issue is still being created: this is a write, so
+  // create the due issues first, then look again.
+  if (!rec?.issueKey && trainingDetections.has(r)) {
+    await releaseDueWaves(projectKey);
+    rec = await kvs.get(detKey(projectKey, r));
+  }
   if (!rec?.issueKey) throw new Error(`No detection or report "${ref}" in this mission.`);
   return rec.issueKey;
 }
@@ -1599,7 +1721,7 @@ export async function teamBriefing(projectKey, ref) {
     .filter((d) => d.sector === sector && (d.decision === 'pending' || d.decision === 'unsure' || d.decision === 'confirmed'))
     .sort((x, y) => Number(y.decision === 'confirmed') - Number(x.decision === 'confirmed') || reviewRank(y) - reviewRank(x))
     .slice(0, 8)
-    .map((d) => ({ id: d.id, issueKey: d.issueKey, status: d.decision === 'confirmed' ? 'confirmed sighting or credible lead' : d.decision === 'unsure' ? 'unsure' : 'not reviewed yet', lat: d.lat, lon: d.lon, note: d.note ?? undefined }));
+    .map((d) => ({ id: d.id, ...issueOf(d), status: d.decision === 'confirmed' ? 'confirmed sighting or credible lead' : d.decision === 'unsure' ? 'unsure' : 'not reviewed yet', lat: d.lat, lon: d.lon, note: d.note ?? undefined }));
   const dist = Math.round(distanceM(s.scn.lkp, centre));
   const dir = bearing(s.scn.lkp, centre).word;
   return {
@@ -1716,11 +1838,31 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   return { overdueAfterHours: overdueHours, steps, note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined };
 }
 
-export const SHIFT_TEAMS_DEFAULT = 3;
+export const SHIFT_TEAMS_DEFAULT = DEFAULT_TEAMS;
 const SHIFT_REVIEW_COUNT = 3;
 /** Below this many percentage points, no pending photo review moves the map enough to put it first. */
-const REVIEW_MOVES_MAP_PP = 0.5;
+export const REVIEW_MOVES_MAP_PP = 0.5;
+
+/**
+ * The pending items worth reviewing before anything else, from detectionList's output: field reports
+ * first (marked a credible lead, a report puts its sector first and reorders the plan), then photos
+ * whose "Not a person" would move their sector's chance by REVIEW_MOVES_MAP_PP points or more, largest
+ * change first. A photo that moves the map by less is never listed, however confident. Used by
+ * plan-shift, the page's Plan the shift, and the proactive proposal, so all three agree.
+ */
+export function reviewFirstItems(detections) {
+  const isReport = (d) => String(d.source ?? '').startsWith('field report');
+  return [
+    ...detections.filter((d) => d.decision === 'pending' && !d.ifNotAPerson && isReport(d)),
+    ...detections
+      .filter((d) => d.decision === 'pending' && d.ifNotAPerson && d.ifNotAPerson.dropInPercentagePoints >= REVIEW_MOVES_MAP_PP)
+      .sort((a, b) => b.ifNotAPerson.dropInPercentagePoints - a.ifNotAPerson.dropInPercentagePoints),
+  ];
+}
 const NOTHING_WRITTEN = 'Nothing was written: this is a plan. No assignment, decision or result was recorded.';
+export const TEAM_ADVICE_NOTE =
+  'teamAdvice: which team goes where and the POD each can expect, from the team sizes and hours given and the assumptions in its last line. Quote the lines as given; never add figures of your own.';
+const teamLabel = (t) => (!t ? '' : `, ${t.name}${t.people ? `, ${t.people} ${t.people === 1 ? 'person' : 'people'}` : ''}`);
 
 /**
  * Plan the next shift in one read: (1) the pending detections and reports whose decision would move
@@ -1731,12 +1873,7 @@ const NOTHING_WRITTEN = 'Nothing was written: this is a plan. No assignment, dec
  * the user approves. It composes existing reads and adds no maths. It writes nothing.
  * Decisions on detections are the reviewer's own, so record-decision is never proposed.
  */
-export async function shiftPlan(projectKey, teamsIn) {
-  const given = teamsIn != null && String(teamsIn).trim() !== '';
-  const teams = given ? Number(teamsIn) : SHIFT_TEAMS_DEFAULT;
-  if (!Number.isInteger(teams) || teams < 1 || teams > MAX_PLAN_TEAMS) {
-    throw new Error(`Give the number of teams as a whole number from 1 to ${MAX_PLAN_TEAMS}. Nothing was written.`);
-  }
+export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAvailable = null } = {}) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
   if (s.found) {
@@ -1747,22 +1884,16 @@ export async function shiftPlan(projectKey, teamsIn) {
       nothingWritten: NOTHING_WRITTEN,
     };
   }
-  const [planned, review, todo] = await Promise.all([planTeams(projectKey, teams), detectionList(projectKey, 'pending', 'impact'), nextSteps(projectKey)]);
+  const [planned, review, todo] = await Promise.all([planTeams(projectKey, teamsIn, { teamNotes, hoursAvailable }), detectionList(projectKey, 'pending', 'impact'), nextSteps(projectKey)]);
+  const teams = planned.teamsAsked ?? planned.teamsCounted;
   const briefings = await Promise.all(planned.plan.map((p) => teamBriefing(projectKey, p.sector)));
 
-  // Review first: only items whose decision changes the map. A photo counts when "Not a person"
-  // would lower its sector's chance; a field report counts because marked a credible lead it puts its
-  // sector first. When even the largest photo change is under half a percentage point and no report is
-  // waiting, the list is left empty and a plain line says so, with how many are waiting.
+  // Review first: only items whose decision could move the map by REVIEW_MOVES_MAP_PP or more (see
+  // reviewFirstItems). When none does, the list is left empty and a plain line says so.
   const pendingCount = s.detections.filter((d) => d.decision === 'pending').length;
-  const isReport = (d) => d.source.startsWith('field report');
-  // Reports first (a credible lead reorders the whole plan), then photos by the size of the change.
-  const moving = [
-    ...review.detections.filter((d) => !d.ifNotAPerson && isReport(d)),
-    ...review.detections.filter((d) => d.ifNotAPerson && d.ifNotAPerson.dropInPercentagePoints > 0),
-  ];
-  const largestDrop = Math.max(0, ...moving.filter((d) => d.ifNotAPerson).map((d) => d.ifNotAPerson.dropInPercentagePoints));
-  const movesMap = moving.some(isReport) || largestDrop >= REVIEW_MOVES_MAP_PP;
+  const moving = reviewFirstItems(review.detections);
+  const largestDrop = Math.max(0, ...review.detections.filter((d) => d.ifNotAPerson).map((d) => d.ifNotAPerson.dropInPercentagePoints));
+  const movesMap = moving.length > 0;
   // Say the basis, so it reads alongside the to-do list (which lists strong detections most confident
   // first): no single decision moves the map enough to jump the queue, so confidence order stands.
   const largestText = `${Math.floor(largestDrop * 100) / 100}`; // floor: never shows 0.5 for a change under 0.5
@@ -1774,6 +1905,7 @@ export async function shiftPlan(projectKey, teamsIn) {
   const reviewFirst = (movesMap ? moving.slice(0, SHIFT_REVIEW_COUNT) : []).map((d) => ({
     id: d.id,
     issueKey: d.issueKey,
+    ...(d.issue ? { issue: d.issue } : {}),
     sector: d.sector,
     source: d.source,
     confidence: d.confidence,
@@ -1788,10 +1920,11 @@ export async function shiftPlan(projectKey, teamsIn) {
     n: i + 1,
     action: 'create-assignment',
     inputs: { projectKey, sector: p.sector },
-    what: `Create the assignment for sector ${p.sector} (team ${p.team}): ${p.chanceHereNow} chance the person is there now; ${p.chanceThisTeamFindsThemIfEarlierFindNobody} chance that team finds them${p.team > 1 ? ' if the teams before it find nobody' : ''}.`,
+    what: `Create the assignment for sector ${p.sector} (team ${p.team}${teamLabel(planned.teamFor?.[p.sector])}): ${p.chanceHereNow} chance the person is there now; ${p.chanceThisTeamFindsThemIfEarlierFindNobody} chance that team finds them${p.team > 1 ? ' if the teams before it find nobody' : ''}.`,
   }));
   const last = plan[plan.length - 1];
   const summary = [
+    planned.teamsNote ?? null,
     reviewFirst.length
       ? `Review ${reviewFirst.map((d) => d.id).join(', ')} first${pendingCount > reviewFirst.length ? ` (${pendingCount} are waiting in all)` : ''}.`
       : reviewNote,
@@ -1799,13 +1932,17 @@ export async function shiftPlan(projectKey, teamsIn) {
       ? `Send ${plan.length} team${plan.length === 1 ? '' : 's'} to ${plan.map((p) => p.sector).join(', ')}: together a ${last.chanceFoundByPlanSoFar} chance of finding the person, at ${pct(planned.teamPod)} POD each.`
       : planned.message ?? 'No sector is free to plan.',
     teamsBack.length ? `${teamsBack.length} team${teamsBack.length === 1 ? ' is' : 's are'} back and need${teamsBack.length === 1 ? 's' : ''} a POD: ${teamsBack.map((t) => t.sector).join(', ')}.` : 'No team is back waiting for a POD.',
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
   return {
     mission: s.mission.name ?? s.scn.name,
     teamsAsked: teams,
     teamsPlanned: plan.length,
+    ...(planned.teamsNote ? { teamsNote: planned.teamsNote } : {}),
     assumedTeamPod: pct(planned.teamPod),
     summary,
+    ...(planned.teamAdvice ? { teamAdvice: planned.teamAdvice, teamAdviceNote: TEAM_ADVICE_NOTE } : {}),
     pendingReviewCount: pendingCount,
     reviewFirst,
     ...(reviewNote ? { reviewNote } : {}),
@@ -1817,7 +1954,7 @@ export async function shiftPlan(projectKey, teamsIn) {
     ...(planned.message ? { message: planned.message } : {}),
     howToReadPlan: PLAN_HOW_TO_READ,
     howToUse:
-      'Present the summary, the review list (or reviewNote when it is empty), the plan as the table field shown exactly as given (never rename its columns; only "Chance here now" is a POA) followed by tableNote, each radio briefing, and the teams that are back. Then ask the user before each item in writesToApprove and run it with the named action and inputs, one at a time, only after they agree. Detection decisions and team PODs are the user\'s own: ask for them, never propose them. Sectors are reported by how thoroughly they were searched (POD); a searched sector can still hold the person.',
+      'Present the summary, the review list (or reviewNote when it is empty), the plan as the table field shown exactly as given (never rename its columns; only "Chance here now" is a POA) followed by tableNote, the teamAdvice lines as given when present (which team goes where and its expected POD, with the assumptions), each radio briefing, and the teams that are back. Then ask the user before each item in writesToApprove and run it with the named action and inputs, one at a time, only after they agree. Detection decisions and team PODs are the user\'s own: ask for them, never propose them. Sectors are reported by how thoroughly they were searched (POD); a searched sector can still hold the person.',
     nothingWritten: NOTHING_WRITTEN,
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
   };

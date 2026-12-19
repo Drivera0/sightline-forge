@@ -470,15 +470,17 @@ export default function App() {
     if (h?.since) setHandover({ hours: 12, data: h });
   };
 
-  const makePlan = async (teams) => {
+  // opts: optional { teamNotes, hoursAvailable } from the Team sizes and Hours fields (the agent's inputs).
+  const makePlan = async (teams, opts = {}) => {
     setBusy('plan');
     try {
-      const made = await call('planTeams', { teams });
+      const made = await call('planTeams', { teams, ...opts });
       if (made.plan.length) {
         setPlan(made);
         setTried((t) => ({ ...t, plan: true }));
       }
-      if (made.message) toast(made.message, { error: !made.plan.length });
+      const note = [made.teamsNote, made.message].filter(Boolean).join(' ');
+      if (note) toast(note, { error: !made.plan.length });
     } catch (e) {
       toast(e.message, { error: true });
     } finally {
@@ -497,10 +499,10 @@ export default function App() {
   const assignPlan = () => assignSectors(plan.plan.map((x) => x.sector), 'assign-plan', () => setPlan(null));
 
   /** Plan the shift: the same read as the agent's plan-shift action. Writes nothing. */
-  const makeShift = async (teams) => {
+  const makeShift = async (teams, opts = {}) => {
     setBusy('shift');
     try {
-      const made = await call('shiftPlan', { teams });
+      const made = await call('shiftPlan', { teams, ...opts });
       if (made?.started === false) toast(made.message, { error: true });
       else {
         setShift(made);

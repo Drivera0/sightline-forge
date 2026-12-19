@@ -6,7 +6,9 @@
  *
  *   - the next sector(s) to send teams to, from planTeams, for as many teams as there are people in
  *     the project with no open Sightline assignment (at least 1, at most 3);
- *   - the pending detection or report whose review would change the map the most, if there is one.
+ *   - the pending field report, or else the photo whose review would change the map the most, if one
+ *     would move a sector's chance by half a percentage point or more (mission.reviewFirstItems, the
+ *     same rule as plan-shift's review list).
  *
  * It ends by saying nothing was assigned and how to act on it: reply "assign B3" on any Sightline
  * issue of the mission, or ask the Search Coordinator in Rovo. A sector is never called clear.
@@ -42,7 +44,9 @@ export async function coordinatorProposal(projectKey) {
     const { teams, people } = await teamsToPlan(projectKey);
     const [planned, review] = await Promise.all([mission.planTeams(projectKey, teams), mission.detectionList(projectKey, 'pending', 'impact')]);
     const plan = planned?.plan ?? [];
-    const top = review?.detections?.[0] ?? null;
+    // The same rule as plan-shift's review list: a field report, or a photo whose decision moves a
+    // sector's chance by half a percentage point or more. Otherwise nothing is put forward to review.
+    const top = mission.reviewFirstItems(review?.detections ?? [])[0] ?? null;
     if (!plan.length && !top) return null;
 
     const parts = ['Coordinator proposes'];

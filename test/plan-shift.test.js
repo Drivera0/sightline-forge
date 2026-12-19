@@ -91,14 +91,35 @@ test("plan-shift writes nothing and never proposes a decision or a POD", async (
   assert.doesNotMatch(JSON.stringify(r), CLEAR);
 });
 
-test("plan-shift: teams must be a whole number from 1 to 6; out of range is refused and writes nothing", async () => {
+test("team count: plan-shift and plan-teams accept 1 to 6, hold anything else at the nearest end and say so, blank means 3; nothing written", async () => {
   const site = fresh();
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   const before = storeCopy(site);
-  for (const teams of [0, 7, -1, 2.5, "lots"]) {
-    const r = await rovo.planShift({ projectKey: P, teams }, CTX);
-    assert.match(r.error ?? "", /whole number from 1 to 6\. Nothing was written\./, String(teams));
+  const cases = [
+    [0, 1, "Planned 1 team, the fewest Sightline plans (asked for 0)."],
+    [-1, 1, "Planned 1 team, the fewest Sightline plans (asked for -1)."],
+    [7, 6, "Planned 6 teams, the most Sightline plans at once (asked for 7)."],
+    [9, 6, "Planned 6 teams, the most Sightline plans at once (asked for 9)."],
+    [2.5, 3, "Planned 3 teams (asked for 2.5, rounded)."],
+    ["lots", 3, '"lots" is not a number of teams, so Sightline planned 3, the default.'],
+  ];
+  for (const [teams, planned, note] of cases) {
+    for (const r of [await rovo.planShift({ projectKey: P, teams }, CTX), await rovo.planTeams({ projectKey: P, teams }, CTX)]) {
+      assert.equal(r.error, undefined, String(teams));
+      assert.equal(r.teamsPlanned, planned, String(teams));
+      assert.equal(r.teamsNote, note, String(teams));
+    }
+    const shift = await rovo.planShift({ projectKey: P, teams }, CTX);
+    assert.ok(shift.summary.startsWith(note), shift.summary);
+    assert.ok((await rovo.planTeams({ projectKey: P, teams }, CTX)).message.startsWith(note));
+  }
+  // Blank, whitespace, "null" and missing all mean 3 in both, with no note.
+  for (const teams of [undefined, "", "  ", "null", null]) {
+    for (const r of [await rovo.planShift({ projectKey: P, teams }, CTX), await rovo.planTeams({ projectKey: P, teams }, CTX)]) {
+      assert.equal(r.teamsPlanned, 3, JSON.stringify(teams));
+      assert.equal(r.teamsNote, undefined);
+    }
   }
   assert.equal((await rovo.planShift({ projectKey: P, teams: 1 }, CTX)).teamsPlanned, 1);
   assert.equal((await rovo.planShift({ projectKey: P, teams: "6" }, CTX)).teamsPlanned, 6);
@@ -246,11 +267,15 @@ test("review first: a field report is listed first and photos that do not move t
   assert.ok(r.reviewFirst[0].source.startsWith("field report"), "the report comes first");
   for (const d of r.reviewFirst.slice(1)) {
     const ref = byImpact.detections.find((x) => x.id === d.id);
-    assert.ok(ref.ifNotAPerson.dropInPercentagePoints > 0, `${d.id} moves the map`);
+    assert.ok(ref.ifNotAPerson.dropInPercentagePoints >= 0.5, `${d.id} moves the map by half a point or more`);
     assert.ok(d.why.startsWith(ref.ifNotAPerson.says), d.id);
   }
-  const still = byImpact.detections.filter((d) => d.ifNotAPerson && d.ifNotAPerson.dropInPercentagePoints === 0).map((d) => d.id);
-  assert.ok(!r.reviewFirst.some((d) => still.includes(d.id)), "a photo with no effect is never listed");
+  // A photo that moves its sector by under half a point (for example 0.1 points) is never listed,
+  // however confident: at the start of training that is every photo, so only the report is listed.
+  const small = byImpact.detections.filter((d) => d.ifNotAPerson && d.ifNotAPerson.dropInPercentagePoints < 0.5).map((d) => d.id);
+  assert.ok(small.length > 0);
+  assert.ok(!r.reviewFirst.some((d) => small.includes(d.id)), "a photo that barely moves the map is never listed");
+  assert.deepEqual(r.reviewFirst.map((d) => d.source.startsWith("field report")), [true]);
   assert.ok(r.reviewFirst.length <= 3);
   assert.ok(r.summary.startsWith(`Review ${r.reviewFirst.map((d) => d.id).join(", ")} first (${r.pendingReviewCount} are waiting in all).`), r.summary);
 });

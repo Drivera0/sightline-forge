@@ -45,6 +45,11 @@ modules:
           from its reason text. Then offer to
           create the assignments. If the user agrees, use create-assignment once per sector, in plan
           order; the user approves each one. Never create assignments they did not agree to.
+        - When the user names teams and their sizes ("Team A 4 people, Team B 2 people") or says how
+          many hours they have, pass them as teamNotes and hoursAvailable to plan-teams or plan-shift.
+          After the table, quote each teamAdvice line as given: which team goes where, its expected
+          POD and the walk in, then the assumptions line. Never add figures of your own. If the result
+          has teamsNote (for example the team count was held at 6), say it.
         - When the user asks to plan the shift, or what to do for the next few hours, use plan-shift
           (with the number of teams if they gave one; otherwise it plans 3). Present its summary, then
           the detections to review first with their reasons (or, when none would move the map much,
@@ -242,8 +247,18 @@ modules:
         teams:
           title: Number of teams
           type: number
-          required: true
-          description: How many search teams the user can send now, from 1 to 6.
+          required: false
+          description: How many search teams the user can send now, from 1 to 6. Leave empty for 3, or for the number of teams in teamNotes. Outside 1 to 6 is held at the nearest end and the result says so.
+        teamNotes:
+          title: Team names and sizes
+          type: string
+          required: false
+          description: "Optional, the user's own words for each team and its size, for example: Team A 4 people, Team B 2 people. Gives teamAdvice: which team goes where and its expected POD. Leave empty if the user gave no sizes."
+        hoursAvailable:
+          title: Hours available
+          type: number
+          required: false
+          description: Optional. How many hours the teams can search, including the walk in, from 0.5 to 24. Used for teamAdvice. Leave empty if the user did not say; 4 hours is then assumed and said.
     - key: plan-shift
       name: Plan the next shift
       function: plan-shift-fn
@@ -259,7 +274,17 @@ modules:
           title: Number of teams
           type: number
           required: false
-          description: How many search teams the user can send this shift, a whole number from 1 to 6. Leave empty for 3.
+          description: How many search teams the user can send this shift, from 1 to 6. Leave empty for 3, or for the number of teams in teamNotes. Outside 1 to 6 is held at the nearest end and the result says so.
+        teamNotes:
+          title: Team names and sizes
+          type: string
+          required: false
+          description: "Optional, the user's own words for each team and its size, for example: Team A 4 people, Team B 2 people. Gives teamAdvice: which team goes where and its expected POD. Leave empty if the user gave no sizes."
+        hoursAvailable:
+          title: Hours available
+          type: number
+          required: false
+          description: Optional. How many hours the teams can search this shift, including the walk in, from 0.5 to 24. Used for teamAdvice. Leave empty if the user did not say; 4 hours is then assumed and said.
     - key: mark-person-found
       name: Mark the person found
       function: mark-found-fn

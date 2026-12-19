@@ -2,9 +2,9 @@ import { nudgeOverdue } from './backend/nudge.js';
 import { releaseAllDueWaves } from './backend/mission.js';
 
 /**
- * Scheduled trigger (hourly): release any drone sweep waves that are due (reads no longer create
- * issues for people who may only view the mission), then remind overdue search teams on their
- * assignment issues.
+ * Scheduled trigger (hourly): create the issues of any drone sweep waves that are due (every read
+ * already counts those waves on the map and in the lists, but only a read that may create issues
+ * creates them), then remind overdue search teams on their assignment issues.
  */
 export async function onNudgeSchedule() {
   try {

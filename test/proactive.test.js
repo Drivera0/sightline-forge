@@ -73,12 +73,24 @@ test("proposal: names the top pending review item when there is one; none after 
   const { P } = await teamOut(site);
   const pending = await mission.detectionList(P, "pending", "impact");
   const p = await coordinatorProposal(P);
-  if (pending.detections.length) {
-    assert.equal(p.review.id, pending.detections[0].id);
-    assert.match(p.text, new RegExp(`Review ${pending.detections[0].id}`));
+  // The same rule as plan-shift: a field report, or a photo that moves a sector by 0.5 points or more.
+  const worth = mission.reviewFirstItems(pending.detections);
+  if (worth.length) {
+    assert.equal(p.review.id, worth[0].id);
+    assert.match(p.text, new RegExp(`Review ${worth[0].id}`));
   } else {
     assert.equal(p.review, null);
+    assert.doesNotMatch(p.text, /Review /, "a photo that barely moves the map is not put forward");
   }
+  // At the start of training every pending photo moves its sector by under half a point.
+  assert.ok(pending.detections.length > 0 && pending.detections.every((d) => d.ifNotAPerson.dropInPercentagePoints < 0.5));
+  assert.equal(p.review, null);
+
+  // A field report waiting is put forward first.
+  const rep = await mission.reportSighting(P, ME, { kind: "clue", lat: 49.37, lon: -122.945, note: "A glove on the trail" });
+  const withReport = await coordinatorProposal(P);
+  assert.equal(withReport.review.id, rep.id);
+  assert.match(withReport.text, new RegExp(`Review ${rep.id} on ${rep.issueKey}`));
   await mission.markFound(P, { sector: "C3" }, ME);
   assert.equal(await coordinatorProposal(P), null);
 });
