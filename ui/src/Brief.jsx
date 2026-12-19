@@ -247,7 +247,7 @@ export function MapHelp({ data, layer }) {
 export function OutcomeStrip({ outcome, found = false }) {
   const w = outcomeWords(outcome);
   if (!w) return null;
-  const top = Math.max(w.yours, w.grid, 0.0001);
+  const top = Math.max(w.yours, w.grid, w.top ?? 0, 0.0001);
   const bar = (v) => ({ width: `${Math.max(2, (v / top) * 100)}%` });
   // One line by default (the map stays in view); the bars and the caveat open on click.
   return (
@@ -274,10 +274,19 @@ export function OutcomeStrip({ outcome, found = false }) {
           </span>
           <b className="outcome-v">{pct(w.grid)}</b>
         </div>
+        {w.top != null && (
+          <div className="outcome-row">
+            <span className="outcome-k">The same {w.searches === 1 ? 'search' : 'searches'} sent where each adds the most</span>
+            <span className="outcome-bar" aria-hidden="true">
+              <i className="best" style={bar(w.top)} />
+            </span>
+            <b className="outcome-v">{pct(w.top)}</b>
+          </div>
+        )}
       </div>
       <p className="hint">
-        Chance of finding the person, measured on the starting map. Map order (A1, A2, …) is a simple yardstick, not how a search manager would plan. A model figure for this mission, not field evidence; drone sweeps and
-        photo review are left out of both rows.
+        Chance of finding the person, measured on the starting map. Map order (A1, A2, …) is the low yardstick, not how a search manager would plan; the last row is the high one, each search sent to the whole sector where it adds the most. A model figure for this mission, not field evidence; drone sweeps and
+        photo review are left out of every row.
       </p>
     </details>
   );

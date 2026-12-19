@@ -287,6 +287,7 @@ export function outcomeWords(outcome) {
   return {
     yours: outcome.teamChance,
     grid: outcome.gridChance,
+    top: outcome.topChance ?? null,
     where,
     searches: n,
     verdict:

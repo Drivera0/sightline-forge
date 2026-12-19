@@ -4600,6 +4600,11 @@ html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
   background: var(--text-3);
   transition: width 0.6s ease;
 }
+.outcome-bar i.best {
+  background: transparent;
+  border: 1.5px dashed var(--text-3);
+  box-sizing: border-box;
+}
 .outcome-bar i.yours {
   background: var(--primary, #0c66e4);
 }

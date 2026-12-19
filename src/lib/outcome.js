@@ -7,6 +7,9 @@
  *
  *   teamChance  the chance the recorded team searches would have found the person, wherever the
  *               starting map put them: sum over cells of prior x (1 - product of (1 - POD)).
+ *   topChance   the same searches sent, one at a time, to the sector where each adds the most chance:
+ *               the upper yardstick, so the page shows how close the teams came, not only how far
+ *               ahead of map order they are.
  *   gridChance  the same number of searches at the same PODs, sent to sectors in map order instead
  *               (A1, A2, ... or the segments in their listed order), each whole sector at its POD.
  *
@@ -23,6 +26,27 @@ export function gridOrderChance(sectorPrior, labels, pods, podCap = 1) {
     const s = labels[k % labels.length];
     missed[s] = Math.max(1 - podCap, missed[s] * (1 - pod));
   });
+  return labels.reduce((sum, l) => sum + (sectorPrior[l] ?? 0) * (1 - missed[l]), 0);
+}
+
+/**
+ * The upper yardstick: the same searches at the same PODs, each sent in turn to the whole sector where
+ * it adds the most chance of a find on the starting map (a sector already searched counts for less).
+ * One search at a time, so it is a strong plan for this map, not a proven best.
+ */
+export function topOrderChance(sectorPrior, labels, pods, podCap = 1) {
+  if (!labels.length) return 0;
+  const missed = Object.fromEntries(labels.map((l) => [l, 1]));
+  const after = (l, pod) => Math.max(1 - podCap, missed[l] * (1 - pod));
+  for (const pod of pods) {
+    let best = labels[0];
+    let gain = -1;
+    for (const l of labels) {
+      const g = (sectorPrior[l] ?? 0) * (missed[l] - after(l, pod));
+      if (g > gain) [best, gain] = [l, g];
+    }
+    missed[best] = after(best, pod);
+  }
   return labels.reduce((sum, l) => sum + (sectorPrior[l] ?? 0) * (1 - missed[l]), 0);
 }
 
@@ -47,6 +71,8 @@ export function searchOutcome({ prior, sectorPrior, labels, searches, podCap = 1
     searches: searches.length,
     teamChance,
     gridChance,
+    // The same searches sent, one at a time, to the sector where each adds the most chance.
+    topChance: topOrderChance(sectorPrior, labels, searches.map((x) => x.pod), podCap),
     // The sectors map order would have sent those teams to, for the words on the page.
     gridSectors: searches.map((_, k) => labels[k % labels.length]),
   };

@@ -114,3 +114,20 @@ test("a radio call never asks for a nobody-found result from that team, and neve
   assert.equal(outcomeWords({ searches: 1, teamChance: 0.09, gridChance: 0.008, gridSectors: ["A1"] }).verdict, "11 times the chance for the same effort");
   assert.equal(outcomeWords({ searches: 2, teamChance: 0.1, gridChance: 0.1, gridSectors: ["A1", "A2"] }).verdict, "level with map order so far");
 });
+
+test("topOrderChance: each search goes where it adds the most, and it is never below map order", async () => {
+  const { topOrderChance, gridOrderChance } = await import("../src/lib/outcome.js");
+  const prior = { A1: 0.05, A2: 0.5, B1: 0.3, B2: 0.15 };
+  const labels = ["A1", "A2", "B1", "B2"];
+  // One search at 60%: the highest-chance sector.
+  assert.ok(Math.abs(topOrderChance(prior, labels, [0.6]) - 0.3) < 1e-9);
+  // Two at 60%: A2 (0.30), then B1 (0.18) beats a second look at A2 (0.5 x 0.4 x 0.6 = 0.12).
+  assert.ok(Math.abs(topOrderChance(prior, labels, [0.6, 0.6]) - 0.48) < 1e-9);
+  // Three at 90% with one dominant sector: a second look there (0.9 x 0.1 x 0.9 = 0.081) beats B2 only if larger.
+  const p2 = { A1: 0.9, A2: 0.05, B1: 0.03, B2: 0.02 };
+  assert.ok(Math.abs(topOrderChance(p2, labels, [0.9, 0.9]) - (0.81 + 0.081)) < 1e-9);
+  for (const pods of [[0.3], [0.5, 0.7], [0.9, 0.3, 0.5, 0.7, 0.6]]) {
+    assert.ok(topOrderChance(prior, labels, pods) >= gridOrderChance(prior, labels, pods) - 1e-12);
+  }
+  assert.equal(topOrderChance(prior, [], [0.5]), 0);
+});
