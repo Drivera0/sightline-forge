@@ -1519,7 +1519,7 @@ export default function App() {
                   </Btn>
                 )}
               </legend>
-              <div className="consensus-grid">
+              <div className="consensus-grid" style={data.sectors.length === 16 ? { gridTemplateColumns: "repeat(4, minmax(5.5em, 1fr))" } : undefined}>
                 {data.sectors.map(({ sector }) => (
                   <label key={sector} title={sector}>
                     <span>{sector}</span>
