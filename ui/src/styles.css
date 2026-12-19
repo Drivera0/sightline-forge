@@ -4452,3 +4452,17 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 12px;
 }
+
+/* A segment name in the sector inspector: wider than an A1-D4 label, kept to two lines. */
+.inspect .tag.long {
+  width: auto;
+  min-width: 44px;
+  max-width: 9.5em;
+  height: auto;
+  min-height: 44px;
+  padding: 4px 10px;
+  font-size: 15px;
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

@@ -901,7 +901,7 @@ export default function App() {
             </div>
             {sel ? (
               <div className="inspect">
-                <div className="tag">{sel.sector}</div>
+                <div className={sel.sector.length > 3 ? "tag long" : "tag"} title={sel.sector}>{sel.sector}</div>
                 <div className="nums">
                   <span>
                     Chance person is here <Receipt key={sel.sector} sector={sel.sector} poa={sel.poa} />
