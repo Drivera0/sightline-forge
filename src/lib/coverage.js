@@ -47,15 +47,15 @@ export function crossCheckPod({ podTeam = null, effort = null, podCap = 1 } = {}
 
 /**
  * One line that shows where the credited POD came from, or null for a team-only result (nothing to
- * cross-check). Example: "Team estimate 70% · coverage says 55% (sweep 25 m, spacing 20 m) · map uses 55%".
+ * cross-check). Coverage only: "Coverage says 71.3% (sweep 25 m, spacing 20 m); no team estimate given". Both: "Team estimate 70% · coverage says 55% (sweep 25 m, spacing 20 m) · map uses 55%".
  * @param {{pod: number, podTeam?: number|null, podCoverage?: number|null, effort?: object|null}} rec
  * @param {(x: number) => string} fmt percentage formatter (default: one decimal place)
  */
 export function podNote(rec, fmt = onePlace) {
   if (!rec || rec.podCoverage == null || !rec.effort) return null;
   const effort = `sweep ${metres(rec.effort.sweepWidthM)}, spacing ${metres(rec.effort.spacingM)}`;
-  const parts = [];
-  if (rec.podTeam != null) parts.push(`Team estimate ${fmt(rec.podTeam)}`);
+  if (rec.podTeam == null) return `Coverage says ${fmt(rec.podCoverage)} (${effort}); no team estimate given`;
+  const parts = [`Team estimate ${fmt(rec.podTeam)}`];
   parts.push(`coverage says ${fmt(rec.podCoverage)} (${effort})`);
   parts.push(`map uses ${fmt(rec.pod)}`);
   const line = parts.join(' · ');

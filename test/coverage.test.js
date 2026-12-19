@@ -49,7 +49,7 @@ test("coverage POD is held at the mission's POD ceiling", () => {
 test("the cross-check line names both figures and which one the map uses", () => {
   const r = crossCheckPod({ podTeam: 0.7, effort: { spacingM: 20, sweepWidthM: 15 } });
   assert.equal(podNote(r), "Team estimate 70% · coverage says 52.8% (sweep 15 m, spacing 20 m) · map uses 52.8%");
-  assert.equal(podNote(crossCheckPod({ effort: { spacingM: 20, sweepWidthM: 25 } })), "Coverage says 71.3% (sweep 25 m, spacing 20 m) · map uses 71.3%");
+  assert.equal(podNote(crossCheckPod({ effort: { spacingM: 20, sweepWidthM: 25 } })), "Coverage says 71.3% (sweep 25 m, spacing 20 m); no team estimate given");
   assert.equal(podNote(crossCheckPod({ podTeam: 0.7 })), null, "team only: nothing to cross-check");
 });
 
@@ -117,5 +117,5 @@ test("the mission page can record effort only, and a later round keeps the earli
   assert.equal(r.data.podTeam, null);
   await mission.createAssignment(P, sector, ME);
   const m = await mission.getMission(P);
-  assert.ok(m.events.some((e) => /searched at 71.3% POD \(Coverage says 71.3% \(sweep 25 m, spacing 20 m\) · map uses 71.3%\)/.test(e.what)), "the earlier round's cross-check stays in the log");
+  assert.ok(m.events.some((e) => /searched at 71.3% POD \(Coverage says 71.3% \(sweep 25 m, spacing 20 m\); no team estimate given\)/.test(e.what)), "the earlier round's cross-check stays in the log");
 });

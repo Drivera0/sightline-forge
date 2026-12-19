@@ -1987,6 +1987,15 @@ abbr[title] {
   font-size: 12.5px;
   flex-basis: 100%;
 }
+.effort label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  white-space: nowrap;
+}
+.podrow > span:first-child {
+  flex-basis: 100%;
+}
 .effort input {
   width: 64px;
   margin: 0 4px;

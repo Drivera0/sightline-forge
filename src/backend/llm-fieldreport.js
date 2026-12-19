@@ -59,6 +59,7 @@ export const SYSTEM_PROMPT = [
   '- spacingM and sweepWidthM are track spacing and sweep width in metres, only when both are written.',
   '- reports lists each clue (an object, track or sign) or sighting (the person seen) that has a latitude and longitude written in the comment. Leave out anything without coordinates and say so in question.',
   '- personFound is true only if the comment says plainly that the missing person was found. Otherwise false.',
+  '- heard: one short sentence restating what the team said it did and saw, using only facts in the comment, for example "Team walked B3 in lines about 15 m apart, saw nobody, and found a blue glove near the creek (no coordinates)". Visibility or "can see N m" is not a sweep width.',
   '- question: a short question if anything is unclear, otherwise null.',
   '- Never say or imply that an area is clear, empty or that the person is not there.',
 ].join('\n');
@@ -88,12 +89,16 @@ export const TOOL = {
           },
         },
         personFound: { type: 'boolean', description: 'True only if the comment plainly says the person was found.' },
+        heard: { type: ['string', 'null'], description: 'One short sentence restating what the team reported, only facts the comment states.' },
         question: { type: ['string', 'null'], description: 'A short question if anything is unclear, else null.' },
       },
-      required: ['pod', 'spacingM', 'sweepWidthM', 'reports', 'personFound', 'question'],
+      required: ['pod', 'spacingM', 'sweepWidthM', 'reports', 'personFound', 'heard', 'question'],
     },
   },
 };
+
+/** Words Sightline never uses about an area. */
+const NOT_SAID = /\b(clear(?:ed)?|empty|not (?:there|here)|no one (?:is )?there)\b/i;
 
 /** Every number written in the text. */
 function numbersIn(text) {
@@ -103,7 +108,7 @@ const written = (nums, v) => Number.isFinite(v) && nums.some((n) => Math.abs(n -
 
 /**
  * Keep only what the comment supports. Returns { pod, spacingM, sweepWidthM, reports, personFound,
- * question, dropped } where dropped counts values removed because they were not in the comment.
+ * heard, question, dropped } where dropped counts values removed because they were not in the comment.
  */
 export function sanitize(raw, text) {
   const nums = numbersIn(text);
@@ -132,7 +137,13 @@ export function sanitize(raw, text) {
     else dropped++;
   }
   const question = typeof raw?.question === 'string' && raw.question.trim() ? raw.question.trim().slice(0, 300) : null;
-  return { pod, spacingM, sweepWidthM, reports, personFound: raw?.personFound === true, question, dropped };
+  // The playback is dropped if it adds a number the comment does not have or calls an area clear or empty.
+  let heard = typeof raw?.heard === 'string' && raw.heard.trim() ? raw.heard.trim().replace(/\s+/g, ' ').slice(0, 300) : null;
+  if (heard && (numbersIn(heard).some((v) => !written(nums, v)) || NOT_SAID.test(heard))) {
+    heard = null;
+    dropped++;
+  }
+  return { pod, spacingM, sweepWidthM, reports, personFound: raw?.personFound === true, heard, question, dropped };
 }
 
 const withTimeout = (p, ms) =>

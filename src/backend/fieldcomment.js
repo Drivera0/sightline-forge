@@ -387,6 +387,7 @@ async function proposeFromText(projectKey, issueKey, prop, comment, accountId, t
 
   const t = jira.adf.text;
   const content = [];
+  if (r.heard) content.push(t(`${r.heard.replace(/[.\s]+$/, '')}. `));
   if (recordable) {
     await kvs.set(proposalKey(issueKey), {
       missionId: missionIdOf(current),
@@ -397,9 +398,10 @@ async function proposeFromText(projectKey, issueKey, prop, comment, accountId, t
       commentId: comment.id ?? null,
       at: new Date().toISOString(),
     });
-    content.push(t(`${summarize(r, prop.sector)}. Reply "confirm" to record it, or correct it with a command like POD 70.`));
+    const s = summarize(r, prop.sector);
+    content.push(t(`${r.heard ? 'To record: ' : ''}${s}. Reply "confirm" to record it, or correct it with a command like POD 70.`));
   } else {
-    content.push(t('nothing Sightline can record yet.'));
+    content.push(t(r.heard ? 'Nothing Sightline can record yet.' : 'nothing Sightline can record yet.'));
   }
   if (r.question) content.push(t(` Question: ${r.question}`));
   if (r.personFound) content.push(t(' If the person was found, use Person found on the Sightline mission page; a comment never marks the person found.'));

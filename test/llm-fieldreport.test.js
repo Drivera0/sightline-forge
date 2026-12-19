@@ -246,3 +246,28 @@ test("commands still take the regex path and never call the model", async () => 
   assert.equal(plain.handled, false);
   assert.equal(site.llmCalls.length, 0);
 });
+
+test("the playback keeps only what the comment says", () => {
+  const text = "Walked B3 in lines about 15 m apart, could see 20 m either side. Nobody there. Blue glove near the creek.";
+  const ok = sanitize({ ...EMPTY, heard: "Team walked B3 in lines about 15 m apart, saw nobody, found a blue glove near the creek (no coordinates)." }, text);
+  assert.match(ok.heard, /15 m apart/);
+  assert.equal(ok.spacingM, null, "spacing alone gives no POD");
+  assert.equal(sanitize({ ...EMPTY, heard: "Team searched B3 at 70% POD." }, text).heard, null, "a number the comment does not have");
+  assert.equal(sanitize({ ...EMPTY, heard: "B3 is clear." }, text).heard, null, "never calls an area clear");
+  assert.equal(sanitize({ ...EMPTY, heard: "The person is not there." }, text).heard, null);
+});
+
+test("a plain-words reply plays back what Sightline understood even when nothing can be recorded", async () => {
+  const site = fresh();
+  const { issueKey } = await teamOut(site);
+  site.llm = async () => toolResponse(JSON.stringify({ ...EMPTY, heard: "Team walked the sector in lines about 15 m apart and saw nobody.", question: "Which POD (30, 50, 70 or 90) is closest?" }));
+  const n0 = allComments(site, issueKey).length;
+  const res = await handleFieldComment(commentEvent(issueKey, "We walked it in lines about 15 m apart, nobody seen."));
+  assert.equal(res.did, "asked");
+  const added = allComments(site, issueKey).slice(n0);
+  assert.equal(added.length, 1);
+  assert.ok(added[0].includes('Sightline read this as: '), added[0]);
+  assert.ok(added[0].includes('"text":"Team walked the sector in lines about 15 m apart and saw nobody. "'), added[0]);
+  assert.ok(added[0].includes('Nothing Sightline can record yet.'), added[0]);
+  assert.doesNotMatch(added[0], CLEAR);
+});

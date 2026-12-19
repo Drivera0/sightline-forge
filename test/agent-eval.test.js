@@ -156,7 +156,7 @@ test("Searched with track spacing and sweep width -> coverage POD worked out and
   // 1 - exp(-25/20) = 71.3%, credited as is (continuous, not snapped to a preset).
   const r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", spacingM: 20, sweepWidthM: 25 }, CTX);
   assert.equal(r.pod, "71.3%");
-  assert.match(r.podNote, /^Coverage says 71.3% \(sweep 25 m, spacing 20 m\) · map uses 71.3%$/);
+  assert.match(r.podNote, /^Coverage says 71.3% \(sweep 25 m, spacing 20 m\); no team estimate given$/);
   // Thin effort is credited at what it supports: 1 - exp(-20/100) = 18.1%.
   const thin = await rovo.recordSearchResult({ projectKey: P, sector: "C3", spacingM: 100, sweepWidthM: 20 }, CTX);
   assert.equal(thin.pod, "18.1%");
