@@ -266,16 +266,16 @@ modules:
           type: string
           required: true
           description: Sector label from A1 to D4, for example C3.
-        assignee:
-          title: Assignee account id
-          type: string
-          required: false
-          description: Account id (accountId) of the person to assign, never a name, from get-available-searchers. Leave empty to assign the user.
         assigneeName:
           title: Assignee name
           type: string
           required: false
           description: Display name of the assignee, as get-available-searchers returned it, shown to the person approving. Give it whenever assignee is given.
+        assignee:
+          title: Assignee account id
+          type: string
+          required: false
+          description: Account id (accountId) of the person to assign, never a name, from get-available-searchers. Leave empty to assign the user.
     - key: get-available-searchers
       name: Who can go
       function: who-can-go-fn
