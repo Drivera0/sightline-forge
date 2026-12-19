@@ -30,16 +30,14 @@ test("plan-shift is the composition of the existing reads: review impact top 3, 
   const r = await rovo.planShift({ projectKey: P, teams: 2 }, CTX);
   assert.equal(r.error, undefined);
 
+  // At the start of training every pending photo moves its sector by under half a percentage point:
+  // nothing is listed, and a plain line says how many are waiting.
   const byImpact = await rovo.getDetections({ projectKey: P, decision: "pending", order: "impact" }, CTX);
-  assert.ok(r.reviewFirst.length > 0);
-  assert.deepEqual(
-    r.reviewFirst.map((d) => d.id),
-    byImpact.detections.slice(0, 3).map((d) => d.id),
-  );
-  for (const d of r.reviewFirst) {
-    const ref = byImpact.detections.find((x) => x.id === d.id);
-    if (ref.ifNotAPerson) assert.ok(d.why.startsWith(ref.ifNotAPerson.says), d.id);
-  }
+  assert.ok(byImpact.detections.every((d) => d.ifNotAPerson && d.ifNotAPerson.dropInPercentagePoints < 0.5));
+  assert.deepEqual(r.reviewFirst, []);
+  assert.equal(r.pendingReviewCount, byImpact.count);
+  assert.equal(r.reviewNote, `No pending review would move the map much right now. ${byImpact.count} are waiting for review.`);
+  assert.ok(r.summary.startsWith(r.reviewNote), r.summary);
 
   const planned = await mission.planTeams(P, 2);
   assert.deepEqual(
@@ -195,4 +193,62 @@ test("agent log: earlier rounds, the find and the report through Rovo are listed
   assert.equal(rows[1].what, "Marked the person found in sector C3 (R-02)");
   assert.equal(rows[2].what, "Recorded sector B2 searched at 50% POD, nobody found");
   assert.deepEqual(agentLog({}), []);
+});
+
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+test("plan rows give today's chance and the chance if earlier teams find nobody, labelled apart", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const m = await mission.getMission(P);
+  const today = Object.fromEntries(m.sectors.map((s) => [s.sector, pct(s.poa)]));
+  for (const r of [await rovo.planTeams({ projectKey: P, teams: 3 }, CTX), await rovo.planShift({ projectKey: P, teams: 3 }, CTX)]) {
+    assert.equal(r.plan.length, 3);
+    for (const p of r.plan) {
+      assert.equal(p.chanceHereNow, today[p.sector], `chanceHereNow for ${p.sector} is the map's figure`);
+      assert.equal(p.chancePersonIsHere, undefined, "the ambiguous key is gone");
+    }
+    // The first pick has no earlier team, so both figures agree; later picks rank by the conditional one.
+    assert.equal(r.plan[0].chanceHereIfEarlierFindNobody, r.plan[0].chanceHereNow);
+    assert.ok(r.plan.slice(1).some((p) => p.chanceHereIfEarlierFindNobody !== p.chanceHereNow));
+    assert.match(r.plan[1].reason, new RegExp(`${esc(r.plan[1].chanceHereNow)} chance the person is there now, ${esc(r.plan[1].chanceHereIfEarlierFindNobody)} if the team before it find nobody`));
+  }
+  const shift = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
+  assert.match(shift.howToReadPlan, /assume the earlier teams find nobody/);
+  assert.match(shift.writesToApprove[0].what, /chance the person is there now/);
+  // The radio briefing quotes today's chance, the same figure as chanceHereNow.
+  for (const p of shift.plan) assert.ok(p.radioBriefing.includes(p.chanceHereNow), `${p.sector}: ${p.radioBriefing}`);
+});
+
+test("review first: a field report is listed first and photos that do not move the map are left out", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  await mission.getMission(P);
+  await rovo.reportSighting({ projectKey: P, kind: "clue", lat: 49.37, lon: -122.945, note: "A glove on the trail" }, CTX);
+  const r = await rovo.planShift({ projectKey: P, teams: 2 }, CTX);
+  const byImpact = await rovo.getDetections({ projectKey: P, decision: "pending", order: "impact" }, CTX);
+  assert.equal(r.reviewNote, undefined);
+  assert.ok(r.reviewFirst[0].source.startsWith("field report"), "the report comes first");
+  for (const d of r.reviewFirst.slice(1)) {
+    const ref = byImpact.detections.find((x) => x.id === d.id);
+    assert.ok(ref.ifNotAPerson.dropInPercentagePoints > 0, `${d.id} moves the map`);
+    assert.ok(d.why.startsWith(ref.ifNotAPerson.says), d.id);
+  }
+  const still = byImpact.detections.filter((d) => d.ifNotAPerson && d.ifNotAPerson.dropInPercentagePoints === 0).map((d) => d.id);
+  assert.ok(!r.reviewFirst.some((d) => still.includes(d.id)), "a photo with no effect is never listed");
+  assert.ok(r.reviewFirst.length <= 3);
+  assert.ok(r.summary.startsWith(`Review ${r.reviewFirst.map((d) => d.id).join(", ")} first (${r.pendingReviewCount} are waiting in all).`), r.summary);
+});
+
+test("an assignment made through Rovo says the user asked the Search Coordinator and approved it, not that it proposed", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const sector = (await mission.getMission(P)).recommendations[0].sector;
+  const a = await rovo.createAssignment({ projectKey: P, sector }, CTX);
+  const text = site.issues.get(a.issueKey).comments.join("\n");
+  assert.ok(text.includes(`asked the Search Coordinator (Rovo) to assign sector ${sector} and approved it in Rovo.`), text);
+  assert.doesNotMatch(text, /proposal/);
 });

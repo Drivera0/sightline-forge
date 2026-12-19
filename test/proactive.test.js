@@ -231,7 +231,7 @@ test("MCP writes are recorded as via 'mcp' and never described as approved in Ro
   const other = m.recommendations[0].sector;
   await rovo.createAssignment({ projectKey: P, sector: other }, { accountId: ME });
   const ev2 = (await mission.getMission(P)).events.find((e) => e.what.startsWith(`Sector ${other} assigned`));
-  assert.equal(ev2.what, `Sector ${other} assigned (proposed by the Rovo agent, approved in chat)`);
+  assert.equal(ev2.what, `Sector ${other} assigned (asked through the Search Coordinator in Rovo, approved in Rovo)`);
 });
 
 test("accountability: Rovo and MCP writes are counted apart, with wording true for each", () => {

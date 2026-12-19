@@ -249,18 +249,9 @@ export const planTeams = action(async ({ payload, projectKey }) => {
     teamsAsked: Number.isFinite(asked) ? asked : null,
     teamsPlanned: r.plan.length,
     assumedTeamPod: pc(r.teamPod),
-    plan: r.plan.map((p, i) => ({
-      team: i + 1,
-      sector: p.sector,
-      chancePersonIsHere: pc(p.poa),
-      searchedSoFarPod: pc(p.coverage),
-      chanceThisTeamFindsThem: pc(p.pos),
-      chanceFoundByPlanSoFar: pc(p.cumulativePos),
-      reason: p.reason,
-    })),
+    plan: r.plan.map(mission.planRow),
     ...(r.message ? { message: r.message } : {}),
-    howToRead:
-      'Teams are listed in order of priority. Each sector is chosen assuming the teams before it find nobody. chanceFoundByPlanSoFar is the running chance the person is found by the plan up to that team. Nothing has been created.',
+    howToRead: `${mission.PLAN_HOW_TO_READ} Nothing has been created.`,
     nextStep: r.plan.length
       ? `If the user agrees, create the assignments one sector at a time with create-assignment: ${r.plan.map((p) => p.sector).join(', ')}. The user approves each one.`
       : null,

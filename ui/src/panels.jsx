@@ -552,7 +552,8 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                   <li key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
                     <span className="n">{i + 1}</span>
                     <div className="grow">
-                      <b>Sector {r.sector}</b> · {pct1(r.pos)} chance this team finds them
+                      <b>Sector {r.sector}</b> · {pct1(r.poaNow ?? r.poa)} chance here now
+                      {i > 0 ? ` · ${pct1(r.poa)} if the teams before find nobody` : ''} · {pct1(r.pos)} chance this team finds them
                       {r.reason && <div className="note-line">{r.reason}</div>}
                     </div>
                     <span className="cum" title="Chance the person is found by the plan up to this team">
@@ -607,7 +608,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
       </p>
       <Disclosure id="shift-details" label="Review list, teams with radio briefings, teams back" open={details} onToggle={() => setDetails((o) => !o)}>
         <h4>Review first</h4>
-        {shift.reviewFirst.length ? <ReviewFirst items={shift.reviewFirst} /> : <p className="hint">Nothing is waiting for review.</p>}
+        {shift.reviewFirst.length ? <ReviewFirst items={shift.reviewFirst} /> : <p className="hint">{shift.reviewNote ?? 'Nothing is waiting for review.'}</p>}
         <h4>Teams</h4>
         {shift.plan.length ? (
           <ol className="plan-list">
@@ -615,7 +616,8 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
               <li key={p.sector} onMouseEnter={() => onHover(p.sector)} onMouseLeave={() => onHover(null)}>
                 <span className="n">{p.team}</span>
                 <div className="grow">
-                  <b>Sector {p.sector}</b> · {p.chanceThisTeamFindsThem} chance this team finds them
+                  <b>Sector {p.sector}</b> · {p.chanceHereNow} chance here now
+                  {p.team > 1 ? ` · ${p.chanceHereIfEarlierFindNobody} if the teams before find nobody` : ''} · {p.chanceThisTeamFindsThemIfEarlierFindNobody} chance this team finds them
                   {p.radioBriefing && <div className="note-line">Radio: {p.radioBriefing}</div>}
                 </div>
                 <span className="cum" title="Chance the person is found by the plan up to this team">
@@ -626,6 +628,9 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
           </ol>
         ) : (
           <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
+        )}
+        {shift.plan.length > 1 && (
+          <p className="hint">Each pick after the first assumes the teams before it find nobody. Radio briefings quote the chance here now.</p>
         )}
         <h4>Teams back, needing a POD</h4>
         {shift.teamsBack.length ? (

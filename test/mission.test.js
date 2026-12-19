@@ -194,7 +194,7 @@ test("a plan for several teams skips sectors with a team out and puts a confirme
   assert.equal(r.plan.length, 3);
   assert.equal(r.plan[0].sector, top);
   for (const p of r.plan) {
-    assert.deepEqual(Object.keys(p), ["sector", "poa", "coverage", "pos", "cumulativePos", "reason"]);
+    assert.deepEqual(Object.keys(p), ["sector", "poaNow", "poa", "coverage", "pos", "cumulativePos", "reason"]);
     assert.ok(p.reason.includes(p.sector) && p.reason.trim().endsWith("."));
     assert.equal(p.reason.split(". ").length, 1, "one sentence");
     assert.ok(!/\bclear(ed)?\b/i.test(p.reason));
@@ -410,8 +410,9 @@ test("Rovo actions: plan-teams returns the plan with numbers, mark-person-found 
   assert.equal(plan.teamsPlanned, 3);
   assert.deepEqual(plan.plan.map((p) => p.team), [1, 2, 3]);
   for (const p of plan.plan) {
-    assert.match(p.chancePersonIsHere, /%$/);
-    assert.match(p.chanceThisTeamFindsThem, /%$/);
+    assert.match(p.chanceHereNow, /%$/);
+    assert.match(p.chanceHereIfEarlierFindNobody, /%$/);
+    assert.match(p.chanceThisTeamFindsThemIfEarlierFindNobody, /%$/);
     assert.match(p.chanceFoundByPlanSoFar, /%$/);
   }
   assert.match(plan.nextStep, /create-assignment/);

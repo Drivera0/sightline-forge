@@ -742,6 +742,12 @@ export default function App() {
               ))}
               <span>◆ field report</span>
             </div>
+            {layer === 'probability' && data.sectors.some((s) => s.coverage > 0) && (
+              // After the first search the searched sectors pale and the rest look darker: say why.
+              <div className="map-meta">
+                Pale sectors have been searched; their chance drops, so unsearched sectors look darker. Darker means more likely, not that the person was seen there.
+              </div>
+            )}
             <div className="map-meta">
               <span>
                 Last known point <b className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</b>

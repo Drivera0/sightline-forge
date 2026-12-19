@@ -31,7 +31,8 @@ missions use sample photos bundled with the app. Person detection on new photos 
 
 When a field team writes a comment in plain words on a Sightline assignment issue, the app may send that
 comment's text to Forge LLMs, Atlassian's hosted language-model service on the Forge platform, to propose what
-to record. Only the comment text is sent, not names or account IDs. Nothing is recorded until a person with
+to record. The comment text is sent as written, so it may contain names or other details a person typed. No
+other Jira fields, account IDs or user profiles are sent. Nothing is recorded until a person with
 permission replies "confirm". Commands such as "POD 70" are read by the app itself and are not sent.
 
 ## Removing data
