@@ -16,7 +16,7 @@ console.warn = () => {};
 const ME = "user-1";
 // The sample mission now carries CalTopo segments; the grid cases use the same form without them.
 const { segments: _segs, ...GRID_FORM } = SAMPLE.form;
-const LABELS = gridLabels(4);
+const LABELS = gridLabels(5);
 const flat = (v = 5) => Object.fromEntries(LABELS.map((l) => [l, v]));
 
 test("ratings become shares that are averaged over planners and sum to 1", () => {
@@ -26,8 +26,8 @@ test("ratings become shares that are averaged over planners and sum to 1", () =>
   assert.equal(planners.length, 2);
   const sum = Object.values(shares).reduce((x, y) => x + y, 0);
   assert.ok(Math.abs(sum - 1) < 1e-9);
-  // Ana gives A1 9/24, Ben 1/16; the average.
-  assert.ok(Math.abs(shares.A1 - (9 / 24 + 1 / 16) / 2) < 1e-9);
+  // Ana gives A1 9/33 (9 + 24 sectors at 1), Ben 1/25; the average.
+  assert.ok(Math.abs(shares.A1 - (9 / 33 + 1 / 25) / 2) < 1e-9);
   assert.ok(shares.A1 > shares.B2);
 });
 
@@ -41,27 +41,29 @@ test("bad ratings are refused with a readable reason", () => {
 
 test("the prior holds each sector's share and still sums to the mapped mass", () => {
   const geo = validateMissionInput(GRID_FORM);
-  const { planners, shares } = validateConsensus({ planners: [{ planner: "Ana", scores: { ...flat(2), D4: 9 } }] });
+  const { planners, shares } = validateConsensus({ planners: [{ planner: "Ana", scores: { ...flat(2), E5: 9 } }] });
   const scn = buildScenario({ ...geo, consensus: { planners, shares } });
   const total = scn.prior.reduce((x, y) => x + y, 0);
   assert.ok(Math.abs(total - (1 - scn.params.outsidePrior)) < 1e-9);
   assert.equal(scn.params.consensus.planners, 1);
-  // Sector D4 (bottom-right block of cells) holds its share of the mapped mass.
+  // Sector E5 (bottom-right block of cells) holds its share of the mapped mass.
   const n = scn.grid.rows;
-  let d4 = 0;
-  for (let i = 0; i < scn.prior.length; i++) if (Math.floor(i / n) >= (3 * n) / 4 && i % n >= (3 * n) / 4) d4 += scn.prior[i];
-  assert.ok(Math.abs(d4 - shares.D4 * (1 - scn.params.outsidePrior)) < 1e-9);
+  let e5 = 0;
+  for (let i = 0; i < scn.prior.length; i++) if (Math.floor(i / n) >= (4 * n) / 5 && i % n >= (4 * n) / 5) e5 += scn.prior[i];
+  assert.ok(Math.abs(e5 - shares.E5 * (1 - scn.params.outsidePrior)) < 1e-9);
   // Without a consensus the prior is unchanged.
   assert.deepEqual(buildScenario(geo).prior, buildScenario({ ...geo }).prior);
 });
 
-test("setConsensus breaks the starting tie, keeps recorded searches and is refused on training", async () => {
+test("setConsensus overrides the distance map, keeps recorded searches and is refused on training", async () => {
   const site = install("CNS");
   const P = site.projectKey;
   await mission.startLive(P, ME, GRID_FORM);
   const before = await mission.getMission(P);
   const top = [...before.sectors].sort((a, b) => b.poa - a.poa);
-  assert.ok(Math.abs(top[0].poa - top[1].poa) < 1e-9, "a fresh grid mission opens with tied sectors");
+  // The last known point is inside the centre sector, so a fresh grid mission has one clear first sector.
+  assert.equal(top[0].sector, "C3");
+  assert.ok(top[0].poa - top[1].poa > 0.01, "no tie at the start of a grid mission");
 
   // A team searches A1 first; the search must still count after the consensus is set.
   const a = await mission.createAssignment(P, "A1", ME, "page");

@@ -34,7 +34,7 @@ test("summary fields agree with the curves", () => {
 });
 
 test("Sightline reaches 50% no later than the fixed plans", () => {
-  const r = compareStrategies(scn);
+  const r = compareStrategies(scn, { teams: scn.sectorsPerSide ** 2 });
   const s = r.teamsToHalf.sightline;
   assert.notEqual(s, null);
   for (const k of ["static", "sweep"]) {
@@ -71,7 +71,7 @@ test("the page's strategyCheck answers for a running mission and creates nothing
   const before = site.issues.size;
   const r = await mission.strategyCheck("STC");
   assert.equal(r.started, true);
-  assert.ok(r.curves.sightline.length === 16);
+  assert.ok(r.curves.sightline.length === 25, "one team per sector of the 5 x 5 grid");
   assert.match(r.note, /not field evidence/);
   assert.equal(site.issues.size, before);
 });

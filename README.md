@@ -140,7 +140,8 @@ statistics.
    Clean up). On the start screen click **Start a real mission**, enter a mission name, your own last
    known point, a search radius (250 to 5000 m) and a typical travel distance, then click **Start real
    mission**.
-   - Expect: a 40 × 40 cell map in 16 sectors around your point, with no detections yet. Real missions
+   - Expect: a 40 × 40 cell map in 25 sectors around your point (5 × 5, your point inside C3, so the first
+     job is one sector, not a tie), with no detections yet. Real missions
      are labelled `sightline-mission`.
    - Optional: **More**, then **Import detections**, and paste CSV lines `lat, lon, confidence, note`
      from any person detector (or GeoJSON from CalTopo or SARTopo). Each row becomes a detection issue

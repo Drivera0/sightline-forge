@@ -42,8 +42,9 @@ test("the first pick is the current top recommendation, with the same numbers", 
 });
 
 test("the running chance of a find never falls and never passes 1 or the mapped share", () => {
-  const p = plan({ teams: 16, teamPod: 0.9 });
-  assert.equal(p.length, 16);
+  const all = scn.sectorsPerSide ** 2;
+  const p = plan({ teams: all, teamPod: 0.9 });
+  assert.equal(p.length, all);
   let last = 0;
   for (const x of p) {
     assert.ok(x.cumulativePos >= last - 1e-12, `fell at ${x.sector}`);

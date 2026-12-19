@@ -177,14 +177,16 @@ test("distance rings shape the chance across segments too", () => {
   assert.ok(poa["Seg 1 Ridge"] > poa["Seg 3 Islands"]);
 });
 
-test("grid missions keep their layout: no segment fields, 16 sectors A1 to D4", () => {
+test("grid missions keep their layout: no segment fields, 25 sectors A1 to E5", () => {
   const scn = buildScenario(validateMissionInput({ name: "Grid", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 }));
   assert.equal(scn.layout, undefined);
-  assert.equal(layoutOf(scn), 4);
+  assert.equal(layoutOf(scn), 5);
+  assert.equal(sectorNamesText(5), "A1 to E5");
   assert.equal(sectorNamesText(4), "A1 to D4");
-  assert.equal(resolveSector(4, " b2 "), "B2");
-  assert.equal(resolveSector(4, "sector c3"), "C3");
-  assert.equal(resolveSector(4, "E1"), null);
+  assert.equal(resolveSector(5, " b2 "), "B2");
+  assert.equal(resolveSector(5, "sector e5"), "E5");
+  assert.equal(resolveSector(5, "F1"), null);
+  assert.equal(resolveSector(4, "E1"), null, "the training mission's 4 x 4 grid has no row E");
 });
 
 test("sector names resolve in any case, and errors list the segment names", () => {

@@ -12,7 +12,10 @@ export const LIMITS = {
   radiusM: { min: 250, max: 5000 },
   priorScaleM: { min: 50, max: 5000 },
   cellsPerSide: 40,
-  sectorsPerSide: 4,
+  // Odd, so the last known point (the centre of the map) lies inside one sector, C3, rather than on the
+  // corner where four meet: the first job on a real mission is then one sector, not a four-way tie.
+  // 40 cells / 5 = 8 cells a sector side. The training mission keeps its own 4 x 4 layout.
+  sectorsPerSide: 5,
   outsidePrior: 0.1,
 };
 

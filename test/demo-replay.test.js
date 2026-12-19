@@ -233,7 +233,8 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
 
 test("demo replay, shot 9: teams to reach a 50% chance of a find (simulation, 16 sectors, POD 60%)", () => {
   const run = (priorScaleM, radiusM) =>
-    compareStrategies(buildScenario({ name: "sim", lat: 49.37, lon: -122.945, radiusM, priorScaleM }), { teams: 24, teamPod: 0.6 }).teamsToHalf;
+    // Pinned to the 4 x 4 grid the quoted figures were measured on (real missions use 5 x 5 since Dec 19, 2026).
+    compareStrategies({ ...buildScenario({ name: "sim", lat: 49.37, lon: -122.945, radiusM, priorScaleM }), sectorsPerSide: 4 }, { teams: 24, teamPod: 0.6 }).teamsToHalf;
   // "Person stayed close: Sightline 5, rank once 7, grid sweep 11."
   const close = run(150, 1000);
   assert.deepEqual([close.sightline, close.static, close.sweep], [5, 7, 11]);

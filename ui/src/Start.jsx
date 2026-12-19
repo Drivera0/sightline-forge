@@ -182,7 +182,7 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
           </header>
           <div className="body" style={{ display: 'grid', gap: 12 }}>
             <p className="hint">
-              Sightline maps a square around the last known point in 16 sectors, or the search segments you drew in CalTopo or SARTopo. The starting map
+              Sightline maps a square around the last known point in 25 sectors, with the point in the middle of the centre one, or the search segments you drew in CalTopo or SARTopo. The starting map
               falls off with distance from that point. Issues are labelled <span className="mono">sightline-mission</span> and are kept when the mission ends.
             </p>
             <div className="form-grid">

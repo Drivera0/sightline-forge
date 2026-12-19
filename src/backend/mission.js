@@ -217,7 +217,7 @@ async function recordNewIssue(projectKey, mission, issueKey, write) {
  * Read a mission and all its records. Records are fetched by key, not by a storage query: queries
  * can lag a few seconds behind writes, and a decision must show on the map the moment it is made.
  * The keys are known: released drone detections, the report ids the mission record lists, and the
- * 16 sectors.
+ * sectors (16 on the training mission, 25 on a real one).
  */
 async function load(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
@@ -2312,7 +2312,8 @@ export async function strategyCheck(projectKey) {
   if (!mission) return notStarted(projectKey);
   return {
     started: true,
-    ...compareStrategies(scenarioOf(mission), { teams: 16, teamPod: TEAM_POD_DEFAULT }),
+    // One team per sector: 16 on the training mission's 4 x 4 grid, 25 on a real mission's 5 x 5.
+    ...compareStrategies(scenarioOf(mission), { teams: Math.max(16, sectorLabels(layoutOf(scenarioOf(mission))).length), teamPod: TEAM_POD_DEFAULT }),
     note: 'With equal sectors and one POD, ranking by the updated map is textbook search theory; the gain comes from keeping the map updated after every search. This is a simulation on this mission\'s starting map, not field evidence.',
   };
 }

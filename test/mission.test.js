@@ -224,7 +224,7 @@ test("a plan for several teams skips sectors with a team out and puts a confirme
   assert.ok(!r.plan.some((p) => p.sector === top));
 
   // A credible lead in a far corner goes first.
-  const corner = "D4";
+  const corner = "E5";
   const rep = await mission.reportSighting(P, ME, { kind: "sighting", lat: LIVE.lat - 0.0075, lon: LIVE.lon + 0.011, note: "Torch light seen on the ridge" });
   assert.equal(rep.sector, corner);
   await mission.decide(P, rep.issueKey, "confirmed", ME);

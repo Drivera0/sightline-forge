@@ -24,7 +24,9 @@ const scenarios = [
 ];
 const HOURS = 24;
 const pct = (x) => `${(x * 100).toFixed(1)}%`;
-const build = (s) => buildScenario({ name: s.name, lat: 49.37, lon: -122.945, radiusM: s.radiusM, priorScaleM: s.priorScaleM });
+// Measured on a 4 x 4 grid of sectors (the layout real missions used until Dec 19, 2026). The prior does
+// not depend on the sector layout, so pinning the layout reproduces the measurement exactly.
+const build = (s) => ({ ...buildScenario({ name: s.name, lat: 49.37, lon: -122.945, radiusM: s.radiusM, priorScaleM: s.priorScaleM }), sectorsPerSide: 4 });
 
 for (const s of scenarios) {
   test(`effort-aware vs POA re-ranking against team-hours (${s.name})`, (t) => {

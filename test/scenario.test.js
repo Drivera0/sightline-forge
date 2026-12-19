@@ -47,11 +47,12 @@ test("bad mission input is rejected with a readable message", () => {
 
 test("sector centres sit inside their own sector", () => {
   const s = buildScenario(input);
-  for (const label of ["A1", "B3", "D4"]) {
+  for (const label of ["A1", "B3", "C3", "E5"]) {
     const c = sectorCentre(s.grid, s.sectorsPerSide, label);
     assert.equal(sectorOfCell(s.grid, s.sectorsPerSide, cellAt(s.grid, c.lat, c.lon)), label);
   }
-  close(sectorAreaKm2(s.grid, s.sectorsPerSide), 0.25, 1e-9);
+  // 5 x 5 sectors on the 2 km square of a 1 km radius: 0.4 km a side.
+  close(sectorAreaKm2(s.grid, s.sectorsPerSide), 0.16, 1e-9);
 });
 
 test("bearings name the right direction", () => {

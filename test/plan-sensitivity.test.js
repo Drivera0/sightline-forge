@@ -14,7 +14,7 @@ import { watchPlan, watchAllPlans, planWatchKey, PLAN_WATCH_HOURS } from "../src
 import { onPlanWatchUpdate } from "../src/planwatch-trigger.js";
 import { onNudgeSchedule } from "../src/nudge-trigger.js";
 import { buildScenario, sectorAreaKm2, sectorCentre, distanceM } from "../src/lib/scenario.js";
-import { cellsInSector, planTeams, capLook, applyNegativeSearch, recordMissed, rankSectors } from "../src/lib/searchmap.js";
+import { cellsInSector, planTeams, capLook, applyNegativeSearch, recordMissed, rankSectors, sectorLabels } from "../src/lib/searchmap.js";
 import { hoursToReach, ASSUMED } from "../src/lib/teams.js";
 import {
   replay,
@@ -44,7 +44,7 @@ const storeCopy = (site) => JSON.stringify([...site.store].filter(([k]) => !k.en
 
 /** A plan context on the live scenario the tests use, with no team out and no lead. */
 function ctxOf(scn, over = {}) {
-  const labels = ["A", "B", "C", "D"].flatMap((r) => [1, 2, 3, 4].map((c) => `${r}${c}`));
+  const labels = sectorLabels(scn.sectorsPerSide);
   const distance = Object.fromEntries(labels.map((s) => [s, distanceM(scn.lkp, sectorCentre(scn.grid, scn.sectorsPerSide, s))]));
   return {
     prior: scn.prior,
@@ -122,7 +122,9 @@ test("fragility leaves out a search whose cut changes nothing, and uses a lower 
 });
 
 test("fragility groups searches with the same effect into one line and keeps each search for its own verify", () => {
-  const scn = buildScenario(LIVE);
+  // On a 4 x 4 layout (the training mission's) the last known point sits where B2, B3, C2 and C3 meet,
+  // so four searches there have the same effect: the case grouping exists for.
+  const scn = { ...buildScenario(LIVE), sectorsPerSide: 4 };
   const ctx = ctxOf(scn);
   const looks = [searchLook(scn, "B2", 0.7), searchLook(scn, "B3", 0.713), searchLook(scn, "C2", 0.7), searchLook(scn, "C3", 0.713)];
   const items = fragility(ctx, looks);
@@ -172,7 +174,7 @@ test("cheapest search: the cheapest probe that moves pick 1, costed as walk in p
   const top = planOn(ctx, now)[0].sector;
   assert.equal(c.top, top);
   const probe = (sector, pod) => {
-    const credited = capLook(now.missed, cellsInSector(scn.grid, 4, sector).map((x) => [x, pod]), ctx.podCap);
+    const credited = capLook(now.missed, cellsInSector(scn.grid, scn.sectorsPerSide, sector).map((x) => [x, pod]), ctx.podCap);
     return planOn(ctx, { state: applyNegativeSearch(now.state, credited), missed: recordMissed(now.missed, credited) })[0].sector;
   };
   assert.ok(c.cheapest, "some probe changes pick 1");
@@ -182,7 +184,7 @@ test("cheapest search: the cheapest probe that moves pick 1, costed as walk in p
   assert.equal(c.cheapest.minutes, Math.round(minutes));
   assert.equal(Math.round(probeMinutes(ctx, c.cheapest.sector, c.cheapest.pod)), c.cheapest.minutes);
   // No cheaper probe changes pick 1.
-  for (const s of ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4"]) {
+  for (const s of sectorLabels(scn.sectorsPerSide)) {
     for (const pod of PROBE_PODS) {
       if (probeMinutes(ctx, s, pod) < minutes - 1e-9) assert.equal(probe(s, pod), top, `${s} at ${pod} is cheaper and must not change pick 1`);
     }
@@ -195,7 +197,7 @@ test("cheapest search: the cheapest probe that moves pick 1, costed as walk in p
   assert.notEqual(c.cheapest.newTop, top);
   assert.match(c.says, /would change nothing\.$/);
   // Today's ranking says whether the top two are tied.
-  const ranked = rankSectors(now.state, now.missed, scn.prior, scn.grid, 4, { teamPod: 0.6, podCap: ctx.podCap, distance: ctx.distance });
+  const ranked = rankSectors(now.state, now.missed, scn.prior, scn.grid, scn.sectorsPerSide, { teamPod: 0.6, podCap: ctx.podCap, distance: ctx.distance });
   assert.equal(c.topTwoTied, ranked[0].pos - ranked[1].pos <= 0.0005);
 });
 
@@ -219,7 +221,7 @@ test("questions: each unknown is planned at both ends, only those that change th
   const now = replay(ctx, looks);
   // Recompute each end independently.
   const at = (pod) => {
-    const credited = capLook(now.missed, cellsInSector(scn.grid, 4, "C2").map((x) => [x, pod]), ctx.podCap);
+    const credited = capLook(now.missed, cellsInSector(scn.grid, scn.sectorsPerSide, "C2").map((x) => [x, pod]), ctx.podCap);
     return planOn(ctx, { state: applyNegativeSearch(now.state, credited), missed: recordMissed(now.missed, credited) }, { exclude: [] }).map((p) => p.sector);
   };
   const byKind = Object.fromEntries(r.questions.map((q) => [q.unknown, q]));

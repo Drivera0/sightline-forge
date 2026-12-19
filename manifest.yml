@@ -325,7 +325,7 @@ modules:
           title: Sector
           type: string
           required: false
-          description: Sector where the person was found (A1 to D4, or a segment name on a mission started from CalTopo or SARTopo segments). Needed when no detection or report is given.
+          description: Sector where the person was found (A1 to E5 on a real mission, A1 to D4 on the training mission, or a segment name on a mission started from CalTopo or SARTopo segments). Needed when no detection or report is given.
         note:
           title: Note
           type: string
@@ -346,7 +346,7 @@ modules:
           title: Sector
           type: string
           required: true
-          description: Sector label from A1 to D4, for example C3, or a segment name (any case) on a mission started from CalTopo or SARTopo segments.
+          description: Sector label from A1 to E5 (A1 to D4 on the training mission), for example C3, or a segment name (any case) on a mission started from CalTopo or SARTopo segments.
         assigneeName:
           title: Assignee name
           type: string
@@ -414,7 +414,7 @@ modules:
           title: Sector or assignment
           type: string
           required: false
-          description: Sector label from A1 to D4 (or a segment name on a segment mission), or the assignment's Jira issue key. Leave empty to use the assignment issue the user is viewing.
+          description: Sector label from A1 to E5, or A1 to D4 on the training mission (or a segment name on a segment mission), or the assignment's Jira issue key. Leave empty to use the assignment issue the user is viewing.
         pod:
           title: POD percent
           type: number
@@ -460,7 +460,7 @@ modules:
           title: Sector or assignment
           type: string
           required: false
-          description: Sector label from A1 to D4 (or a segment name on a segment mission), or an assignment's Jira issue key. Leave empty to use the issue the user is viewing, or the top recommended sector.
+          description: Sector label from A1 to E5, or A1 to D4 on the training mission (or a segment name on a segment mission), or an assignment's Jira issue key. Leave empty to use the issue the user is viewing, or the top recommended sector.
     - key: get-handover
       name: Shift handover
       function: get-handover-fn
@@ -508,7 +508,7 @@ modules:
           title: Sector
           type: string
           required: false
-          description: Sector label from A1 to D4 (or a segment name on a segment mission). Leave empty for the top recommended sector.
+          description: Sector label from A1 to E5, or A1 to D4 on the training mission (or a segment name on a segment mission). Leave empty for the top recommended sector.
         pod:
           title: POD
           type: number
