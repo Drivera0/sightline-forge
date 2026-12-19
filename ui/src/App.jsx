@@ -60,6 +60,7 @@ import {
 import { briefCopy } from './format.js';
 import { MissionBrief, StatusSentence, MapHelp, Credits, useMissionMinutes } from './Brief.jsx';
 import Replay from './Replay.jsx';
+import PlanInsights from './PlanInsights.jsx';
 import { pushSnapshot, readRing, writeRing } from './replay.js';
 
 let toastId = 0;
@@ -1079,7 +1080,13 @@ export default function App() {
             }
           />
           )}
-          {/* PlanInsights mount */}
+          {has('next-move') && !found && (
+            <PlanInsights
+              refreshKey={`${data.events?.[0]?.at ?? ''}:${data.events?.length ?? 0}:${data.sectors.filter((x) => x.assignment).length}`}
+              free={free}
+              onChanged={() => refresh(false)}
+            />
+          )}
           {brief && has('teams-panel') && teamsCard}
           {brief && has('sectors-mini') && sectorsMiniCard}
     </>
