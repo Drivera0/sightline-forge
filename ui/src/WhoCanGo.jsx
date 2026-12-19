@@ -11,7 +11,7 @@ import { Btn, Disclosure } from './panels.jsx';
  * assignmentsKey changes whenever the mission's assignments change (opened, searched, closed), so the
  * open-assignment counts reload by themselves instead of waiting for Refresh.
  */
-function useWhoCanGo(assignmentsKey) {
+export function useWhoCanGo(assignmentsKey, enabled = true) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -32,6 +32,7 @@ function useWhoCanGo(assignmentsKey) {
   // once now and once more shortly after.
   const first = useRef(true);
   useEffect(() => {
+    if (!enabled) return undefined; // another component owns the list and passes it in
     const stop = load();
     if (first.current) {
       first.current = false;
@@ -44,7 +45,7 @@ function useWhoCanGo(assignmentsKey) {
       clearTimeout(t);
       stopLater?.();
     };
-  }, [load, assignmentsKey]);
+  }, [load, assignmentsKey, enabled]);
 
   return { data, error, loading, load };
 }
@@ -75,8 +76,9 @@ export default function WhoCanGo({ assignmentsKey = '' }) {
 /**
  * Folded into Where to search next: "N people with no open assignments ▸", opening to the same list.
  */
-export function WhoCanGoFold({ assignmentsKey = '' }) {
-  const w = useWhoCanGo(assignmentsKey);
+export function WhoCanGoFold({ assignmentsKey = '', w: given = null }) {
+  const own = useWhoCanGo(assignmentsKey, !given);
+  const w = given ?? own;
   const [open, setOpen] = useState(false);
   const free = w.data ? w.data.people.filter((p) => p.openAssignments === 0).length : null;
   const label = w.error ? 'Who can go (could not load)' : free == null ? 'Who can go' : `${free} ${free === 1 ? 'person' : 'people'} with no open assignments`;

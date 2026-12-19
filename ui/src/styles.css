@@ -2978,3 +2978,520 @@ html[data-color-mode='dark'] .menu button.danger {
     animation: none;
   }
 }
+
+/* ======================================================================================
+ * Mission console (design pass): status strip of chips, three-column console when the app
+ * is at least 1100 px wide (App.jsx useWide), calmer cards, fewer paragraphs.
+ * Spacing scale: 4 / 8 / 12 / 16 / 24 px.
+ * ==================================================================================== */
+:root {
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+}
+.page {
+  gap: var(--s3);
+  container-type: inline-size;
+}
+.page.wide {
+  max-width: 1760px;
+}
+.card {
+  box-shadow: none;
+}
+.card > header {
+  padding: var(--s3) var(--s4) 0;
+  min-height: 40px;
+}
+.card > header h2 {
+  font-size: 13.5px;
+}
+.card .body {
+  padding: var(--s2) var(--s4) var(--s4);
+}
+
+/* status strip: one compact line of chips under the title, like an ops console */
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  white-space: normal;
+  font-size: 13px;
+}
+.status-line .st {
+  height: 30px;
+  padding: 0 10px;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.status-line .st-static {
+  cursor: default;
+}
+.status-line .st-static:hover {
+  background: var(--card);
+  color: var(--text-2);
+}
+.status-line .st .k {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.status-line .st b {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.status-line .st-sub {
+  font-size: 12px;
+  font-weight: var(--w-semibold);
+}
+.status-line .st.info b {
+  color: var(--unsure);
+}
+.status-line .st.lead {
+  border-color: color-mix(in srgb, var(--lead) 40%, transparent);
+}
+.status-line .st.lead b {
+  color: var(--lead);
+}
+.status-line .st.warn .k {
+  color: var(--review);
+}
+.status-line .clock {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.status-line .clock b {
+  font-size: 14px;
+  color: var(--text);
+  font-family: var(--font);
+}
+
+/* small "Why?" toggles in place of explanatory paragraphs */
+.why {
+  display: inline-block;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.why > summary {
+  cursor: pointer;
+  color: var(--link);
+  list-style: none;
+  width: max-content;
+  max-width: 100%;
+}
+.why > summary::-webkit-details-marker {
+  display: none;
+}
+.why > summary::before {
+  content: 'i';
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font: italic 700 10px/1 Georgia, serif;
+  vertical-align: -2px;
+}
+.why[open] {
+  display: block;
+  flex-basis: 100%;
+}
+.why-body {
+  margin-top: var(--s1);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: var(--sunken);
+}
+.act-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  flex-wrap: wrap;
+}
+.plan-total {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.map-tip {
+  margin-top: var(--s2);
+}
+.warn-text,
+.warn-text b {
+  color: var(--review);
+}
+.map-meta {
+  align-items: center;
+}
+.count-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--review-bg);
+  color: var(--review);
+  font-size: 12px;
+  font-weight: var(--w-bold);
+  font-variant-numeric: tabular-nums;
+}
+.needs-quiet {
+  font-size: 12.5px;
+  color: var(--text-3);
+  padding: var(--s1) 0;
+}
+.needs.compact .body {
+  padding-top: var(--s1);
+  padding-bottom: var(--s3);
+}
+.thumbs .spacer {
+  flex: 1;
+}
+
+/* status chips (ADS token colours) */
+.st-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: var(--w-semibold);
+  white-space: nowrap;
+  background: var(--dismiss-bg);
+  color: var(--dismiss);
+}
+.st-chip.info {
+  background: var(--unsure-bg);
+  color: var(--unsure);
+}
+.st-chip.review {
+  background: var(--review-bg);
+  color: var(--review);
+}
+.st-chip.done {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.btn.sm {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+/* ---------- the console grid ---------- */
+.console {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 320px;
+  gap: var(--s3);
+  align-items: start;
+}
+@container (min-width: 1440px) {
+  .console {
+    grid-template-columns: 300px minmax(0, 1fr) 360px;
+    gap: var(--s4);
+  }
+}
+.console > * {
+  animation: rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.console .stack {
+  gap: var(--s3);
+}
+.wide .map-wrap {
+  max-width: min(100%, calc(100vh - 160px));
+  min-width: min(100%, 420px);
+}
+.wide .map-foot {
+  font-size: 12px;
+}
+
+/* Teams (left column) */
+.team-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s1);
+}
+.team-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  align-items: center;
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.team-row.warn {
+  border-color: color-mix(in srgb, var(--review) 45%, transparent);
+  background: color-mix(in srgb, var(--review-bg) 60%, transparent);
+}
+.team-row.sel {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.team-main {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.team-sector {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--sunken);
+  font-weight: var(--w-bold);
+  font-size: 14px;
+  cursor: pointer;
+}
+.team-sector:hover {
+  border-color: var(--border-strong);
+}
+.team-text {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.team-who {
+  font-weight: var(--w-semibold);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.team-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.team-act {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding-left: 44px;
+}
+.team-pop {
+  grid-column: 1 / -1;
+  padding: var(--s2);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.team-pop .podrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.team-pop .podrow .btn {
+  height: 28px;
+  padding: 0 8px;
+}
+.team-done {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: var(--s3);
+  font-size: 12px;
+}
+.team-who-fold {
+  margin-top: var(--s3);
+}
+
+/* Sectors by chance (left column) */
+.table.mini {
+  font-size: 12.5px;
+}
+.table.mini th {
+  padding: 4px 6px;
+}
+.table.mini td {
+  padding: 5px 6px;
+}
+.mini-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
+  font-size: 12px;
+}
+.mini-foot .spacer {
+  flex: 1;
+}
+
+/* Timeline strip under the map */
+.record-strip .frame-tools {
+  padding-top: var(--s2);
+}
+.tl-scroll {
+  max-height: 240px;
+  padding-top: var(--s1);
+}
+.tl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tl-list li {
+  display: grid;
+  grid-template-columns: max-content 8px minmax(0, 1fr) auto;
+  gap: var(--s2);
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 18px;
+}
+.tl-list li:last-child {
+  border-bottom: 0;
+}
+.tl-time {
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+.tl-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dismiss);
+  align-self: center;
+}
+.tl-dot.k-teams {
+  background: var(--searched);
+}
+.tl-dot.k-review {
+  background: var(--review);
+}
+.chip-n {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+  margin-left: 2px;
+}
+
+/* Right rail: a narrow column, so stack the review photo above its facts */
+.col-right .review {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+}
+.col-right .crop {
+  aspect-ratio: 4 / 3;
+}
+.col-right .move .big {
+  font-size: 24px;
+  line-height: 28px;
+}
+.col-right .trio {
+  gap: 6px;
+}
+.col-right .trio > div {
+  padding: 6px 8px;
+}
+.col-right .trio .k {
+  font-size: 11px;
+  line-height: 14px;
+}
+.col-right .trio .v {
+  font-size: 16px;
+}
+.col-right .plan-head {
+  flex-wrap: wrap;
+}
+.col-right .decide {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.col-right .decide .btn {
+  padding: 0 6px;
+}
+
+/* map labels: one compact line, team state under it */
+.map-wrap svg .label-back {
+  fill-opacity: 0.72;
+}
+.map-wrap svg text tspan.label-poa {
+  fill-opacity: 0.78;
+}
+.map-wrap svg text.label-status {
+  fill-opacity: 0.85;
+}
+.map-wrap svg text.label-status.back {
+  fill: var(--review);
+  fill-opacity: 1;
+}
+
+/* motion: probability flowing out of a searched sector, a short badge on that sector */
+.map-wrap svg .delta-pill rect {
+  fill: var(--searched);
+  stroke: var(--map-halo);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.map-wrap svg .delta-pill text {
+  fill: var(--on-bold);
+  stroke: none;
+}
+.map-wrap svg .delta-pill {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pill-in 2.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.map-wrap svg .delta-pill.main rect {
+  stroke-width: 3;
+}
+@keyframes pill-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  10% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  18% {
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No motion: the badge simply shows for its few seconds, then goes (React removes it). */
+  .map-wrap svg .delta-pill,
+  .map-wrap svg text.delta {
+    animation: none !important;
+    opacity: 1;
+  }
+  .console > * {
+    animation: none !important;
+  }
+}
+
+/* narrow layout: tighter, numbers first */
+.page:not(.wide) .rail .trio .v {
+  font-size: 18px;
+}
+@media (max-width: 560px) {
+  .status-line .st {
+    height: 28px;
+    padding: 0 8px;
+  }
+}

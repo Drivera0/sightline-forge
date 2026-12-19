@@ -98,6 +98,7 @@ export default function MapView({
   onPick,
   scanning = false,
   plan = null,
+  drained = null, // sector whose team result just landed: its badge is the one to notice
 }) {
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
   const mode = useColorMode();
@@ -132,7 +133,9 @@ export default function MapView({
       ctx.putImageData(img, 0, 0);
       shown.current = { p: Float64Array.from(curP), missed: Float64Array.from(curM), layer, mode };
     };
-    return animate(same ? 1100 : 0, paint);
+    // 600 ms: long enough to see probability leave a searched sector, short enough not to hold up
+    // the next decision. Reduced motion: animate() paints the end state at once.
+    return animate(same ? 600 : 0, paint);
   }, [p, missed, layer, mode, grid.cols, grid.rows]);
 
   // When a sector's chance changes, float the change over it for a moment ("−5.2 pts").
@@ -148,7 +151,9 @@ export default function MapView({
     const stamp = Date.now();
     for (const [sec, v] of Object.entries(now)) {
       const d = (v - (before[sec] ?? v)) * 100;
-      if (Math.abs(d) >= 0.1) moved[sec] = { d, id: stamp };
+      // Drops show from 0.1 points (that is where probability left); gains only from 1 point, so a
+      // search does not fill every other sector with small "+0.3 pts" labels.
+      if (d <= -0.1 || d >= 1) moved[sec] = { d, id: stamp };
     }
     if (!Object.keys(moved).length) return; // the timer from the last change keeps running
     setDeltas(moved);
@@ -374,35 +379,52 @@ export default function MapView({
             const b = sectorBox(n, s.sector);
             const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
             const poa = pct(s.poa);
-            // Rough text width in viewBox units: about 0.6 em a character at the font sizes below.
-            const w = Math.max(s.sector.length * 27, poa.length * 21, status ? status.length * 19 : 0) * 0.6 + 18;
+            // One compact line, "B2  13%", with the team state under it when there is one. Rough text
+            // width in viewBox units: about 0.6 em a character at the font sizes below.
+            const w = Math.max((s.sector.length * 24 + poa.length * 20) * 0.6 + 12, status ? status.length * 17 * 0.6 : 0) + 18;
+            const x0 = b.x * 1000 + 14;
             return (
               <g key={s.sector}>
-                <rect className="label-back" x={b.x * 1000 + 6} y={b.y * 1000 + 10} width={Math.min(w, b.w * 1000 - 12)} height={status ? 92 : 66} rx="8" />
-                <text x={b.x * 1000 + 14} y={b.y * 1000 + 38} fontSize="27" fontWeight="700">
+                <rect className="label-back" x={b.x * 1000 + 6} y={b.y * 1000 + 8} width={Math.min(w, b.w * 1000 - 12)} height={status ? 64 : 42} rx="8" />
+                <text x={x0} y={b.y * 1000 + 37} fontSize="24" fontWeight="700">
                   {s.sector}
-                </text>
-                <text x={b.x * 1000 + 14} y={b.y * 1000 + 68} fontSize="21" fontWeight="600">
-                  {poa}
+                  <tspan className="label-poa" dx="8" fontSize="20" fontWeight="600">
+                    {poa}
+                  </tspan>
                 </text>
                 {status && (
-                  <text x={b.x * 1000 + 14} y={b.y * 1000 + 94} fontSize="19" fontWeight="600">
+                  <text className={`label-status${s.assignment?.returned ? ' back' : ''}`} x={x0} y={b.y * 1000 + 62} fontSize="17" fontWeight="600">
                     {status}
                   </text>
                 )}
-                {deltas[s.sector] && (
-                  <text
-                    key={`d-${deltas[s.sector].id}`}
-                    className={`delta ${deltas[s.sector].d < 0 ? 'down' : 'up'}`}
-                    x={b.x * 1000 + b.w * 1000 - 14}
-                    y={b.y * 1000 + 38}
-                    textAnchor="end"
-                    fontSize="20"
-                    fontWeight="700"
-                  >
-                    {fmtDelta(deltas[s.sector].d)}
-                  </text>
-                )}
+                {deltas[s.sector] &&
+                  (deltas[s.sector].d < 0 ? (
+                    // Probability flowing out (a search found nobody, a photo dismissed): a pill badge.
+                    <g key={`d-${deltas[s.sector].id}`} className={`delta-pill${drained === s.sector ? ' main' : ''}`}>
+                      <rect
+                        x={b.x * 1000 + b.w * 1000 - 14 - (fmtDelta(deltas[s.sector].d).length * 12 + 20)}
+                        y={b.y * 1000 + 14}
+                        width={fmtDelta(deltas[s.sector].d).length * 12 + 20}
+                        height="34"
+                        rx="17"
+                      />
+                      <text x={b.x * 1000 + b.w * 1000 - 24} y={b.y * 1000 + 38} textAnchor="end" fontSize="20" fontWeight="700">
+                        {fmtDelta(deltas[s.sector].d)}
+                      </text>
+                    </g>
+                  ) : (
+                    <text
+                      key={`d-${deltas[s.sector].id}`}
+                      className="delta up"
+                      x={b.x * 1000 + b.w * 1000 - 14}
+                      y={b.y * 1000 + 38}
+                      textAnchor="end"
+                      fontSize="18"
+                      fontWeight="700"
+                    >
+                      {fmtDelta(deltas[s.sector].d)}
+                    </text>
+                  ))}
               </g>
             );
           })}

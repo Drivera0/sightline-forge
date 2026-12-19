@@ -1,6 +1,8 @@
 /**
  * Sightline mission control: the Jira project page.
- * Left: the map. Right: what needs a decision now. Below: the full record.
+ * Wide (app at least 1100 px, e.g. Jira full screen): a console of three columns, teams and sectors on
+ * the left, the map with the timeline under it in the centre, what needs a decision on the right.
+ * Narrower: the map, then the decision rail, then the full record, stacked.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, seedCrop, crop } from './api.js';
@@ -34,13 +36,42 @@ import {
   Scorecard,
   StrategyCard,
   AgentLog,
+  TeamsPanel,
+  SectorsMini,
+  Why,
 } from './panels.jsx';
 import GeoJsonImport from './GeoJsonImport.jsx';
-import { WhoCanGoFold } from './WhoCanGo.jsx';
+import { WhoCanGoFold, useWhoCanGo } from './WhoCanGo.jsx';
 import AskCoordinator from './AskCoordinator.jsx';
 import { reducedMotion } from './motion.js';
 
 let toastId = 0;
+
+/** At this app width and above (Jira full screen, or the sidebar collapsed) the page is a three-column console. */
+const WIDE_MIN = 1100;
+
+/**
+ * True while the element is at least `min` pixels wide. Watches the app's own box with a
+ * ResizeObserver, not the window: inside Jira the iframe width is what counts.
+ */
+function useWide(el, min) {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (!el) return undefined;
+    const check = (w) => setWide(w >= min);
+    const measure = () => check(el.getBoundingClientRect().width);
+    measure();
+    // The iframe resizing also fires the window's resize event: a backup for when the observer is late.
+    window.addEventListener('resize', measure);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => check(entries[0].borderBoxSize?.[0]?.inlineSize ?? entries[0].contentRect.width));
+    ro?.observe(el);
+    return () => {
+      window.removeEventListener('resize', measure);
+      ro?.disconnect();
+    };
+  }, [el, min]);
+  return wide;
+}
 
 /** Scroll a part of the page into view and give it the keyboard. */
 const jumpTo = (id) => {
@@ -108,7 +139,7 @@ export default function App() {
   const [callout, setCallout] = useState(null); // { id, sector, pod, poa, next }: a team result just recorded
   const [moreOpen, setMoreOpen] = useState(false); // the More menu in the top bar
   const [insightsTab, setInsightsTab] = useState(null); // 'score' | 'strategy'; null = the default for the mission
-  const [recordTab, setRecordTab] = useState('sectors'); // Mission record: 'sectors' | 'detections' | 'log'
+  const [recordTab, setRecordTab] = useState(null); // Mission record: 'sectors' | 'detections' | 'log'; null = the layout's default
   const [detFilter, setDetFilter] = useState('all'); // filter in Mission record > Detections and reports
   // While the quick start leads, secondary panels start folded so the first screen stays calm.
   const [qsHidden, setQsHidden] = useState(readQuickStartHidden);
@@ -119,6 +150,19 @@ export default function App() {
   const prev = useRef(null);
   const seq = useRef(0);
   const mode = useColorMode();
+  const [rootEl, setRootEl] = useState(null);
+  const wide = useWide(rootEl, WIDE_MIN);
+  // Who can go: one shared list for the status strip (people free) and the Who can go fold. The key
+  // changes with the assignments, so counts reload by themselves.
+  const whoKey = data?.started
+    ? `${data.teamsSent ?? ''}|${data.sectors
+        .filter((s) => s.assignment)
+        .map((s) => `${s.assignment.issueKey}:${s.assignment.status}`)
+        .sort()
+        .join(',')}`
+    : '';
+  const who = useWhoCanGo(whoKey, !!data?.started);
+  const peopleFree = who.data ? who.data.people.filter((p) => p.openAssignments === 0).length : null;
 
   const toast = useCallback((text, opts = {}) => {
     const id = ++toastId;
@@ -497,7 +541,7 @@ export default function App() {
   if (!data && !loadError) {
     // Shaped like the page that is coming: header, status line, quick start, then map and rail.
     return (
-      <div className="page" aria-busy="true" aria-label="Loading the mission">
+      <div className="page" ref={setRootEl} aria-busy="true" aria-label="Loading the mission">
         <div className="sk-top">
           <div className="skeleton" style={{ width: 30, height: 30 }} />
           <div className="sk-lines">
@@ -521,7 +565,7 @@ export default function App() {
   }
   if (!data) {
     return (
-      <div className="page">
+      <div className="page" ref={setRootEl}>
         <section className="card load-error" role="alert">
           <div className="body">
             <h2>Couldn’t load the mission</h2>
@@ -539,7 +583,7 @@ export default function App() {
 
   if (!data.started) {
     return (
-      <div className="page">
+      <div className="page" ref={setRootEl}>
         <div className="topbar">
           <div className="brand">
             <Logo />
@@ -577,7 +621,9 @@ export default function App() {
   const qs = quickStart(data, { wroteReport, planned: tried.plan, askedTodo: tried.todo, hidden: qsHidden });
   const calm = qs.active; // fold Insights, the extra Mission record tabs and the shift plan details
   const showInsights = !calm || insightsOpen || insightsTab !== null;
-  const showAllRecord = !calm || recordAll || recordTab !== 'sectors';
+  // Console layout: the record sits under the map as a compact log strip, every tab shown, log first.
+  const recTab = recordTab ?? (wide ? 'log' : 'sectors');
+  const showAllRecord = wide || !calm || recordAll || recTab !== 'sectors';
   const agentWrites = data.agentLog?.entries?.length ?? 0;
 
   /** The quick start's call to action: open what the step needs, then scroll to its control and highlight it. */
@@ -600,10 +646,12 @@ export default function App() {
   const onJump = (what) => {
     if (what === 'review') return jumpTo('review-card');
     if (what === 'needs') return jumpTo('needs-now');
+    if (what === 'teams' && wide) return jumpTo('teams-panel');
     if (what === 'teams') {
       setRecordTab('sectors');
       return setTimeout(() => jumpTo('mission-record'), 0);
     }
+    if (what === 'free') return jumpTo(wide ? 'teams-panel' : 'next-move');
     if (what === 'leads') {
       setRecordTab('detections');
       setDetFilter('confirmed');
@@ -624,73 +672,9 @@ export default function App() {
     { label: training ? 'Reset mission' : 'End mission', onSelect: () => setConfirmEnd(true), disabled: !free, danger: true, title: sweeping ? 'Stops the drone sweep and resets' : undefined },
   ];
 
-  return (
-    <div className="page">
-      <header className="topbar">
-        <div className="brand">
-          <Logo />
-          <div className="brand-text">
-            <div className="title-row">
-              <h1>{data.name}</h1>
-              {training && (
-                <span className="badge unsure" title="Training mission: real aerial test photos on a simulated flight path. No real person is missing.">
-                  TRAINING
-                </span>
-              )}
-              <MissionClock startedAt={data.startedAt} found={found} />
-            </div>
-            <StatusLine data={data} onJump={onJump} />
-          </div>
-        </div>
-        <span className="spacer" />
-        {/* Three controls: report (secondary), More, and the outcome on the right. */}
-        <div className="actions">
-          {!found && (
-            <Btn aria-pressed={!!report} onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>
-              {report ? 'Cancel report' : 'Report a sighting or clue'}
-            </Btn>
-          )}
-          <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
-          {!found && (
-            <Btn kind="success" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
-              Person found
-            </Btn>
-          )}
-        </div>
-      </header>
-
-      <Toasts items={toasts} dismiss={dismiss} />
-
-      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount} onRecall={recallTeams} />}
-      {sweeping && !found && sweepStalled && (
-        <div className="sweep" role="alert">
-          <div className="grow">
-            <b>The drone sweep paused at wave {data.wavesReleased} of {data.totalWaves}.</b> {sweepStalled}
-          </div>
-          <Btn onClick={() => setSweepStalled(null)}>Resume sweep</Btn>
-        </div>
-      )}
-      {sweeping && !found && !sweepStalled && (
-        <div className="sweep" role="status">
-          <span className="live-dot" aria-hidden="true" />
-          <div className="grow">
-            <b>Drone sweep in progress.</b> Wave {data.wavesReleased} of {data.totalWaves} flown, {detections.length} detections so far. Each one is created as a Jira issue.
-            <div className="meter">
-              <i style={{ width: `${(data.wavesReleased / data.totalWaves) * 100}%` }} />
-            </div>
-          </div>
-        </div>
-      )}
-      <Goals
-        qs={qs}
-        onGo={goTo}
-        onHide={() => {
-          writeQuickStartHidden();
-          setQsHidden(true);
-        }}
-      />
-
-      <div className="cols main">
+  /* The page's parts, placed by the layout below: a three-column console when the app is wide, the
+     stacked page otherwise. Each part is one element, so ids and quick start markers stay unique. */
+  const mapCard = (
         <section className="card" id="map-card" tabIndex={-1} aria-labelledby="map-h">
           <header>
             <h2 id="map-h">Search map</h2>
@@ -719,6 +703,7 @@ export default function App() {
               onPick={({ lat, lon }) => setReport((r) => ({ ...r, lat: lat.toFixed(5), lon: lon.toFixed(5) }))}
               scanning={sweeping && !found && !sweepStalled}
               plan={plan?.plan}
+              drained={callout?.sector ?? null}
             />
             <div className="map-foot">
               {layer === 'probability' ? (
@@ -742,19 +727,22 @@ export default function App() {
               ))}
               <span>◆ field report</span>
             </div>
-            {layer === 'probability' && data.sectors.some((s) => s.coverage > 0) && (
-              // After the first search the searched sectors pale and the rest look darker: say why.
-              <div className="map-meta">
-                Pale sectors have been searched; their chance drops, so unsearched sectors look darker. Darker means more likely, not that the person was seen there.
-              </div>
-            )}
             <div className="map-meta">
               <span>
-                Last known point <b className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</b>
+                LKP <b className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</b>
               </span>
               <span>
-                <b>{data.areaKm2.toFixed(2)} km²</b> in {data.sectors.length} sectors
+                <b>{data.areaKm2.toFixed(2)} km²</b> · {data.sectors.length} sectors
               </span>
+              <span className={data.outside > 0.2 ? 'warn-text' : undefined} title={data.outside > 0.2 ? 'High: consider a wider search area.' : 'Chance the person is outside the mapped area'}>
+                Outside map <b>{pct(data.outside)}</b>
+              </span>
+              {layer === 'probability' && data.sectors.some((s) => s.coverage > 0) && (
+                // After the first search the searched sectors pale and the rest look darker: say why on request.
+                <Why label="Why do searched sectors look pale?">
+                  <p className="hint">Searched sectors pale because their chance drops, so unsearched sectors look darker. Darker means more likely, not that the person was seen there.</p>
+                </Why>
+              )}
             </div>
             {sel ? (
               <div className="inspect">
@@ -850,16 +838,16 @@ export default function App() {
                 )}
               </div>
             ) : (
-              <p className="hint" style={{ marginTop: 10 }}>
-                Click a sector, or Tab to the map and use the arrow keys, for its numbers and to assign a team. Click a marker to review it. {pct(data.outside)} of the probability is outside this map
-                {data.outside > 0.2 ? ', which is high: consider a wider search area.' : '.'}
+              <p className="hint map-tip" title="Or Tab to the map and use the arrow keys.">
+                Click a sector for its numbers and actions; click a marker to review it.
               </p>
             )}
             {data.map.basemap && <p className="note-line" style={{ marginTop: 8 }}>Basemap © OpenStreetMap contributors, Protomaps. {data.attribution}</p>}
           </div>
         </section>
-
-        <div className="stack rail">
+  );
+  const railParts = (
+    <>
           {report && (
             <section className="card">
               <header>
@@ -911,6 +899,7 @@ export default function App() {
               onAssign={assign}
               onSelect={setSelSector}
               onFullList={openTodo}
+              compact={wide}
             />
           )}
           <Review
@@ -947,15 +936,7 @@ export default function App() {
             onClearShift={() => setShift(null)}
             openPlan={openPlan}
             calm={calm}
-            who={
-              <WhoCanGoFold
-                assignmentsKey={`${data.teamsSent ?? ''}|${data.sectors
-                  .filter((s) => s.assignment)
-                  .map((s) => `${s.assignment.issueKey}:${s.assignment.status}`)
-                  .sort()
-                  .join(',')}`}
-              />
-            }
+            who={wide ? null : <WhoCanGoFold w={who} />}
             ask={
               <div className="ask-row" data-qs="ask">
                 <AskCoordinator prompt="What needs doing now?" onOpened={() => setTried((x) => ({ ...x, todo: true }))}>
@@ -964,28 +945,35 @@ export default function App() {
               </div>
             }
           />
-        </div>
-      </div>
-
-      <div className="cols below">
-        <section className="card" id="mission-record" tabIndex={-1} aria-labelledby="record-h">
+    </>
+  );
+  const recordCard = (
+        <section className={`card${wide ? ' record-strip' : ''}`} id="mission-record" tabIndex={-1} aria-labelledby="record-h">
           <header>
-            <h2 id="record-h">Mission record</h2>
+            <h2 id="record-h">{wide ? 'Timeline' : 'Mission record'}</h2>
             <span className="spacer" />
             <Tabs
               id="record"
               label="Mission record"
-              value={recordTab}
+              value={recTab}
               onChange={setRecordTab}
-              tabs={[
-                { key: 'sectors', label: 'Sectors' },
-                ...(showAllRecord
+              tabs={
+                wide
                   ? [
-                      { key: 'detections', label: `Detections and reports ${detections.length}` },
                       { key: 'log', label: 'Decision log' },
+                      { key: 'detections', label: `Detections ${detections.length}` },
+                      { key: 'sectors', label: 'All sectors' },
                     ]
-                  : []),
-              ]}
+                  : [
+                      { key: 'sectors', label: 'Sectors' },
+                      ...(showAllRecord
+                        ? [
+                            { key: 'detections', label: `Detections and reports ${detections.length}` },
+                            { key: 'log', label: 'Decision log' },
+                          ]
+                        : []),
+                    ]
+              }
             />
           </header>
           {!showAllRecord && (
@@ -1001,17 +989,18 @@ export default function App() {
               Also in the record: Detections and reports ({detections.length}) and the Decision log <span aria-hidden="true">▸</span>
             </button>
           )}
-          <TabPanel id="record" k="sectors" value={recordTab}>
+          <TabPanel id="record" k="sectors" value={recTab}>
             <Sectors bare data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />
           </TabPanel>
-          <TabPanel id="record" k="detections" value={showAllRecord ? recordTab : 'sectors'}>
+          <TabPanel id="record" k="detections" value={showAllRecord ? recTab : 'sectors'}>
             <Detections bare data={data} selectedId={current?.id} onSelect={setSelId} filter={detFilter} setFilter={setDetFilter} />
           </TabPanel>
-          <TabPanel id="record" k="log" value={showAllRecord ? recordTab : 'sectors'}>
-            <Timeline bare events={data.events} />
+          <TabPanel id="record" k="log" value={showAllRecord ? recTab : 'sectors'}>
+            <Timeline bare compact={wide} events={data.events} />
           </TabPanel>
         </section>
-        {showInsights ? (
+  );
+  const insightsCard = showInsights ? (
           <section className="card" id="insights" tabIndex={-1} aria-labelledby="insights-h">
             <header>
               <h2 id="insights-h">Insights</h2>
@@ -1050,8 +1039,111 @@ export default function App() {
               setTimeout(() => document.getElementById('insights')?.focus({ preventScroll: true }), 0);
             }}
           />
-        )}
-      </div>
+        );
+
+  return (
+    <div className={`page${wide ? ' wide' : ''}`} ref={setRootEl}>
+      <header className="topbar">
+        <div className="brand">
+          <Logo />
+          <div className="brand-text">
+            <div className="title-row">
+              <h1>{data.name}</h1>
+              {training && (
+                <span className="badge unsure" title="Training mission: real aerial test photos on a simulated flight path. No real person is missing.">
+                  TRAINING
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        <span className="spacer" />
+        {/* Three controls: report (secondary), More, and the outcome on the right. */}
+        <div className="actions">
+          {!found && (
+            <Btn aria-pressed={!!report} onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>
+              {report ? 'Cancel report' : 'Report a sighting or clue'}
+            </Btn>
+          )}
+          <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
+          {!found && (
+            <Btn kind="success" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
+              Person found
+            </Btn>
+          )}
+        </div>
+      </header>
+      <StatusLine data={data} onJump={onJump} free={peopleFree} clock={<MissionClock startedAt={data.startedAt} found={found} />} />
+
+      <Toasts items={toasts} dismiss={dismiss} />
+
+      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount} onRecall={recallTeams} />}
+      {sweeping && !found && sweepStalled && (
+        <div className="sweep" role="alert">
+          <div className="grow">
+            <b>The drone sweep paused at wave {data.wavesReleased} of {data.totalWaves}.</b> {sweepStalled}
+          </div>
+          <Btn onClick={() => setSweepStalled(null)}>Resume sweep</Btn>
+        </div>
+      )}
+      {sweeping && !found && !sweepStalled && (
+        <div className="sweep" role="status">
+          <span className="live-dot" aria-hidden="true" />
+          <div className="grow">
+            <b>Drone sweep in progress.</b> Wave {data.wavesReleased} of {data.totalWaves} flown, {detections.length} detections so far. Each one is created as a Jira issue.
+            <div className="meter">
+              <i style={{ width: `${(data.wavesReleased / data.totalWaves) * 100}%` }} />
+            </div>
+          </div>
+        </div>
+      )}
+      <Goals
+        qs={qs}
+        onGo={goTo}
+        onHide={() => {
+          writeQuickStartHidden();
+          setQsHidden(true);
+        }}
+      />
+
+      {wide ? (
+        <>
+          <div className="console">
+            <div className="col-left stack">
+              <TeamsPanel
+                data={data}
+                busy={busy}
+                free={free}
+                onRecord={recordPod}
+                onSelect={setSelSector}
+                selected={selSector}
+                onRecall={recallTeams}
+                who={<WhoCanGoFold w={who} />}
+              />
+              <SectorsMini data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />
+            </div>
+            <div className="col-centre stack">
+              {mapCard}
+              {recordCard}
+            </div>
+            <div className="col-right stack rail" aria-label="Needs you">
+              {railParts}
+            </div>
+          </div>
+          {insightsCard}
+        </>
+      ) : (
+        <>
+          <div className="cols main">
+            {mapCard}
+            <div className="stack rail">{railParts}</div>
+          </div>
+          <div className="cols below">
+            {recordCard}
+            {insightsCard}
+          </div>
+        </>
+      )}
 
       <div className="footer-row">
         <span>Sightline reports how thoroughly each sector was searched (POD). It never declares an area empty.</span>

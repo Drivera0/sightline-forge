@@ -4,8 +4,8 @@
  * tabs, disclosure).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { openIssue, crop, userNames, call } from './api.js';
-import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst } from './format.js';
+import { openIssue, crop, userNames, call, assignees } from './api.js';
+import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst, teamOut } from './format.js';
 import { Num } from './motion.js';
 import { podFromEffort } from '../../src/lib/searchmap.js';
 
@@ -58,7 +58,7 @@ export const IssueLink = ({ k }) =>
  * button that takes you to its place. Amber with a "!" only when something waits on the search
  * manager (a team is back and its result is not recorded); otherwise neutral.
  */
-export function StatusLine({ data, onJump }) {
+export function StatusLine({ data, onJump, clock = null, free = null }) {
   const c = statusCounts(data);
   const s = (n, one, many) => (n === 1 ? one : many);
   const teamsTitle =
@@ -69,32 +69,23 @@ export function StatusLine({ data, onJump }) {
   const waiting = c.teamsBack > 0;
   return (
     <div className="status-line" role="group" aria-label="Mission status">
-      <button type="button" className="st" onClick={() => onJump('review')} title={`${c.toReview} of ${c.detections} detections and field reports need a decision`}>
-        <b>
-          <Num value={c.toReview} />
-        </b>{' '}
-        to review
-      </button>
-      <span className="sep" aria-hidden="true">·</span>
+      {clock && <span className="st st-static">{clock}</span>}
       <button type="button" className={`st${waiting ? ' warn' : ''}`} onClick={() => onJump(waiting ? 'needs' : 'teams')} title={teamsTitle}>
         {waiting && (
           <span className="bang" aria-hidden="true">
             !
           </span>
         )}
-        <b>{c.teamsOut}</b> {s(c.teamsOut, 'team', 'teams')} out
-        {c.teamsBack > 0 && ` (${c.teamsBack} back, result needed)`}
+        <span className="k">Teams out</span> <b>{c.teamsOut}</b>
+        {c.teamsBack > 0 && <span className="st-sub">{c.teamsBack} back, result needed</span>}
       </button>
-      <span className="sep" aria-hidden="true">·</span>
-      <button type="button" className="st" onClick={() => onJump('leads')} title={leadsTitle}>
-        <b>
-          <Num value={c.leadsToVerify} />
-        </b>{' '}
-        {s(c.leadsToVerify, 'lead', 'leads')} to verify
-      </button>
-      <span className="sep" aria-hidden="true">·</span>
+      {free != null && (
+        <button type="button" className="st" onClick={() => onJump('free')} title="People in this project with no open Sightline assignment (from Teamwork Graph or Jira). Sightline does not know who is on shift.">
+          <span className="k">{s(free, 'Person', 'People')} free</span> <b>{free}</b>
+        </button>
+      )}
       <button type="button" className="st" onClick={() => onJump('searched')} title="Search effort so far: the chance the person would have been found by now, if the starting map is right. Shows the What was searched layer.">
-        Searched so far{' '}
+        <span className="k">Searched so far</span>{' '}
         <b>
           <Num value={c.overallPod} format={pct} ms={1100} />
         </b>
@@ -102,7 +93,32 @@ export function StatusLine({ data, onJump }) {
           <i style={{ width: `${Math.min(100, c.overallPod * 100)}%` }} />
         </span>
       </button>
+      <button type="button" className={`st${c.toReview > 0 ? ' info' : ''}`} onClick={() => onJump('review')} title={`${c.toReview} of ${c.detections} detections and field reports need a decision`}>
+        <span className="k">To review</span>{' '}
+        <b>
+          <Num value={c.toReview} />
+        </b>
+      </button>
+      <button type="button" className={`st${c.leadsToVerify > 0 ? ' lead' : ''}`} onClick={() => onJump('leads')} title={leadsTitle}>
+        <span className="k">{s(c.leadsToVerify, 'Lead', 'Leads')} to verify</span>{' '}
+        <b>
+          <Num value={c.leadsToVerify} />
+        </b>
+      </button>
+      <span className={`st st-static${data.found ? ' lead' : ''}`} title={data.found ? 'The person was marked found' : 'Nobody has marked the person found'}>
+        <span className="k">Subject</span> <b>{data.found ? `found in ${data.found.sector}` : 'not found'}</b>
+      </span>
     </div>
+  );
+}
+
+/** A small "Why?" toggle: the explanation stays one click away instead of a paragraph on screen. */
+export function Why({ label = 'Why?', children }) {
+  return (
+    <details className="why">
+      <summary>{label}</summary>
+      <div className="why-body">{children}</div>
+    </details>
   );
 }
 
@@ -368,12 +384,16 @@ export function PodRecorder({ s, busy, free, onRecord, prompt }) {
  * "Needs you now": up to three things to act on, from needsNow() in format.js, each with the control
  * that does it. The full to-do list (with overdue teams, from the server) is one click away.
  */
-export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign, onSelect, onFullList }) {
+export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onAssign, onSelect, onFullList, compact = false }) {
   const bySector = Object.fromEntries(data.sectors.map((s) => [s.sector, s]));
+  // In the console layout Review and Where to search next sit right under this card, so it keeps only
+  // what they do not show: teams back waiting for a result and leads with no team.
+  const items = compact ? all.filter((it) => it.kind === 'result' || it.kind === 'lead') : all;
   return (
-    <section className="card needs" id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
+    <section className={`card needs${compact ? ' compact' : ''}`} id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
       <header>
         <h2 id="needs-h">Needs you now</h2>
+        {all.length > 0 && <span className="count-pill">{all.length}</span>}
         <span className="spacer" />
         <Btn kind="ghost" data-qs="todo" busy={busy === 'todo'} disabled={!free} onClick={onFullList} title="Everything that needs doing, most urgent first, including teams out longer than expected">
           Full to-do list
@@ -381,7 +401,11 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
       </header>
       <div className="body">
         {items.length === 0 ? (
-          <div className="empty">Nothing is waiting on you right now. New detections, reports and returning teams show here.</div>
+          compact ? (
+            <div className="needs-quiet">No team is waiting for a result.</div>
+          ) : (
+            <div className="empty">Nothing is waiting on you right now.</div>
+          )
         ) : (
           <ol className="needs-list">
             {items.map((it) => (
@@ -393,7 +417,7 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
                         !
                       </span>
                       <span>
-                        Team for <b>{it.sector}</b> is back <IssueLink k={it.issueKey} />. Record how thoroughly they searched.
+                        Team for <b>{it.sector}</b> is back <IssueLink k={it.issueKey} />: how thoroughly did they search?
                       </span>
                     </div>
                     <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="POD:" />
@@ -402,7 +426,7 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
                 {it.kind === 'lead' && (
                   <div className="needs-line">
                     <span className="grow">
-                      Sector <b>{it.sector}</b> holds a confirmed lead and no team is heading there ({pct(it.poa)} chance here).
+                      Confirmed lead in <b>{it.sector}</b>, no team sent <span className="muted">· {pct(it.poa)} chance here</span>
                     </span>
                     <Btn busy={busy === `assign-${it.sector}`} disabled={!free} onClick={() => onAssign(it.sector)}>
                       Assign
@@ -412,7 +436,7 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
                 {it.kind === 'review' && (
                   <div className="needs-line">
                     <span className="grow">
-                      <b>{it.count}</b> {it.count === 1 ? 'detection or report waits' : 'detections and reports wait'} for review.
+                      <b>{it.count}</b> waiting for review
                     </span>
                     <Btn onClick={onReview}>Review</Btn>
                   </div>
@@ -420,11 +444,13 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
                 {it.kind === 'assign' && (
                   <div className="needs-line">
                     <span className="grow">
-                      Next sector to search:{' '}
+                      Next:{' '}
                       <button type="button" className="linklike" onClick={() => onSelect(it.sector)} title={`Show ${it.sector} on the map`}>
                         <b>{it.sector}</b>
                       </button>{' '}
-                      ({pct(it.poa)} chance here, {pct(it.pos)} a team finds them).
+                      <span className="muted" title={`${pct(it.poa)} chance the person is here; a team would find them with ${pct(it.pos)} probability`}>
+                        · {pct(it.poa)} here · {pct(it.pos)} find
+                      </span>
                     </span>
                     <Btn busy={busy === `assign-${it.sector}`} disabled={!free} onClick={() => onAssign(it.sector)}>
                       Assign
@@ -509,11 +535,13 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
           </div>
         </div>
         {top.tieNote && <div className="note-line">{top.tieNote}</div>}
-        <p className="hint">{top.tieNote ? top.reason.replace(top.tieNote, '').trim() : top.reason}</p>
-        <div>
+        <div className="act-line">
           <Btn kind="primary" data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
             Assign a team to {top.sector}
           </Btn>
+          <Why label="Why this sector?">
+            <p className="hint">{top.tieNote ? top.reason.replace(top.tieNote, '').trim() : top.reason}</p>
+          </Why>
         </div>
         {rest.map((r) => (
           <div className="alt" key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
@@ -564,11 +592,15 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                   </li>
                 ))}
               </ol>
-              <p className="hint">
-                Picks are ranked by the chance a team finds the person, at {pct1(plan.teamPod)} POD. Each later pick&apos;s numbers assume the teams
-                before it find nobody; that raises them but does not change the order. Together these {plan.plan.length} teams have a{' '}
-                <b>{pct1(plan.plan[plan.plan.length - 1]?.cumulativePos ?? 0)}</b> chance of finding the person.
+              <p className="plan-total">
+                Together: <b>{pct1(plan.plan[plan.plan.length - 1]?.cumulativePos ?? 0)}</b> chance these {plan.plan.length} teams find the person
               </p>
+              <Why label="How are they ranked?">
+                <p className="hint">
+                  Picks are ranked by the chance a team finds the person, at {pct1(plan.teamPod)} POD. Each later pick&apos;s numbers assume the teams
+                  before it find nobody; that raises them but does not change the order.
+                </p>
+              </Why>
               <div className="plan-actions">
                 <Btn kind="primary" busy={busy === 'assign-plan'} disabled={!free} onClick={onAssignPlan}>
                   Assign all {plan.plan.length}
@@ -580,7 +612,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </>
           )}
         </div>
-        <p className="note-line">Or ask the Search Coordinator agent in Rovo chat: “I have three teams. Where should they go?” or “Plan the next shift for 3 teams”.</p>
+        <p className="note-line" title="For example: “I have three teams. Where should they go?” or “Plan the next shift for 3 teams”.">Also in Rovo chat: ask the Search Coordinator.</p>
         </Disclosure>
         </div>
         {ask}
@@ -633,7 +665,9 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
           <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
         )}
         {shift.plan.length > 1 && (
-          <p className="hint">Picks are ranked by the chance a team finds the person; each later pick&apos;s numbers assume the teams before it find nobody, which does not change the order. Radio briefings quote the chance here now.</p>
+          <Why label="How are they ranked?">
+            <p className="hint">Picks are ranked by the chance a team finds the person; each later pick&apos;s numbers assume the teams before it find nobody, which does not change the order. Radio briefings quote the chance here now.</p>
+          </Why>
         )}
         <h4>Teams back, needing a POD</h4>
         {shift.teamsBack.length ? (
@@ -793,11 +827,6 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
                 </Btn>
               </div>
             )}
-            <p className="hint" style={{ marginTop: 8 }}>
-              {report
-                ? 'A credible lead puts its sector first. Dismissing a report gives no search credit.'
-                : 'Not a person counts as a search of that spot. Your answer is logged on the issue with your name.'}
-            </p>
         </div>
         <div className="thumbs">
           <button onClick={() => onStep(-1)} aria-label="Previous">
@@ -806,7 +835,17 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
           <button onClick={() => onStep(1)} aria-label="Next">
             J →
           </button>
-          <span className="note-line">Most confident first; field reports before photos.</span>
+          <span className="note-line" title="Most confident first; field reports before photos.">
+            Queue order: most confident first
+          </span>
+          <span className="spacer" />
+          <Why label="What does my answer do?">
+            <p className="hint">
+              {report
+                ? 'A credible lead puts its sector first. Dismissing a report gives no search credit.'
+                : 'Not a person counts as a search of that spot. Your answer is logged on the issue with your name.'}
+            </p>
+          </Why>
         </div>
       </div>
     </section>
@@ -869,6 +908,162 @@ export function Sectors({ data, selected, onSelect, onHover, bare }) {
           </tbody>
         </table>
     </Frame>
+  );
+}
+
+/** When a team went out: the oldest log event for its assignment issue (the "assigned" line). */
+const sentAt = (events, issueKey) => {
+  let at = null;
+  for (const e of events ?? []) if (e.issueKey === issueKey) at = e.at; // events are newest first
+  return at;
+};
+
+/** Compact "1 h 05 min" / "12 min" since an ISO time. */
+const since = (iso, now = Date.now()) => (iso ? duration(Math.max(0, Math.floor((now - Date.parse(iso)) / 60000))) : '');
+
+/**
+ * Console layout, left column: the teams in the field as compact rows (sector, who, time out, status
+ * chip) with inline actions: record the result (30/50/70/90 or from spacing), show on the map, open the
+ * issue. Under them, searched sectors and the people with no open assignment.
+ */
+export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onRecall, who }) {
+  const out = data.sectors.filter((s) => teamOut(s.assignment));
+  const done = data.sectors.filter((s) => s.assignment?.status === 'searched').sort((a, b) => a.sector.localeCompare(b.sector));
+  const keys = out.map((s) => s.assignment.issueKey);
+  const [names, setNames] = useState({});
+  const [open, setOpen] = useState(null); // sector whose result recorder is open
+  const keyList = keys.join(',');
+  useEffect(() => {
+    let live = true;
+    if (keyList) assignees(keyList.split(',')).then((n) => live && setNames(n));
+    return () => {
+      live = false;
+    };
+  }, [keyList]);
+  return (
+    <section className="card teams" id="teams-panel" tabIndex={-1} aria-labelledby="teams-h">
+      <header>
+        <h2 id="teams-h">Teams</h2>
+        <span className="muted">{out.length ? `${out.length} out` : 'none out'}</span>
+        <span className="spacer" />
+        {data.found && out.length > 0 && onRecall && (
+          <Btn kind="primary" busy={busy === 'recall'} disabled={!free} onClick={onRecall} title="Comment on each open assignment that the team is recalled and move it to done. No search result is recorded.">
+            Recall {out.length}
+          </Btn>
+        )}
+      </header>
+      <div className="body">
+        {out.length === 0 ? (
+          <div className="needs-quiet">No team in the field. Assign one from Needs you now or the map.</div>
+        ) : (
+          <ul className="team-list">
+            {out.map((s) => {
+              const a = s.assignment;
+              const back = !!a.returned;
+              const isOpen = open === s.sector;
+              return (
+                <li key={s.sector} className={`team-row${back ? ' warn' : ''}${selected === s.sector ? ' sel' : ''}`}>
+                  <div className="team-main">
+                    <button type="button" className="team-sector" onClick={() => onSelect(s.sector)} title={`Show ${s.sector} on the map`} aria-label={`Sector ${s.sector}: show on the map`}>
+                      {s.sector}
+                    </button>
+                    <div className="team-text">
+                      <div className="team-who">{names[a.issueKey] ?? <span className="muted">Team</span>}</div>
+                      <div className="team-meta">
+                        <span className={`st-chip ${back ? 'review' : 'info'}`}>{back ? 'Back · result needed' : 'Searching'}</span>
+                        {sentAt(data.events, a.issueKey) && (
+                          <span className="muted" title={`Assigned ${new Date(sentAt(data.events, a.issueKey)).toLocaleString()}`}>
+                            out {since(sentAt(data.events, a.issueKey))}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="team-act">
+                    {!data.found && (
+                      <Btn kind={`${back && !isOpen ? 'primary' : ''} sm`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.sector)} title="Team back: record how thoroughly it searched (30, 50, 70 or 90% POD, or from track spacing)">
+                        {isOpen ? 'Close' : 'Record POD'}
+                      </Btn>
+                    )}
+                    <IssueLink k={a.issueKey} />
+                  </div>
+                  {isOpen && !data.found && (
+                    <div className="team-pop">
+                      <PodRecorder s={s} busy={busy} free={free} onRecord={(...args) => (setOpen(null), onRecord(...args))} prompt="Searched at POD:" />
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {done.length > 0 && (
+          <div className="team-done" aria-label="Sectors searched">
+            <span className="muted">Searched</span>
+            {done.map((s) => (
+              <button key={s.sector} type="button" className="chip" onClick={() => onSelect(s.sector)} title={`Searched at ${pct(s.assignment.pod)} POD, nobody found. Show on the map.`}>
+                {s.sector} · {pct(s.assignment.pod)}
+              </button>
+            ))}
+          </div>
+        )}
+        {who && <div className="team-who-fold">{who}</div>}
+      </div>
+    </section>
+  );
+}
+
+/** Console layout, left column: sectors by chance, top six, with the rest one click away. */
+export function SectorsMini({ data, selected, onSelect, onHover }) {
+  const [all, setAll] = useState(false);
+  const rows = [...data.sectors].sort((a, b) => b.poa - a.poa);
+  const shown = all ? rows : rows.slice(0, 6);
+  const state = (a) => (!a ? null : a.status === 'searched' ? ['done', pct(a.pod)] : a.status === 'recalled' ? ['muted', 'recalled'] : a.returned ? ['review', 'back'] : ['info', 'out']);
+  return (
+    <section className="card sectors-mini" id="sectors-mini" aria-labelledby="sectors-mini-h">
+      <header>
+        <h2 id="sectors-mini-h">Sectors by chance</h2>
+        <span className="muted">{data.sectors.length}</span>
+      </header>
+      <div className="body">
+        <table className="table mini">
+          <thead>
+            <tr>
+              <th>Sector</th>
+              <th className="num" title="Chance the person is in this sector (POA)">Chance</th>
+              <th className="num" title="Probability of detection so far: how thoroughly it has been searched">Searched</th>
+              <th>Team</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((s) => {
+              const st = state(s.assignment);
+              return (
+                <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
+                  <td>
+                    <b>{s.sector}</b>
+                  </td>
+                  <td className="num">{pct(s.poa)}</td>
+                  <td className="num">{s.coverage > 0 ? pct(s.coverage) : <span className="muted">–</span>}</td>
+                  <td>{st ? <span className={`st-chip ${st[0]}`}>{st[1]}</span> : <span className="muted">open</span>}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div className="mini-foot">
+          <span className="muted" title="Probability the person is outside the mapped area">
+            Outside map {pct(data.outside)}
+          </span>
+          <span className="spacer" />
+          {rows.length > 6 && (
+            <button type="button" className="linklike" aria-expanded={all} onClick={() => setAll((x) => !x)}>
+              {all ? 'Show top 6' : `Show all ${rows.length}`}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -998,12 +1193,60 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
   );
 }
 
-export function Timeline({ events, bare }) {
+/** Which filter of the compact decision log an event belongs to, from its wording. */
+const eventKind = (what = '') =>
+  /assign|searched|recall|team|POD|shift/i.test(what) ? 'teams' : /person|dismiss|unsure|credible|detection|report|lead|sighting|clue/i.test(what) ? 'review' : 'other';
+const EVENT_FILTERS = [
+  ['all', 'All'],
+  ['teams', 'Teams'],
+  ['review', 'Reviews'],
+  ['other', 'Mission'],
+];
+
+export function Timeline({ events, bare, compact = false }) {
   const [names, setNames] = useState({});
+  const [filter, setFilter] = useState('all');
   const ids = [...new Set(events.map((e) => e.by).filter(Boolean))].join(',');
   useEffect(() => {
     if (ids) userNames(ids.split(',')).then(setNames);
   }, [ids]);
+  if (compact) {
+    const rows = filter === 'all' ? events : events.filter((e) => eventKind(e.what) === filter);
+    return (
+      <div className="frame tl-strip">
+        <div className="frame-tools">
+          <div className="chips" role="group" aria-label="Filter the decision log">
+            {EVENT_FILTERS.map(([k, label]) => (
+              <button key={k} type="button" className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                {label} <span className="chip-n">{k === 'all' ? events.length : events.filter((e) => eventKind(e.what) === k).length}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="body scroll tl-scroll">
+          {rows.length === 0 ? (
+            <div className="empty">{events.length ? 'Nothing of this kind yet.' : 'No decisions yet.'}</div>
+          ) : (
+            <ul className="tl-list">
+              {rows.map((e, i) => (
+                <li key={`${e.at}-${i}`}>
+                  <time className="tl-time" dateTime={e.at} title={`${new Date(e.at).toLocaleString()} (${ago(e.at)})`}>
+                    {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </time>
+                  <span className={`tl-dot k-${eventKind(e.what)}`} aria-hidden="true" />
+                  <span className="tl-what">
+                    {e.what}
+                    <span className="muted"> · {names[e.by] ?? (e.by ? 'Team member' : 'Sightline')}</span>
+                  </span>
+                  <IssueLink k={e.issueKey} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <Frame bare={bare} title="Decision log" sub="who decided what, and when" bodyClass="body scroll">
         {events.length === 0 ? (

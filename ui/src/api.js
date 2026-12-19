@@ -29,6 +29,27 @@ export async function userNames(ids) {
   return Object.fromEntries(ids.map((id) => [id, names.get(id) ?? null]));
 }
 
+const assigneeOf = new Map();
+/**
+ * Assignee display names for issues, fetched once each (a team row shows who is out). Unknown or
+ * unassigned issues resolve to null; a failed read is not remembered, so the next look retries.
+ */
+export async function assignees(keys) {
+  const need = [...new Set(keys)].filter((k) => k && !assigneeOf.has(k));
+  await Promise.all(
+    need.map(async (k) => {
+      try {
+        const res = await requestJira(`/rest/api/3/issue/${encodeURIComponent(k)}?fields=assignee`);
+        const body = await res.json();
+        assigneeOf.set(k, body?.fields?.assignee?.displayName ?? null);
+      } catch {
+        // A name is a nicety; the row still shows the sector, time out and status.
+      }
+    }),
+  );
+  return Object.fromEntries(keys.map((k) => [k, assigneeOf.get(k) ?? null]));
+}
+
 const crops = new Map();
 /** Photo crop for a drone detection (data URI), cached. */
 export function crop(id) {
