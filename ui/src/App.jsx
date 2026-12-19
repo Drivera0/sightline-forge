@@ -1613,7 +1613,7 @@ export default function App() {
                     {d.teamsOut.map((t) => (
                       <li key={t.sector}>
                         Sector {t.sector}, <IssueLink k={t.issueKey} />, sent {ago(t.sentAt)}
-                        {t.backAndWaitingForPod ? ' · back, result needed' : ''}
+                        {t.backAndWaitingForPod && !found ? ' · back, result needed' : ''}
                       </li>
                     ))}
                   </ul>

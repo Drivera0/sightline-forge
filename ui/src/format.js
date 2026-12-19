@@ -177,10 +177,11 @@ export function needsNow(data, max = 3) {
 }
 
 /** Words for a sector's team, as the map labels say it. */
-export function teamWords(a, pctFn = pct) {
+export function teamWords(a, pctFn = pct, found = null) {
   if (!a) return 'no team yet';
   if (a.status === 'searched') return `searched ${pctFn(a.pod)}`;
   if (a.status === 'recalled') return 'recalled';
+  if (found) return 'team still out';
   return a.returned ? 'team back, result needed' : 'team out';
 }
 

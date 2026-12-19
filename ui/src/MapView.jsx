@@ -101,7 +101,7 @@ export const useColorMode = () => {
 };
 
 /** The team part of the hover line, only while a team is out or back. */
-const teamOutWords = (a) => (a.status === 'searched' || a.status === 'recalled' ? '' : a.returned ? ' · team back, result needed' : ' · team out');
+const teamOutWords = (a, found) => (a.status === 'searched' || a.status === 'recalled' ? '' : found ? ' · team still out' : a.returned ? ' · team back, result needed' : ' · team out');
 
 export default function MapView({
   data,
@@ -303,7 +303,7 @@ export default function MapView({
       End: labels.length - 1,
     }[key];
   };
-  const sectorLabel = (s) => `${shapes ? 'Segment' : 'Sector'} ${s.sector}: ${pct(s.poa)} chance here, searched ${pct(s.coverage)}, ${teamWords(s.assignment)}${bestSector === s.sector ? ', recommended next' : ''}`;
+  const sectorLabel = (s) => `${shapes ? 'Segment' : 'Sector'} ${s.sector}: ${pct(s.poa)} chance here, searched ${pct(s.coverage)}, ${teamWords(s.assignment, pct, data.found)}${bestSector === s.sector ? ', recommended next' : ''}`;
 
   const [lx, ly] = toXY(grid, data.lkp.lat, data.lkp.lon);
   // Walking time from the last known point over the terrain (Tobler's hiking function, off path).
@@ -634,7 +634,7 @@ export default function MapView({
             data.sectors.map((s) => {
               const g = shapes[s.sector];
               if (!g) return null;
-              const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
+              const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
               const name = shortName(s.sector);
               // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
             const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
@@ -674,7 +674,7 @@ export default function MapView({
             })}
           {!shapes && data.sectors.map((s) => {
             const b = sectorBox(n, s.sector);
-            const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
+            const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
             // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
             const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
             // One compact line, "B2  13%", with the team state under it when there is one. Rough text
@@ -737,7 +737,7 @@ export default function MapView({
           {features[tip.sector] ? ` · ${features[tip.sector]}` : ''}
           {terrain && elevationAt(terrain, tip.fx, tip.fy) != null ? ` · elevation ${Math.round(elevationAt(terrain, tip.fx, tip.fy))} m` : ''}
           {walkOn && walkMinutesAt(walk, terrain.size, tip.fx, tip.fy) != null ? ` · about ${walkWords(walkMinutesAt(walk, terrain.size, tip.fx, tip.fy))} on foot` : ''}
-          {sectors[tip.sector].assignment ? teamOutWords(sectors[tip.sector].assignment) : ''}
+          {sectors[tip.sector].assignment ? teamOutWords(sectors[tip.sector].assignment, data.found) : ''}
         </div>
       )}
       {tip?.kind === 'sector' && picking && (
