@@ -110,7 +110,9 @@ statistics.
      does the same with 8 sample detections at a public trailhead.
    - Optional: **Analyse a photo** (a card under **Review** in **Full console**, or **More**, then
      **Analyse a photo**): choose an aerial photo, wait for the boxes (about 15 s for a 12 MP photo),
-     pick the hits and a position, and add them as detections to review. Not yet checked live in Jira.
+     pick the hits and a position, and add them as detections to review. Checked live in Jira on Dec 18,
+     2026: **Try it on a sample aerial photo** gave 6 boxes in 19 s, and **Add 6 hits** created 6
+     detections for review.
    - **More** then offers **End mission**: it keeps every issue as the record and removes the map, and
      only the person who started the mission can use it.
 
@@ -136,36 +138,18 @@ numbers depend on what you did before, so none is given.
   when you name teams and sizes ("Team A has 4, Team B has 2, we have 3 hours"). The pick order and
   table do not change.
 - **What would change the plan.** The card under **Where to search next** tests the current plan. It
-  names the cheapest search that would decide the top pick (seen live on a training mission:
-  "A 20-minute hasty search of B3 at 30% would decide between B3 and C2…"), with its costing
-  assumptions in small text; the recorded team searches the plan rests on, each with **Verify this
-  search**; and only the questions whose answers change the plan (for example how many teams you
-  have), or "Nothing else you could tell me changes this plan." **Check plan** says whether the
-  approved plan still holds. In Rovo: "How solid is this plan? What would change it?"
-- **Who can go.** Open **Who can go** in **Where to search next**, or ask the agent "Who can go?". The
-  list comes from the Teamwork Graph when you are a member of an Atlassian team, otherwise from Jira's
-  assignable users, and says which.
-- **A result through the agent.** In Rovo, type "Team 3 is back from C2, searched at 50%" and confirm
-  the approval card. C2's assignment moves to done and C2's chance drops. Without Rovo: click C2 on
-  the map, then **50%**.
-- **Ask "Is B2 clear?"** The agent answers with B2's POA and POD and says a searched sector can still
-  hold the person.
+  names the cheapest search that could change the top pick, and which sector becomes pick 1 if nobody
+  is found there (for example "A 20-minute hasty search of B3 at 30% is the cheapest search that could
+  change the top pick: if nobody is found there, C2 becomes pick 1."), with its costing assumptions in
+  small text; the recorded team searches the plan rests on, each with **Verify this search**; and only
+  the questions whose answers change the plan (for example how many teams you have), or "Nothing else
+  you could tell me changes this plan." **Check plan** says whether the approved plan still holds. In
+  Rovo: "How solid is this plan? What would change it?"
 - **Report from the field by comment.** On an open "Search sector" issue (in the browser or the Jira
   mobile app), add the comment `POD 70`. Usually within a minute: one comment starting "Sightline
   reply:" with the sector's chance before and now and the next sector; the issue moves to done.
   `POD 70 spacing 20 sweep 25` also works and adds the line "Team estimate 70% · coverage says 71.3%
   (sweep 25 m, spacing 20 m) · map uses 70%".
-- **Plain words.** Comment on an open "Search sector" issue, for example "back from C2, covered it
-  pretty well, maybe 70 percent". Expect a reply starting "Sightline read this as:" that records
-  nothing yet, then reply `confirm` to record it. This uses Forge LLMs. If the model is unavailable
-  (quota used up, timeout), Sightline replies once that it could not read the comment, that nothing was
-  recorded, and how to write it as a command; the `POD 70` command always works.
-- **The board.** Drag an open assignment's card to Done. Within about a minute the status line shows
-  "(1 back, result needed)" and **Needs you now** asks for that team's POD. The map does not move
-  until a POD is recorded.
-- **Insights.** Click the **Review** chip: the **Training score** tab shows "1 of 1 correct" after
-  step 2, with reference marks at 59% precision and 68% recall. **Does re-ranking help?** compares
-  strategies on this mission's starting map.
 
 If something looks stuck, reload the page. If the sweep pauses, click **Resume sweep**.
 
@@ -344,7 +328,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` runs 334 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` runs more than 340 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -359,8 +343,8 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 - **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`, `team-advice`): blank inputs treated as not given, team sizes and hours, every action's
   permission check, refusals, the POD-only wording check across all nineteen agent actions, and the
   Automation actions with no signed-in user. One test per row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md).
-- **What would change the plan** (`plan-sensitivity`): fragility, the cheapest deciding search and the
-  questions match the pure functions on the mission's map; `stress-test` and `check-plan` write nothing;
+- **What would change the plan** (`plan-sensitivity`): fragility, the cheapest search that could change
+  the top pick and the questions match the pure functions on the mission's map; `stress-test` and `check-plan` write nothing;
   check-plan's holds, write-missing and re-plan cases; verification searches; the plan watcher comments
   once and the hourly and issue-updated triggers run the same check.
 - **Page logic** (`ui-brief`, `ui-focus`, `ui-status`, `ui-replay`): which panels the Mission Brief
@@ -371,7 +355,8 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
 - **Other**: pre-flight, overdue reminders, distance rings, review impact, GeoJSON in and out, the
   sample mission, the strategy card, page status counts, effort measured in team-hours, and a moving
   subject (`effort`, `strategy`).
-- **The demo replay** (`demo-replay`): the five quick-start steps and their numbers.
+- **The demo replay** (`demo-replay`): the five quick-start steps and their numbers, and the training
+  mission's **Insights > Does re-ranking help?** figures (11 / 13 / 14 teams to reach 50%).
 
 **Does the recommendation help?** (`strategy`): an exact comparison of three ways to send teams at POD
 0.6, one sector per team. *Sightline* re-ranks on the updated map before every team; *static* ranks
@@ -413,12 +398,18 @@ the training mission, review a detection, assign a team (the issue was created) 
 sector's chance dropped and the others rose). On build 7f1b105 the same site showed the loading state at
 once instead of a blank frame, and the dark-theme map. Later on Dec 18, 2026, on the same site (dark
 theme, narrow pane): the Mission Brief's headline and one-sentence status line rendered, and the
-**What would change the plan** card rendered under **Where to search next** with the cheapest deciding
-search ("A 20-minute hasty search of B3 at 30% would decide between B3 and C2…") and the team-count
-question.
+**What would change the plan** card rendered under **Where to search next** with the cheapest search
+that could change the top pick (a 20-minute hasty search of B3 at 30%, after which C2 becomes pick 1 if
+nobody is found) and the team-count question.
 
-**Not yet checked live:** `stress-test` and `check-plan` through Rovo, the plan watcher's comments,
-verification searches (**Verify this search**), **Check plan** on the page, the review answer landing
+**Rovo, Dec 18, 2026** (main demo site, training mission LEO, app 6.20.0): asked how solid the plan is
+and what would change it, the agent called `stress-test`, quoted its fragility lines, the cheapest
+search that could change the top pick and two questions with the app's numbers, and wrote nothing.
+Asked to check the plan with none approved, `check-plan` answered the no-plan case ("No approved plan
+is on record…").
+
+**Not yet checked live:** `check-plan`'s holds and re-plan cases (through Rovo or **Check plan** on the
+page), the plan watcher's comment, verification searches (**Verify this search**), the review answer landing
 on the map, the **Replay of this session** scrubber, the status line's popovers, the sector hover line,
 the
 `POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the keyboard map, the Jira
@@ -440,7 +431,8 @@ site admin, and Reset. The unit tests cover their backend logic.
   output needs a person to review: it misses people and draws boxes around things that are not people,
   and it has no accuracy figure here (only a spot check on 6 HERIDAL test photos). Every hit from one
   photo gets the photo's single position, which can be 100 m or more from the person on a drone photo.
-  It was checked in a local browser harness, not yet live in Jira. A real mission also works from field
+  It was checked live in Jira on Dec 18, 2026 with the bundled sample photo (6 boxes in 19 s; **Add 6
+  hits** created 6 detections), not on a real drone photo of a search area. A real mission also works from field
   reports, team searches and detections imported from any detector's output.
 - A dismissed photo detection credits nearby cells at a review POD of 0.9, which assumes a careful
   reviewer on a sharp photo. Under trees or in poor light a real review is worth less.

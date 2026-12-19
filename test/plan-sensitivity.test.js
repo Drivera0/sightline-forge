@@ -190,7 +190,9 @@ test("cheapest search: the cheapest probe that moves pick 1, costed as walk in p
   // The contrast is a thorough (70%) probe that changes nothing.
   assert.equal(c.contrast.pod, 0.7);
   assert.equal(probe(c.contrast.sector, 0.7), top);
-  assert.match(c.says, new RegExp(`^A .+ search of ${c.cheapest.sector} at ${Math.round(c.cheapest.pod * 100)}% would decide between ${top} and ${c.cheapest.newTop}`));
+  assert.match(c.says, new RegExp(`^A .+ search of ${c.cheapest.sector} at ${Math.round(c.cheapest.pod * 100)}% is the cheapest search that could change the top pick: if nobody is found there, ${c.cheapest.newTop} becomes pick 1`));
+  assert.ok(!c.says.includes("would decide"));
+  assert.notEqual(c.cheapest.newTop, top);
   assert.match(c.says, /would change nothing\.$/);
   // Today's ranking says whether the top two are tied.
   const ranked = rankSectors(now.state, now.missed, scn.prior, scn.grid, 4, { teamPod: 0.6, podCap: ctx.podCap, distance: ctx.distance });

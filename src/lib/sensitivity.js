@@ -201,7 +201,7 @@ export function cheapestSearch(ctx, looks, { map = null } = {}) {
   if (cheapest) {
     const lead = (ctx.first ?? []).includes(cheapest.sector) ? ' (it also handles the lead there)' : '';
     says =
-      `${costText(cheapest)} ${word(cheapest)} search of ${cheapest.sector} at ${pct(cheapest.pod)} would decide between ${top} and ${cheapest.newTop}: if nobody is found there, ${cheapest.newTop} becomes pick 1${lead}.` +
+      `${costText(cheapest)} ${word(cheapest)} search of ${cheapest.sector} at ${pct(cheapest.pod)} is the cheapest search that could change the top pick: if nobody is found there, ${cheapest.newTop} becomes pick 1${lead}.` +
       (contrast ? ` A ${word(contrast)} search of ${contrast.sector} at ${pct(contrast.pod)} (${minutesText(contrast.minutes).replace(/-minute$/, ' min')}) would change nothing.` : '');
   } else {
     says = `No single search of 30, 50 or 70% POD that finds nobody would move ${top} off pick 1.`;

@@ -242,6 +242,23 @@ test("demo replay, shot 9: teams to reach a 50% chance of a find (simulation, 16
   assert.deepEqual([flat.sightline, flat.static, flat.sweep], [15, 15, 15]);
 });
 
+test("Insights > Does re-ranking help? on the training mission: 11 / 13 / 14 teams to reach 50%", async () => {
+  // The figures the Insights tab shows for the training mission (16 teams, POD 60% each), through the
+  // same backend call the page makes. Pinned so a change to the map or the strategies cannot move them silently.
+  const site = install("INS");
+  await mission.startTraining(site.projectKey, ME);
+  const r = await mission.strategyCheck(site.projectKey);
+  assert.equal(r.teams, 16);
+  assert.equal(r.teamPod, 0.6);
+  assert.deepEqual([r.teamsToHalf.sightline, r.teamsToHalf.static, r.teamsToHalf.sweep], [11, 13, 14]);
+  // Chance found after 8 and 16 teams (Sightline / rank once / grid sweep), and the 90% ceiling.
+  const after = (n) => ["sightline", "static", "sweep"].map((k) => Math.round(r.after[n][k] * 1000) / 10);
+  assert.deepEqual(after(8), [42.9, 40.4, 28.1]);
+  assert.deepEqual(after(16), [61, 54, 54]);
+  assert.equal(Math.round(r.ceiling * 100), 90);
+  assert.ok(!CLEAR.test(r.note));
+});
+
 test("demo replay, shot 10: a Rovo agent with nineteen actions and no requests outside Atlassian", () => {
   const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
   const agentActions = [.../\n      actions:\n((?:        - [\w-]+\n)+)/.exec(text)[1].matchAll(/- ([\w-]+)/g)];

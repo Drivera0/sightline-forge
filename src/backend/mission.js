@@ -1937,7 +1937,7 @@ function insightsOf(s, { teams = DEFAULT_TEAMS, teamsGiven = false, hoursGiven =
   const cheapest = c
     ? {
         says: c.says,
-        ...(c.cheapest ? { sector: c.cheapest.sector, pod: pct(c.cheapest.pod), minutes: c.cheapest.minutes, decidesBetween: [c.top, c.cheapest.newTop] } : { sector: null }),
+        ...(c.cheapest ? { sector: c.cheapest.sector, pod: pct(c.cheapest.pod), minutes: c.cheapest.minutes, topPickNow: c.top, pick1IfNobodyFound: c.cheapest.newTop } : { sector: null }),
         ...(c.contrast ? { changesNothing: { sector: c.contrast.sector, pod: pct(c.contrast.pod), minutes: c.contrast.minutes } } : {}),
         topTwoTied: c.topTwoTied,
         assumptions: c.assumptions,
