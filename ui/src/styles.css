@@ -4654,6 +4654,13 @@ html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
   stroke-linecap: round;
   fill: none;
 }
+.review-over-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .legend-reach i {
   display: inline-block;
   width: 26px;

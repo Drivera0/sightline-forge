@@ -140,6 +140,7 @@ export default function App() {
   const [layer, setLayer] = useState('probability');
   const [liveOn, setLiveOn] = useState(false); // live updates subscribed (else the 10 second poll alone)
   const [ringMode, setRingMode] = useState('distance'); // rings round the last known point: metres or walking time
+  const [reviewAfterFound, setReviewAfterFound] = useState(false);
   const [reach, setReach] = useState(null); // the walked-since-last-seen outline: { minutes, share, drawn }
   const [walkReady, setWalkReady] = useState(null); // walking minutes to each map cell, once the terrain is loaded
   const [selSector, setSelSector] = useState(null);
@@ -797,6 +798,8 @@ export default function App() {
   const bStep = brief ? briefStep(qs, hasQueue) : null;
   const shownIds = brief ? briefPanels(qs, { hasQueue, reviewing, revealed: briefRevealed }) : null;
   const has = (id) => !shownIds || shownIds.includes(id);
+  // After the find the review queue is no longer work to do: one line says what was left, and it opens on request.
+  const reviewOver = Boolean(data.found) && !reviewAfterFound && queueIds.length > 0;
   briefNow.current = shownIds;
   keyState.current.reviewHidden = brief && !has('review-card');
   const focusing = qs.active && focusOn && !brief;
@@ -1200,7 +1203,19 @@ export default function App() {
               compact={wide || brief}
             />
           )}
-          {has('review-card') && (
+          {has('review-card') && reviewOver && (
+            <section className="card review-over" aria-label="Review">
+              <div className="body review-over-body">
+                <span>
+                  <b>The search is over.</b> {queueIds.length} {queueIds.length === 1 ? 'detection or report was' : 'detections and reports were'} not reviewed. Each stays on its Jira issue.
+                </span>
+                <Btn kind="ghost sm" onClick={() => setReviewAfterFound(true)}>
+                  Review them anyway
+                </Btn>
+              </div>
+            </section>
+          )}
+          {has('review-card') && !reviewOver && (
           <Review
             fx={reviewFx}
             data={data}
