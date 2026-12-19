@@ -154,8 +154,12 @@ export async function searchKeys(jql) {
   return keys;
 }
 
+/**
+ * Delete an issue the app created. Subtasks are never deleted with it: the app creates none, so any
+ * subtask is someone's own work, and Jira then refuses the delete (the issue is kept and reported).
+ */
 export async function deleteIssue(issueKey) {
-  await call(route`/rest/api/3/issue/${issueKey}?deleteSubtasks=true`, { method: 'DELETE' });
+  await call(route`/rest/api/3/issue/${issueKey}?deleteSubtasks=false`, { method: 'DELETE' });
 }
 
 // --- Jira workflow, best effort ---

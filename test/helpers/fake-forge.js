@@ -23,7 +23,7 @@ export function install(projectKey = "SAR") {
     userCalls: [], // every permission check made as the user
     commentsBy: [], // [issueKey, "user" | "app"] for every comment posted, in order
     userCommentStatus: null, // a status (e.g. 403) that Jira answers to a comment posted as the user
-    permissions: { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true, DELETE_ISSUES: true },
+    permissions: { BROWSE_PROJECTS: true, CREATE_ISSUES: true, EDIT_ISSUES: true, TRANSITION_ISSUES: true, ASSIGN_ISSUES: true, DELETE_ISSUES: true },
     linkTypes: [{ name: "Blocks" }, { name: "Relates" }],
     transitions: [
       { id: "11", to: { statusCategory: { key: "indeterminate" } } },
@@ -71,7 +71,13 @@ export function install(projectKey = "SAR") {
 
   // ---- storage ----
   kvs.get = async (key) => (store.has(key) ? structuredClone(store.get(key)) : undefined);
-  kvs.set = async (key, value) => void store.set(key, structuredClone(value));
+  // keyPolicy FAIL_IF_EXISTS: the check and the write happen in one step, as in Forge storage.
+  kvs.set = async (key, value, options) => {
+    if (options?.keyPolicy === "FAIL_IF_EXISTS" && store.has(key)) {
+      throw Object.assign(new Error(`Key ${key} already exists`), { code: "KEY_ALREADY_EXISTS" });
+    }
+    store.set(key, structuredClone(value));
+  };
   kvs.delete = async (key) => void store.delete(key);
   kvs.query = () => {
     let prefix = "";

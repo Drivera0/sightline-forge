@@ -86,6 +86,124 @@ async function listByPrefix(prefix) {
   return out;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const newToken = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/**
+ * Write `value` under `key` only if nothing is stored there yet. The storage itself makes the check
+ * (keyPolicy FAIL_IF_EXISTS), so of two writers racing for the same key exactly one succeeds.
+ * True if this call wrote the value, false if the key was already taken.
+ */
+async function claimKey(key, value) {
+  try {
+    await kvs.set(key, value, { keyPolicy: 'FAIL_IF_EXISTS' });
+    return true;
+  } catch (e) {
+    // Whatever code the storage uses for "already exists": if the key now holds a value, it was taken.
+    if ((await kvs.get(key)) !== undefined) return false;
+    throw e;
+  }
+}
+
+/**
+ * Take a short claim (a lock) on `key`. Returns a token when held, or null when someone else holds a
+ * live claim. `live(held)` says whether a stored claim still counts; by default one younger than
+ * `ttlMs`. A claim that no longer counts (its holder failed before letting go) is taken over.
+ */
+async function takeClaim(key, ttlMs, extra = {}, live = (held) => Date.now() - Date.parse(held.at) < ttlMs) {
+  const token = newToken();
+  const value = { ...extra, token, at: new Date().toISOString() };
+  if (await claimKey(key, value)) return token;
+  const held = await kvs.get(key);
+  if (held && live(held)) return null;
+  await kvs.delete(key);
+  return (await claimKey(key, value)) ? token : null;
+}
+
+/** Let go of a claim, only if this caller still holds it. Never throws: a claim expires on its own. */
+async function dropClaim(key, token) {
+  try {
+    if ((await kvs.get(key))?.token === token) await kvs.delete(key);
+  } catch (e) {
+    console.warn(`claim cleanup failed: ${e?.message ?? e}`);
+  }
+}
+
+const lockKey = (p) => `${missionKey(p)}:lock`;
+const MISSION_LOCK_MS = 10000;
+
+/**
+ * Run `fn` while holding the mission's write lock. Every write of the mission record, and every
+ * write of a record that a new issue depends on, happens under it, so two writers can never read
+ * the same copy and the later one drop the earlier one's change (a sweep wave landing on top of
+ * Person found, for example). Waits a few seconds for the lock, then gives up with a plain message.
+ */
+async function withMissionLock(projectKey, fn) {
+  let token = null;
+  for (let i = 0; i < 60 && !token; i += 1) {
+    token = await takeClaim(lockKey(projectKey), MISSION_LOCK_MS);
+    if (!token) await sleep(40 + Math.random() * 80);
+  }
+  if (!token) throw new Error('Sightline is saving another change to this mission right now. Try again in a moment.');
+  try {
+    return await fn();
+  } finally {
+    await dropClaim(lockKey(projectKey), token);
+  }
+}
+
+/** Is `rec` the mission with this id, still running (not being reset)? */
+const isCurrent = (rec, missionId) => !!rec && !rec.resetting && missionIdOf(rec) === missionId;
+
+/**
+ * The record to store when `next` replaces `latest`. Some fields only ever grow, whatever copy a
+ * writer started from: `found` is kept once set (only Reset removes it, by deleting the record), the
+ * sweep counter never goes back, and the report and import id lists never lose an id.
+ */
+function stickyMerge(latest, next) {
+  const union = (a, b) => [...new Set([...(a ?? []), ...(b ?? [])])];
+  return {
+    ...next,
+    ...(latest.found ? { found: latest.found } : {}),
+    wavesReleased: Math.max(latest.wavesReleased ?? 0, next.wavesReleased ?? 0),
+    ...(latest.reportIds || next.reportIds ? { reportIds: union(latest.reportIds, next.reportIds) } : {}),
+    ...(latest.importIds || next.importIds ? { importIds: union(latest.importIds, next.importIds) } : {}),
+    ...(latest.reportIssueKeys || next.reportIssueKeys ? { reportIssueKeys: union(latest.reportIssueKeys, next.reportIssueKeys) } : {}),
+  };
+}
+
+/**
+ * Under the mission lock: re-read the mission record and, only if it is still the mission `missionId`
+ * (not ended, reset or replaced meanwhile), run `fn(latest)`. `fn` may write other records and may
+ * return `{ mission: newRecord }` to replace the mission record (merged with stickyMerge).
+ * Returns `{ current: false }` when the mission is no longer the one given, else `{ current: true, ...fn's result }`.
+ */
+async function inMission(projectKey, missionId, fn) {
+  return withMissionLock(projectKey, async () => {
+    const latest = await kvs.get(missionKey(projectKey));
+    if (!isCurrent(latest, missionId)) return { current: false };
+    const out = (await fn(latest)) ?? {};
+    if (out.mission) {
+      out.mission = stickyMerge(latest, out.mission);
+      await kvs.set(missionKey(projectKey), out.mission);
+    }
+    return { current: true, ...out };
+  });
+}
+
+/**
+ * Store the record of an issue the app has just created, only if its mission is still running. If
+ * the mission was reset or ended while the issue was being created, nothing is stored and the new
+ * issue (made by the app moments ago, recorded nowhere) is deleted, so a late write can never bring
+ * a reset mission's data back. Returns true if the record was stored.
+ */
+async function recordNewIssue(projectKey, mission, issueKey, write) {
+  const r = await inMission(projectKey, missionIdOf(mission), write);
+  if (r.current) return r;
+  await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey} after the mission ended: ${e.message}`));
+  throw new Error('The mission was reset or ended while Sightline was creating this issue, so it was removed again. Nothing was recorded.');
+}
+
 /**
  * Read a mission and all its records. Records are fetched by key, not by a storage query: queries
  * can lag a few seconds behind writes, and a decision must show on the map the moment it is made.
@@ -94,7 +212,8 @@ async function listByPrefix(prefix) {
  */
 async function load(projectKey) {
   const mission = await kvs.get(missionKey(projectKey));
-  if (!mission) return { mission: null, decisions: {}, assignments: {} };
+  // A mission being reset reads as no mission: its records are being deleted.
+  if (!mission || mission.resetting) return { mission: null, decisions: {}, assignments: {} };
   const scn = scenarioOf(mission);
   // Reports are listed on the mission record. A storage query also finds any filed before that list
   // existed; it may lag a few seconds, which is why it is only a backstop.
@@ -155,22 +274,27 @@ export const isTeamOut = (a) => !!a && a.status !== 'searched' && a.status !== '
 const missionIdOf = (mission) => mission?.id ?? mission?.startedAt ?? null;
 
 /**
- * Does this Sightline issue belong to the mission running now? Every issue property Sightline writes
- * carries the mission's id (`missionId`). Report and import ids (R-01, I-01) restart with every
- * mission, so the id is what tells an old issue from a new one. An older issue without it counts as
- * this mission's only if the stored record points back at this very issue.
+ * Does this Sightline issue belong to the mission running now? The stored record decides: the app
+ * writes an issue's key into its record when it creates the issue, so the issue must be the one its
+ * record points at (or, for an assignment, one of the sector's earlier assignments). The issue
+ * property alone is never enough: anyone who may edit an issue can write an issue property, so a
+ * property naming a detection or sector of this mission does not make an issue part of it. Every
+ * property Sightline writes also carries the mission's id (`missionId`); one naming another mission
+ * is refused even when the ids (R-01, I-01, which restart with every mission) collide.
  * @param {object|null} mission the current mission record
  * @param {object} prop the issue's Sightline property
  * @param {object|null|undefined} rec the stored record the issue maps to (detection or assignment)
  * @param {string} issueKey
  */
 export function issueInMission(mission, prop, rec, issueKey) {
-  if (!mission || !prop) return false;
-  if (prop.missionId) return prop.missionId === missionIdOf(mission);
-  if (!rec) return false;
+  if (!mission || !prop || !rec || !issueKey) return false;
+  if (prop.missionId && prop.missionId !== missionIdOf(mission)) return false;
   if (rec.issueKey === issueKey) return true;
   return (rec.earlier ?? []).some((x) => x.issueKey === issueKey);
 }
+
+/** Is this issue the sector's current assignment (not an earlier one)? */
+const isCurrentAssignment = (rec, issueKey) => !!rec && rec.issueKey === issueKey;
 
 /** The issue property for a new Sightline issue of this mission. */
 const propFor = (mission, fields) => ({ ...fields, missionId: missionIdOf(mission) });
@@ -627,6 +751,29 @@ export async function getIssueView(projectKey, issueKey) {
       attribution: s.scn.kind === 'training' ? s.scn.attribution : null,
     };
   }
+  if (prop.kind === 'assignment' && !isCurrentAssignment(rec, issueKey)) {
+    // An earlier assignment of a sector that has since been assigned again: its own stored result,
+    // read only. The buttons belong to the sector's current assignment, so none are offered here.
+    const x = (rec.earlier ?? []).find((e) => e.issueKey === issueKey) ?? {};
+    const searched = x.pod > 0;
+    return {
+      kind: 'assignment',
+      sector: prop.sector,
+      status: searched ? 'searched' : 'recalled',
+      earlier: true,
+      currentIssueKey: rec.issueKey,
+      returned: false,
+      recalledAt: null,
+      pod: searched ? x.pod : null,
+      ...(searched ? crossCheckOf(x) : {}),
+      podNote: searched ? podNote({ pod: x.pod, ...crossCheckOf(x) }) : null,
+      searchedBy: x.searchedBy ?? null,
+      searchedAt: x.searchedAt ?? null,
+      coverage: s.coverage[prop.sector],
+      poa: s.poa[prop.sector],
+      podChoices: [],
+    };
+  }
   if (prop.kind === 'assignment') {
     const a = s.assignments[prop.sector] ?? {};
     return {
@@ -1024,10 +1171,13 @@ export const PLAN_HOW_TO_READ =
 // ---------- writes ----------
 
 async function startMission(projectKey, accountId, record) {
+  const running = 'A mission is already running in this project. End or reset it first.';
   const existing = await kvs.get(missionKey(projectKey));
-  if (existing) throw new Error('A mission is already running in this project. End or reset it first.');
+  if (existing) throw new Error(running);
   const issueTypeId = await jira.pickIssueType(projectKey);
-  await kvs.set(missionKey(projectKey), {
+  // Created only if no mission record exists, checked by the storage itself: two people pressing
+  // Start at once get one mission.
+  const created = await claimKey(missionKey(projectKey), {
     ...record,
     // Written into every issue this mission creates, so an issue from an ended mission is never
     // mistaken for one of this mission's.
@@ -1037,6 +1187,7 @@ async function startMission(projectKey, accountId, record) {
     wavesReleased: 0,
     issueTypeId,
   });
+  if (!created) throw new Error(running);
 }
 
 export async function startTraining(projectKey, accountId) {
@@ -1114,33 +1265,40 @@ export async function releaseNextWave(projectKey) {
   const wave = scn.waves[mission.wavesReleased];
   // Every read can release a due wave (see releaseDueWaves), so several may try at once. A releaser
   // claims the wave in a record of its own (never by rewriting the mission record, which other writes
-  // share), reads the claim back, and another releaser that finds a fresh claim waits instead of
-  // creating the same issues again.
-  const claimKey = `${missionKey(projectKey)}:waveclaim`;
-  const held = await kvs.get(claimKey);
-  if (held && held.wave === wave.wave && Date.now() - Date.parse(held.at) < WAVE_CLAIM_MS) {
-    return { done: false, wavesReleased: mission.wavesReleased, waiting: true };
+  // share). The claim is created only if no live claim exists, checked by the storage itself, so
+  // another releaser waits instead of creating the same issues again. A claim left on an earlier wave
+  // does not count.
+  const waveClaim = `${missionKey(projectKey)}:waveclaim`;
+  const token = await takeClaim(waveClaim, WAVE_CLAIM_MS, { wave: wave.wave }, (held) => held.wave === wave.wave && Date.now() - Date.parse(held.at) < WAVE_CLAIM_MS);
+  if (!token) return { done: false, wavesReleased: mission.wavesReleased, waiting: true };
+  try {
+    // Another releaser may have finished this wave between our read and the claim.
+    const now = await kvs.get(missionKey(projectKey));
+    if (!isCurrent(now, missionIdOf(mission))) return { done: true, wavesReleased: mission.wavesReleased, created: [] };
+    if (now.found || now.wavesReleased !== mission.wavesReleased) return { done: !!now.found || now.wavesReleased >= scn.waves.length, wavesReleased: now.wavesReleased, created: [] };
+    const created = [];
+    // Three at a time keeps well inside the resolver time limit and Jira's rate limits.
+    for (let i = 0; i < wave.detections.length; i += 3) {
+      const batch = wave.detections.slice(i, i + 3);
+      // Every issue of the batch finishes (or is cleaned up) before a failure is passed on.
+      const done = await Promise.allSettled(batch.map((id) => createDetectionIssue(projectKey, mission, id, wave.wave)));
+      const failed = done.find((x) => x.status === 'rejected');
+      if (failed) throw failed.reason;
+      created.push(...done.map((x) => x.value));
+    }
+    // Advance the counter only once the issues exist, under the mission lock on the latest copy of the
+    // record (a field report or Person found may have been recorded meanwhile; stickyMerge keeps
+    // them). If a batch failed above, the same wave is retried next time and detections that already
+    // have an issue are skipped. A mission reset or ended meanwhile is not brought back.
+    const r = await inMission(projectKey, missionIdOf(mission), (latest) => {
+      const { releasing, ...rest } = latest;
+      return { mission: { ...rest, wavesReleased: Math.max(latest.wavesReleased, mission.wavesReleased + 1) } };
+    });
+    if (!r.current) return { done: true, wavesReleased: mission.wavesReleased, created };
+    return { done: r.mission.wavesReleased >= scn.waves.length, wavesReleased: r.mission.wavesReleased, created };
+  } finally {
+    await dropClaim(waveClaim, token);
   }
-  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  await kvs.set(claimKey, { wave: wave.wave, token, at: new Date().toISOString() });
-  await settle();
-  if ((await kvs.get(claimKey))?.token !== token) return { done: false, wavesReleased: mission.wavesReleased, waiting: true };
-  const created = [];
-  // Three at a time keeps well inside the resolver time limit and Jira's rate limits.
-  for (let i = 0; i < wave.detections.length; i += 3) {
-    const batch = wave.detections.slice(i, i + 3);
-    created.push(...(await Promise.all(batch.map((id) => createDetectionIssue(projectKey, mission, id, wave.wave)))));
-  }
-  // Advance the counter only once the issues exist, on the latest copy of the record (a field report
-  // may have been filed meanwhile). If a batch failed above, the same wave is retried next time and
-  // detections that already have an issue are skipped.
-  const latest = await kvs.get(missionKey(projectKey));
-  // The mission was reset or ended while this wave was being created: do not bring it back.
-  if (!latest || latest.startedAt !== mission.startedAt) return { done: true, wavesReleased: mission.wavesReleased, created };
-  const wavesReleased = Math.max(latest.wavesReleased, mission.wavesReleased + 1);
-  const { releasing, ...rest } = latest;
-  await kvs.set(missionKey(projectKey), { ...rest, wavesReleased });
-  return { done: wavesReleased >= scn.waves.length, wavesReleased, created };
 }
 
 const kindLabel = (mission) => (mission.kind === 'live' ? LABEL_LIVE : LABEL_TRAINING);
@@ -1172,7 +1330,18 @@ async function createDetectionIssue(projectKey, mission, id, waveNumber) {
       ],
     },
   });
-  await kvs.set(detKey(projectKey, id), { issueKey });
+  const recorded = await recordNewIssue(projectKey, mission, issueKey, async () => {
+    // A parallel run may have created and recorded the same detection meanwhile: keep the first.
+    const now = await kvs.get(detKey(projectKey, id));
+    if (now?.issueKey && now.issueKey !== issueKey) return { duplicateOf: now.issueKey };
+    await kvs.set(detKey(projectKey, id), { ...(now ?? {}), issueKey });
+    return {};
+  });
+  if (recorded.duplicateOf) {
+    // The app made this issue a moment ago and recorded it nowhere: remove the duplicate.
+    await jira.deleteIssue(issueKey).catch((e) => console.warn(`duplicate ${issueKey} not deleted: ${e.message}`));
+    return recorded.duplicateOf;
+  }
   try {
     await jira.attachJpeg(issueKey, `${d.id}-${d.frame}.jpg`, d.crop);
   } catch (e) {
@@ -1198,17 +1367,12 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   if (text.length < 3 || text.length > 500) throw new Error('Describe what was seen or found in 3 to 500 characters.');
   const sector = sectorOfCell(scn.grid, scn.sectorsPerSide, cell);
 
-  // Allocate the next report id and list it on the mission record, which is how reads find it.
-  let n = (mission.reportIds?.length ?? 0) + 1;
-  let id;
-  for (;;) {
-    id = `R-${String(n).padStart(2, '0')}`;
-    if (!(await kvs.get(detKey(projectKey, id)))) break;
-    n += 1;
-  }
+  // Allocate the next report id: its record is created only if the id is free, checked by the
+  // storage itself, so two reports filed at once never share an id. It is listed on the mission
+  // record (how reads find it) once its issue exists.
   const at = new Date().toISOString();
   const report = { kind: k, lat: la, lon: lo, sector, note: text, reportedBy: accountId, reportedAt: at, ...(via ? { via } : {}) };
-  await kvs.set(detKey(projectKey, id), { report });
+  const id = await claimNextId(projectKey, mission, 'R', (mission.reportIds?.length ?? 0) + 1, { report });
   const fromLkp = `${km(distanceM(scn.lkp, report))} ${bearing(scn.lkp, report).word} of the last known point`;
   const issueKey = await jira.createIssue({
     projectKey,
@@ -1230,10 +1394,30 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
     await kvs.delete(detKey(projectKey, id)); // no issue, so no report: free the id
     throw e;
   });
-  await kvs.set(detKey(projectKey, id), { report, issueKey });
-  const latest = await kvs.get(missionKey(projectKey));
-  if (latest) await kvs.set(missionKey(projectKey), { ...latest, reportIds: [...new Set([...(latest.reportIds ?? []), id])] });
+  await recordNewIssue(projectKey, mission, issueKey, async (latest) => {
+    await kvs.set(detKey(projectKey, id), { report, issueKey });
+    return { mission: { ...latest, reportIds: [...new Set([...(latest.reportIds ?? []), id])] } };
+  }).catch(async (e) => {
+    await kvs.delete(detKey(projectKey, id)).catch(() => {});
+    throw e;
+  });
   return { id, issueKey, sector };
+}
+
+/**
+ * Claim the next free report or import id (R-03, I-12), starting from number `n`, by creating its
+ * record with `value`. The record is created only if the id is free (checked by the storage itself)
+ * and only while the mission is running, so an id is never handed out twice and a reset mission
+ * gets no new records.
+ */
+async function claimNextId(projectKey, mission, prefix, n, value) {
+  return withMissionLock(projectKey, async () => {
+    if (!isCurrent(await kvs.get(missionKey(projectKey)), missionIdOf(mission))) throw new Error(NO_MISSION);
+    for (let i = n; ; i += 1) {
+      const id = `${prefix}-${String(i).padStart(2, '0')}`;
+      if (await claimKey(detKey(projectKey, id), value)) return id;
+    }
+  });
 }
 
 const MAX_IMPORT = 50;
@@ -1315,15 +1499,11 @@ export async function importDetections(projectKey, accountId, text) {
       skipped.push({ line: r.line, reason: 'Sightline ran out of time before this one. Import the rest again.' });
       continue;
     }
-    let id;
-    for (;;) {
-      id = `I-${String(n).padStart(2, '0')}`;
-      n += 1;
-      if (!(await kvs.get(detKey(projectKey, id)))) break;
-    }
     const at = new Date().toISOString();
     const imported = { lat: r.lat, lon: r.lon, confidence: r.confidence, note: r.note || null, sector: r.sector, cells: [r.cell], importedBy: accountId, importedAt: at };
-    await kvs.set(detKey(projectKey, id), { imported });
+    // The id's record is created only if the id is free (see claimNextId).
+    const id = await claimNextId(projectKey, mission, 'I', n, { imported });
+    n = Number(id.slice(2)) + 1;
     const conf = r.confidence == null ? 'confidence not given' : `${Math.round(r.confidence * 100)}% confidence`;
     const fromLkp = `${km(distanceM(scn.lkp, r))} ${bearing(scn.lkp, r).word} of the last known point`;
     try {
@@ -1343,17 +1523,15 @@ export async function importDetections(projectKey, accountId, text) {
           ],
         },
       });
-      await kvs.set(detKey(projectKey, id), { imported, issueKey });
+      // Stored and listed on the mission record together, under the mission lock.
+      await recordNewIssue(projectKey, mission, issueKey, async (latest) => {
+        await kvs.set(detKey(projectKey, id), { imported, issueKey });
+        return { mission: { ...latest, importIds: [...new Set([...(latest.importIds ?? []), id])] } };
+      });
       created.push({ id, issueKey, sector: r.sector });
     } catch (e) {
-      await kvs.delete(detKey(projectKey, id));
+      await kvs.delete(detKey(projectKey, id)).catch(() => {});
       skipped.push({ line: r.line, reason: `the issue could not be created: ${e.message}` });
-    }
-  }
-  if (created.length) {
-    const latest = await kvs.get(missionKey(projectKey));
-    if (latest && latest.startedAt === mission.startedAt) {
-      await kvs.set(missionKey(projectKey), { ...latest, importIds: [...new Set([...(latest.importIds ?? []), ...created.map((c) => c.id)])] });
     }
   }
   return { created, skipped };
@@ -1374,18 +1552,27 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error('This issue belongs to a mission that has ended or was reset.');
   const key = detKey(projectKey, prop.id);
-  const previous = await kvs.get(key);
-  // Ids (R-01, I-01, D-07) restart with every mission: an old issue must never write over the
-  // record of the same id in the mission running now.
-  if (!issueInMission(mission, prop, previous, issueKey)) throw new Error(EARLIER_MISSION_MESSAGE);
-  if (!previous && prop.kind === 'report') throw new Error('This report is not part of the current mission.');
-  const prev = previous ?? { issueKey };
+  const prev = await kvs.get(key);
+  // The issue must be the one the app recorded for this detection when it created it. Ids (R-01,
+  // I-01, D-07) restart with every mission, and an issue property can be written by anyone who may
+  // edit the issue, so the property alone never decides: an old issue, or an issue someone gave a
+  // copied property, must never write over the record of the mission running now.
+  if (!issueInMission(mission, prop, prev, issueKey)) {
+    throw new Error(prev?.issueKey || prop.missionId !== missionIdOf(mission) ? EARLIER_MISSION_MESSAGE : `This ${prop.kind} is not part of the current mission.`);
+  }
   if (prev.decision === decision) return getIssueView(projectKey, issueKey);
   const at = new Date().toISOString();
   // The training score counts the first Person / Not a person call: the label shows right after it,
   // so a changed call afterwards is kept on the record but cannot improve the score.
   const firstDecision = prev.firstDecision ?? (decision === 'confirmed' || decision === 'dismissed' ? decision : undefined);
-  await kvs.set(key, { ...prev, issueKey, decision, decidedBy: accountId, decidedAt: at, ...(firstDecision ? { firstDecision } : {}), via: via ?? null });
+  // The record keeps the issue key the app stored; the key given by the caller is never written.
+  // Written under the mission lock, so a decision racing a Reset cannot leave a record behind.
+  const w = await inMission(projectKey, missionIdOf(mission), async () => {
+    const cur = await kvs.get(key);
+    if (cur?.issueKey !== prev.issueKey) throw new Error(EARLIER_MISSION_MESSAGE);
+    await kvs.set(key, { ...cur, decision, decidedBy: accountId, decidedAt: at, ...(firstDecision ? { firstDecision } : {}), via: via ?? null });
+  });
+  if (!w.current) throw new Error('This issue belongs to a mission that has ended or was reset.');
 
   const det = detailOf(prop.id, prev);
   const reviewPod = Math.min(scenarioOf(mission).params.reviewPod, scenarioOf(mission).params.podCap);
@@ -1437,28 +1624,24 @@ export async function resolveDetectionIssue(projectKey, ref) {
 }
 
 const ASSIGN_CLAIM_MS = 30000;
-const settle = () => new Promise((r) => setTimeout(r, 150));
 
 /**
  * Assign a team to a sector. Two people (or "Assign all" and a Rovo approval) can ask for the same
- * sector at the same moment; a short claim record, written and read back, lets only one of them
- * create the issue. The loser gets a plain message instead of a second assignment.
+ * sector at the same moment; a short claim record, created only if none exists (checked by the
+ * storage itself), lets only one of them create the issue. The loser gets a plain message instead of
+ * a second assignment.
  */
 export async function createAssignment(projectKey, sector, accountId, via, assignee, opts = {}) {
   const sec = String(sector ?? '').trim().toUpperCase();
   const claimKey = `${asgKey(projectKey, sec)}:claim`;
   const busyMsg = `Sector ${sec} is being assigned by someone else right now. Refresh to see it.`;
-  const held = await kvs.get(claimKey);
-  if (held && Date.now() - Date.parse(held.at) < ASSIGN_CLAIM_MS) throw new Error(busyMsg);
-  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  await kvs.set(claimKey, { token, at: new Date().toISOString() });
-  await settle();
-  if ((await kvs.get(claimKey))?.token !== token) throw new Error(busyMsg);
+  const token = await takeClaim(claimKey, ASSIGN_CLAIM_MS);
+  if (!token) throw new Error(busyMsg);
   try {
     return await createAssignmentClaimed(projectKey, sector, accountId, via, assignee, opts);
   } finally {
     // The claim expires on its own; a failed cleanup must not turn a created assignment into an error.
-    await kvs.delete(claimKey).catch((e) => console.warn(`claim cleanup failed: ${e.message}`));
+    await dropClaim(claimKey, token);
   }
 }
 
@@ -1537,15 +1720,18 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
         { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
       ]
     : [];
-  await kvs.set(asgKey(projectKey, sec), {
-    issueKey,
-    status: 'open',
-    createdBy: accountId,
-    ...(assignee ? { assignee } : {}),
-    createdAt: at,
-    poaAtAssign: poa,
-    ...(via ? { via } : {}),
-    ...(earlier.length ? { earlier } : {}),
+  // Stored under the mission lock, only while this mission is still running (see recordNewIssue).
+  await recordNewIssue(projectKey, mission, issueKey, async () => {
+    await kvs.set(asgKey(projectKey, sec), {
+      issueKey,
+      status: 'open',
+      createdBy: accountId,
+      ...(assignee ? { assignee } : {}),
+      createdAt: at,
+      poaAtAssign: poa,
+      ...(via ? { via } : {}),
+      ...(earlier.length ? { earlier } : {}),
+    });
   });
   const [, assigned, , ...linked] = await Promise.all([
     jira.addComment(issueKey, [
@@ -1609,10 +1795,7 @@ export async function assignPlan(projectKey, sectors, accountId, via, { planId =
   // Remember the first time several teams were planned at once, so the page's Quick start can show
   // the step as done after a reload. Written onto the latest copy of this mission's record.
   if (created.length >= 2) {
-    const latest = await kvs.get(missionKey(projectKey));
-    if (latest && latest.startedAt === mission.startedAt && !latest.plannedAt) {
-      await kvs.set(missionKey(projectKey), { ...latest, plannedAt: new Date().toISOString() });
-    }
+    await inMission(projectKey, missionIdOf(mission), (latest) => (latest.plannedAt ? null : { mission: { ...latest, plannedAt: new Date().toISOString() } }));
   }
   return { created, skipped };
 }
@@ -1651,10 +1834,18 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
     throw new Error('Say where the person was found: pick the detection or report that led to them, or the sector.');
   }
   found = { at: new Date().toISOString(), by: accountId ?? null, ...found, note: text || null, ...(via ? { via } : {}) };
-  // Write onto the latest copy of the record: a field report or a sweep wave may have updated it.
-  const latest = (await kvs.get(missionKey(projectKey))) ?? mission;
-  if (latest.found) return latest.found;
-  await kvs.set(missionKey(projectKey), { ...latest, found });
+  // Written under the mission lock onto the latest copy of the record (a field report or a sweep wave
+  // may have updated it). The first call wins; no later write can drop it (see stickyMerge).
+  let first = null;
+  const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
+    if (latest.found) {
+      first = latest.found;
+      return null;
+    }
+    return { mission: { ...latest, found } };
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  if (first) return first;
   if (found.issueKey) {
     // The mission record is the source of truth; the comment is the trace on the issue.
     await jira
@@ -1696,12 +1887,18 @@ export async function recallTeams(projectKey, accountId, via) {
       continue;
     }
     const sector = sectors[i];
-    // Read the record again just before writing: a result may have been recorded meanwhile.
-    const latest = await kvs.get(asgKey(projectKey, sector));
-    if (!isTeamOut(latest) || latest.issueKey !== a.issueKey) continue;
-    // The record is written before the issue moves, so the status trigger sees a recalled team and
-    // does not ask for a POD.
-    await kvs.set(asgKey(projectKey, sector), { ...latest, status: 'recalled', recalledAt: new Date().toISOString(), recalledBy: accountId ?? null, ...(via ? { recalledVia: via } : {}) });
+    // Read the record again just before writing, under the mission lock: a result may have been
+    // recorded meanwhile, or the mission reset.
+    const w = await inMission(projectKey, missionIdOf(mission), async () => {
+      const latest = await kvs.get(asgKey(projectKey, sector));
+      if (!isTeamOut(latest) || latest.issueKey !== a.issueKey) return { skip: true };
+      // The record is written before the issue moves, so the status trigger sees a recalled team and
+      // does not ask for a POD.
+      await kvs.set(asgKey(projectKey, sector), { ...latest, status: 'recalled', recalledAt: new Date().toISOString(), recalledBy: accountId ?? null, ...(via ? { recalledVia: via } : {}) });
+      return {};
+    });
+    if (!w.current) break;
+    if (w.skip) continue;
     await Promise.all([
       jira
         .addComment(a.issueKey, [
@@ -2011,6 +2208,13 @@ function stateVersionOf(s) {
 async function recordPlanWrite(projectKey, planId, sector, issueKey, accountId, s) {
   const plan = decodePlanId(planId);
   if (!plan || !plan.sectors.includes(sector)) return null;
+  // Under the mission lock, only while the mission runs: two writes of one plan never drop each
+  // other's sector, and a Reset is never followed by a plan record.
+  const r = await inMission(projectKey, missionIdOf(s?.mission), async () => ({ rec: await writePlan(projectKey, planId, plan, sector, issueKey, accountId, s) }));
+  return r.current ? r.rec : null;
+}
+
+async function writePlan(projectKey, planId, plan, sector, issueKey, accountId, s) {
   const current = await kvs.get(planKey(projectKey));
   const now = new Date().toISOString();
   const base =
@@ -2483,17 +2687,13 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   const key = asgKey(projectKey, prop.sector);
   const claimKey = `${key}:result:${issueKey}`;
   const busyMsg = `A search result for sector ${prop.sector} is being recorded by someone else right now. Refresh to see it.`;
-  const held = await kvs.get(claimKey);
-  if (held && Date.now() - Date.parse(held.at) < ASSIGN_CLAIM_MS) throw new Error(busyMsg);
-  const token = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  await kvs.set(claimKey, { token, at: new Date().toISOString() });
-  await settle();
-  if ((await kvs.get(claimKey))?.token !== token) throw new Error(busyMsg);
+  const token = await takeClaim(claimKey, ASSIGN_CLAIM_MS);
+  if (!token) throw new Error(busyMsg);
   try {
     return await completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, teamGiven, prop, key, token });
   } finally {
     // The claim expires on its own; a failed cleanup must not turn a recorded result into an error.
-    await kvs.delete(claimKey).catch((e) => console.warn(`claim cleanup failed: ${e.message}`));
+    await dropClaim(claimKey, token);
   }
 }
 
@@ -2509,10 +2709,17 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
   const cross = check.podCoverage == null ? {} : { podTeam: check.podTeam, podCoverage: check.podCoverage, effort: check.effort };
   pod = check.pod;
   const at = new Date().toISOString();
-  await kvs.set(key, { ...a, status: 'searched', pod, ...cross, searchedBy: accountId, searchedAt: at, resultId: token, ...(via ? { searchedVia: via } : {}) });
-  // Only the writer whose result is stored answers on the issue, so a second writer that slipped
-  // past the claim never posts a second comment or transition.
-  if ((await kvs.get(key))?.resultId !== token) throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
+  // Written under the mission lock on the latest copy of the record, only while the mission runs and
+  // the team is still out on this very issue (a recall or Reset may have landed meanwhile).
+  const w = await inMission(projectKey, missionIdOf(current), async () => {
+    const now = await kvs.get(key);
+    if (!now || now.issueKey !== issueKey || !isTeamOut(now)) return { stale: now?.status ?? 'gone' };
+    await kvs.set(key, { ...now, status: 'searched', pod, ...cross, searchedBy: accountId, searchedAt: at, resultId: token, ...(via ? { searchedVia: via } : {}) });
+    return {};
+  });
+  if (!w.current) throw new Error('This assignment belongs to a mission that has ended or was reset.');
+  if (w.stale === 'recalled') throw new Error(`The team for sector ${prop.sector} was recalled after the person was found. No search result can be recorded for it.`);
+  if (w.stale) throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
   await Promise.all([
     // A result reported by a field team comment gets one answer on the issue: the reply that the
     // comment handler posts (it names the person, the change in chance and the next sector).
@@ -2671,52 +2878,95 @@ export async function createAfterActionReport(projectKey, accountId, via) {
     issueTypeId: mission.issueTypeId,
     summary: `After-action report: ${name} (${now.slice(0, 10)})`,
     labels: [LABEL, kindLabel(mission), LABEL_AAR],
-    properties: { [PROPERTY]: { kind: 'report-document', mission: mission.kind } },
+    properties: { [PROPERTY]: propFor(mission, { kind: 'report-document', mission: mission.kind }) },
     description: { type: 'doc', version: 1, content },
   });
-  // Remember the latest report on the mission record, so the page can link to it after a reload.
-  const latest = await kvs.get(missionKey(projectKey));
-  if (latest && latest.startedAt === mission.startedAt) {
-    await kvs.set(missionKey(projectKey), { ...latest, report: { issueKey, at: now, by: accountId, ...(via ? { via } : {}) } });
-  }
+  // Remember the latest report on the mission record, so the page can link to it after a reload, and
+  // every report this mission wrote (reportIssueKeys), so resetting a training mission can remove them.
+  await inMission(projectKey, missionIdOf(mission), (latest) => ({
+    mission: { ...latest, report: { issueKey, at: now, by: accountId, ...(via ? { via } : {}) }, reportIssueKeys: [...(latest.reportIssueKeys ?? []), issueKey] },
+  }));
   return { issueKey };
 }
 
 // ---------- ending a mission ----------
 
 /**
- * Training: delete every issue the training mission created and all its stored data.
+ * Training: delete the issues the training mission created and all its stored data.
  * Live: keep every issue (they are the mission's record) and delete only the stored mission state.
+ *
+ * Only issues the app created and recorded at creation time are deleted: the issue keys in the
+ * mission's own records (detections, reports, imports, every assignment of every sector, the
+ * after-action reports), and of those only the ones whose Sightline property names this mission. An
+ * issue is never deleted because it carries the label or a Sightline property: anyone who may edit
+ * an issue can add either.
+ *
+ * The records are deleted by their known keys (a storage query can lag a few seconds behind writes,
+ * so it is only a backstop). The mission is first marked as being reset under the mission lock, and
+ * every write path checks that mark under the same lock, so an in-flight sweep wave or decision
+ * cannot write anything back once the records are gone.
  */
 export async function resetMission(projectKey, accountId) {
-  const mission = await kvs.get(missionKey(projectKey));
-  // A training mission holds only sample data, so anyone on the page may reset it. A real mission
-  // is someone's record: only the person who started it may end it.
-  if (mission?.kind === 'live' && mission.startedBy && accountId !== mission.startedBy) {
-    throw new Error('Only the person who started this mission can end it.');
-  }
-  const stored = await listByPrefix(`${missionKey(projectKey)}:`);
+  const mission = await withMissionLock(projectKey, async () => {
+    const m = (await kvs.get(missionKey(projectKey))) ?? null;
+    // A training mission holds only sample data, so anyone on the page may reset it. A real mission
+    // is someone's record: only the person who started it may end it.
+    if (m?.kind === 'live' && m.startedBy && accountId !== m.startedBy) {
+      throw new Error('Only the person who started this mission can end it.');
+    }
+    if (m && !m.resetting) await kvs.set(missionKey(projectKey), { ...m, resetting: new Date().toISOString() });
+    return m;
+  });
+  const P = missionKey(projectKey);
+  const queried = (await listByPrefix(`${P}:`)).filter((r) => r.key !== lockKey(projectKey));
+  // Report and import ids: those listed on the mission record, those the query finds, and the next few
+  // numbers after them (an id claimed by a report whose issue was still being created).
+  const idsFor = (prefix, listed) => {
+    const found = queried.map((r) => r.key.split(':det:')[1]).filter((id) => id?.startsWith(`${prefix}-`));
+    const top = Math.max(listed.length, ...found.map((id) => Number(id.slice(prefix.length + 1)) || 0));
+    return [...listed, ...found, ...Array.from({ length: top + 5 }, (_, i) => `${prefix}-${String(i + 1).padStart(2, '0')}`)];
+  };
+  const detIds = [...new Set([...trainingDetections.keys(), ...idsFor('R', mission?.reportIds ?? []), ...idsFor('I', mission?.importIds ?? [])])];
+  const sectors = sectorLabels(mission ? scenarioOf(mission).sectorsPerSide : training.sectorsPerSide);
+  const [dets, asgs] = await Promise.all([
+    Promise.all(detIds.map((id) => kvs.get(detKey(projectKey, id)))),
+    Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec)))),
+  ]);
+  const asgIssueKeys = asgs.flatMap((a) => (a ? [a.issueKey, ...(a.earlier ?? []).map((x) => x.issueKey)] : [])).filter(Boolean);
+
   let deleted = 0;
   let keptUnrecognised = 0;
   const failed = [];
-  if (!mission || mission.kind !== 'live') {
-    const keys = await jira.searchKeys(`project = "${projectKey}" AND labels = "${LABEL_TRAINING}"`);
-    const storedIssueKeys = new Set(stored.map((r) => r.value?.issueKey).filter(Boolean));
-    // The label alone is not proof: someone may have put it on their own issue. Delete a labelled
-    // issue only if the app's own property marks it as part of a training mission.
-    const labelled = keys.filter((k) => !storedIssueKeys.has(k));
+  if (mission && mission.kind !== 'live') {
+    // Issue keys written by the app's own code when it created each issue.
+    const recorded = [
+      ...new Set(
+        [
+          ...dets.map((d) => d?.issueKey),
+          ...queried.map((r) => (r.key.includes(':det:') ? r.value?.issueKey : null)),
+          ...asgIssueKeys,
+          ...(mission.reportIssueKeys ?? []),
+          mission.report?.issueKey,
+        ].filter((k) => typeof k === 'string' && k.startsWith(`${projectKey}-`)),
+      ),
+    ];
+    // ...and of those, only issues whose property still names this mission.
+    const id = missionIdOf(mission);
     const ours = [];
-    for (let i = 0; i < labelled.length; i += 10) {
-      const props = await Promise.all(labelled.slice(i, i + 10).map((k) => jira.getIssueProperty(k, PROPERTY).catch(() => null)));
+    for (let i = 0; i < recorded.length; i += 10) {
+      const props = await Promise.all(recorded.slice(i, i + 10).map((k) => jira.getIssueProperty(k, PROPERTY).catch(() => null)));
       props.forEach((p, j) => {
-        if (p?.mission === 'training') ours.push(labelled[i + j]);
+        if (p?.missionId && p.missionId === id) ours.push(recorded[i + j]);
       });
     }
-    keptUnrecognised = labelled.length - ours.length;
-    const all = [...storedIssueKeys, ...ours];
-    for (let i = 0; i < all.length; i += 5) {
+    // Labelled training issues that are not deleted: someone's own issue with the label, or one the
+    // app could not match to its records. They are kept and counted, never deleted.
+    const labelled = await jira.searchKeys(`project = "${projectKey}" AND labels = "${LABEL_TRAINING}"`).catch(() => []);
+    const toDelete = new Set(ours);
+    keptUnrecognised = labelled.filter((k) => !toDelete.has(k)).length;
+    for (let i = 0; i < ours.length; i += 5) {
       await Promise.all(
-        all.slice(i, i + 5).map((k) =>
+        ours.slice(i, i + 5).map((k) =>
           jira.deleteIssue(k).then(
             () => {
               deleted += 1;
@@ -2729,7 +2979,17 @@ export async function resetMission(projectKey, accountId) {
       );
     }
   }
-  await Promise.all([...stored.map((r) => kvs.delete(r.key)), kvs.delete(missionKey(projectKey))]);
+  const known = [
+    ...detIds.map((id) => detKey(projectKey, id)),
+    ...sectors.flatMap((sec) => [asgKey(projectKey, sec), `${asgKey(projectKey, sec)}:claim`]),
+    ...sectors.flatMap((sec, i) => (asgs[i] ? [asgs[i].issueKey, ...(asgs[i].earlier ?? []).map((x) => x.issueKey)] : []).filter(Boolean).map((k) => `${asgKey(projectKey, sec)}:result:${k}`)),
+    planKey(projectKey),
+    `${P}:waveclaim`,
+    ...queried.map((r) => r.key),
+  ];
+  await Promise.all([...new Set(known)].map((k) => kvs.delete(k)));
+  // The mission record last: until it is gone, no new mission can start over the old records.
+  await kvs.delete(missionKey(projectKey));
   return { kind: mission?.kind ?? null, deleted, failed, ...(keptUnrecognised ? { keptUnrecognised } : {}) };
 }
 
@@ -2751,7 +3011,14 @@ export async function onAssignmentStatus(projectKey, issueKey, statusCategory, {
   if (!a || a.issueKey !== issueKey || !isTeamOut(a) || a.returnedAt) return { handled: false };
   const current = await kvs.get(missionKey(projectKey));
   if (!issueInMission(current, prop, a, issueKey)) return { handled: false };
-  await kvs.set(key, { ...a, returnedAt: new Date().toISOString() });
+  // Re-read under the mission lock: a result recorded meanwhile must not be overwritten.
+  const w = await inMission(projectKey, missionIdOf(current), async () => {
+    const now = await kvs.get(key);
+    if (!now || now.issueKey !== issueKey || !isTeamOut(now) || now.returnedAt) return { skip: true };
+    await kvs.set(key, { ...now, returnedAt: new Date().toISOString() });
+    return {};
+  });
+  if (!w.current || w.skip) return { handled: false };
   let proposal = null;
   if (typeof propose === 'function') {
     try {

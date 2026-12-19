@@ -182,6 +182,11 @@ const Assignment = ({ view, busy, act }) => (
         {view.status === 'searched' ? `Searched at ${pct(view.pod)} POD` : view.status === 'recalled' ? 'Recalled' : view.returned ? 'Team back, result needed' : 'Team out'}
       </Lozenge>
     </Inline>
+    {view.earlier && (
+      <Text>
+        This is an earlier assignment for sector {view.sector}. The sector's current assignment is {view.currentIssueKey}; record new results there.
+      </Text>
+    )}
     <Text>
       Now: {pct(view.poa)} chance the person is in {view.sector}; searched so far to {pct(view.coverage)} POD.
     </Text>
