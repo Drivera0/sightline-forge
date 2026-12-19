@@ -13,6 +13,7 @@ export {
   whatIf,
   reportSighting,
   planTeams,
+  planShift,
   markPersonFound,
   writeAfterActionReport,
 } from './rovo.js';

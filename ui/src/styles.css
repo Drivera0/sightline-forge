@@ -2856,3 +2856,26 @@ html[data-color-mode='dark'] .menu button.danger {
 .status-line {
   white-space: nowrap;
 }
+
+/* ---------- plan the shift, agent log ---------- */
+.shift-plan {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.shift-plan h4 {
+  margin: 10px 0 4px;
+  font-size: 12.5px;
+  font-weight: var(--w-semibold);
+}
+.shift-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.shift-list li {
+  margin: 2px 0;
+}
+.table.agent-log tbody tr {
+  cursor: default;
+}

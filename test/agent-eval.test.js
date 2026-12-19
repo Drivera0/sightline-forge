@@ -53,6 +53,7 @@ const PAYLOADS = (P) => ({
   getProbabilityMap: { projectKey: P },
   proposeAssignment: { projectKey: P },
   planTeams: { projectKey: P, teams: 2 },
+  planShift: { projectKey: P, teams: 2 },
   briefTeam: { projectKey: P },
   getHandover: { projectKey: P, since: "6" },
   getNextSteps: { projectKey: P },
@@ -247,7 +248,7 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions } = manifestActions();
-  assert.equal(agentActions.length, 16);
+  assert.equal(agentActions.length, 17);
   assert.deepEqual(Object.keys(actions).sort(), [...agentActions].sort(), "every action module is on the agent");
   const handlers = Object.values(actions).map((a) => a.handler);
   assert.deepEqual([...handlers].sort(), Object.keys(PAYLOADS(P)).sort(), "every action maps to a function in src/rovo.js");
@@ -338,4 +339,31 @@ test("a POD and track spacing together: both kept, the map uses the lower", asyn
   // Team says 50%, coverage says 71.3%: the map credits 50%.
   assert.equal(r.pod, "50%");
   assert.match(r.podNote, /^Team estimate 50% · coverage says 71.3% .* · map uses 50%$/);
+});
+
+test("Plan the next shift for 3 teams -> plan-shift composes review, plan, briefings and teams back, lists the writes to approve, and writes nothing", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  // A team that is back, waiting for its POD, and a field report waiting for review.
+  const top = (await mission.getMission(P)).recommendations[0].sector;
+  const a = await rovo.createAssignment({ projectKey: P, sector: top }, CTX);
+  await mission.onAssignmentStatus(P, a.issueKey, "done");
+  await rovo.reportSighting({ projectKey: P, kind: "clue", lat: LIVE.lat, lon: LIVE.lon, note: "A glove on the trail" }, CTX);
+  const before = storeCopy(site);
+  const issues = site.issues.size;
+
+  const r = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
+  assert.equal(r.error, undefined);
+  assert.equal(r.teamsPlanned, 3);
+  assert.ok(!r.plan.some((p) => p.sector === top), "the sector with a team out is left out");
+  assert.deepEqual(r.writesToApprove.map((w) => w.action), ["create-assignment", "create-assignment", "create-assignment"]);
+  assert.deepEqual(r.writesToApprove.map((w) => w.inputs.sector), r.plan.map((p) => p.sector));
+  assert.deepEqual(r.teamsBack.map((t) => t.sector), [top]);
+  assert.equal(r.reviewFirst[0].id, "R-01");
+  for (const p of r.plan) assert.match(p.radioBriefing, new RegExp(`^Sector ${p.sector}\\. `));
+  assert.match(r.nothingWritten, /^Nothing was written/);
+  assert.equal(storeCopy(site), before, "plan-shift changed nothing");
+  assert.equal(site.issues.size, issues, "plan-shift created no issue");
+  assert.doesNotMatch(JSON.stringify(r), CLEAR);
 });

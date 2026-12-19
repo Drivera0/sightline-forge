@@ -441,13 +441,13 @@ export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign
 }
 
 /** The top recommendation, with the numbers behind it, and two alternatives. */
-export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, callout, who, ask }) {
+export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, shift, onShift, onAssignShift, onClearShift, callout, who, ask }) {
   const [top, ...rest] = data.recommendations;
   const [teams, setTeams] = useState(3);
   const [planOpen, setPlanOpen] = useState(false);
   useEffect(() => {
-    if (plan) setPlanOpen(true);
-  }, [plan]);
+    if (plan || shift) setPlanOpen(true);
+  }, [plan, shift]);
   if (data.found) return null;
   // Shown for a few seconds after a team's result is recorded: what that search did to the map.
   const note = callout ? (
@@ -540,7 +540,11 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             <Btn busy={busy === 'plan'} disabled={!free} onClick={() => onPlan(teams)}>
               Plan {teams} teams
             </Btn>
+            <Btn busy={busy === 'shift'} disabled={!free} onClick={() => onShift(teams)} title="What to review first, where to send each team with its radio briefing, and teams back needing a POD. Writes nothing.">
+              Plan the shift
+            </Btn>
           </div>
+          {shift && <ShiftPlan shift={shift} busy={busy} free={free} onHover={onHover} onAssign={onAssignShift} onClear={onClearShift} />}
           {plan && (
             <>
               <ol className="plan-list">
@@ -572,12 +576,89 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </>
           )}
         </div>
-        <p className="note-line">Or ask the Search Coordinator agent in Rovo chat: “I have three teams. Where should they go?”</p>
+        <p className="note-line">Or ask the Search Coordinator agent in Rovo chat: “I have three teams. Where should they go?” or “Plan the next shift for 3 teams”.</p>
         </Disclosure>
         </div>
         {ask}
       </div>
     </section>
+  );
+}
+
+/**
+ * Plan the shift, on the page: the same answer as the agent's plan-shift action. What to review first,
+ * the teams' sectors with a radio briefing each, teams back needing a POD, and Assign all, which
+ * creates the planned assignments through the same path as Plan several teams.
+ */
+function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear }) {
+  if (!shift.plan) {
+    return (
+      <div className="shift-plan">
+        <p className="hint">{shift.message}</p>
+        <p className="note-line">{shift.nothingWritten}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="shift-plan" aria-label="Shift plan">
+      <p>
+        <b>Shift plan.</b> {shift.summary}
+      </p>
+      <h4>Review first</h4>
+      {shift.reviewFirst.length ? (
+        <ul className="shift-list">
+          {shift.reviewFirst.map((d) => (
+            <li key={d.id}>
+              <b>{d.id}</b> <IssueLink k={d.issueKey} /> · {d.why}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">Nothing is waiting for review.</p>
+      )}
+      <h4>Teams</h4>
+      {shift.plan.length ? (
+        <ol className="plan-list">
+          {shift.plan.map((p) => (
+            <li key={p.sector} onMouseEnter={() => onHover(p.sector)} onMouseLeave={() => onHover(null)}>
+              <span className="n">{p.team}</span>
+              <div className="grow">
+                <b>Sector {p.sector}</b> · {p.chanceThisTeamFindsThem} chance this team finds them
+                {p.radioBriefing && <div className="note-line">Radio: {p.radioBriefing}</div>}
+              </div>
+              <span className="cum" title="Chance the person is found by the plan up to this team">
+                {p.chanceFoundByPlanSoFar}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
+      )}
+      <h4>Teams back, needing a POD</h4>
+      {shift.teamsBack.length ? (
+        <ul className="shift-list">
+          {shift.teamsBack.map((t) => (
+            <li key={t.issueKey}>
+              Sector <b>{t.sector}</b> <IssueLink k={t.issueKey} />: record how thoroughly they searched.
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint">No team is back waiting for a POD.</p>
+      )}
+      <p className="note-line">{shift.nothingWritten}</p>
+      <div className="plan-actions">
+        {shift.writesToApprove.length > 0 && (
+          <Btn kind="primary" busy={busy === 'assign-shift'} disabled={!free} onClick={onAssign}>
+            Assign all {shift.writesToApprove.length}
+          </Btn>
+        )}
+        <Btn kind="ghost" onClick={onClear}>
+          Discard shift plan
+        </Btn>
+      </div>
+    </div>
   );
 }
 
@@ -920,6 +1001,53 @@ export function Timeline({ events, bare }) {
             })}
           </ul>
         )}
+    </Frame>
+  );
+}
+
+/**
+ * Insights > Agent log: every write made through the Search Coordinator (Rovo agent), newest first,
+ * with the person who approved it in Rovo, when, what it changed and its Jira issue.
+ */
+export function AgentLog({ log, bare }) {
+  const entries = log?.entries ?? [];
+  const [names, setNames] = useState({});
+  const ids = [...new Set(entries.map((e) => e.by).filter(Boolean))].join(',');
+  useEffect(() => {
+    if (ids) userNames(ids.split(',')).then(setNames);
+  }, [ids]);
+  return (
+    <Frame bare={bare} title="Agent log" sub="every write made through the Search Coordinator, and who approved it" bodyClass="body scroll">
+      {entries.length === 0 ? (
+        <div className="empty">No actions through the Search Coordinator yet.</div>
+      ) : (
+        <>
+          {log.lines?.[0] && <p className="hint">{log.lines[0]}</p>}
+          <table className="table agent-log">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Approved by</th>
+                <th>Action</th>
+                <th>Issue</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((e, i) => (
+                <tr key={`${e.kind}-${e.issueKey ?? ''}-${i}`}>
+                  <td title={e.at ? new Date(e.at).toLocaleString() : ''}>{e.at ? new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}</td>
+                  <td>{e.by ? names[e.by] ?? 'Team member' : 'No account on record'}</td>
+                  <td>{e.what}</td>
+                  <td>
+                    <IssueLink k={e.issueKey} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="note-line">Rovo asks the person to approve each write before it runs, and the action runs as that person.</p>
+        </>
+      )}
     </Frame>
   );
 }

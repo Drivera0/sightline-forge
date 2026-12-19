@@ -118,6 +118,41 @@ export function agentAccountability(records = {}) {
   return { total, viaRovo: agent.length, viaComment: fromComments.length, inPage, byKind, commentKinds, byPerson, lines };
 }
 
+const pctOf = (x) => `${Math.round(x * 1000) / 10}%`;
+
+/**
+ * Every write made through the Rovo agent, one row each, newest first: when, who approved it in Rovo
+ * (the action runs as that person), what kind of write, what it changed in plain words, and the Jira
+ * issue it made or changed. Same records and same channel rule as agentAccountability; reads nothing.
+ * A detection keeps only its latest decision, so a decision later changed in the page is not listed.
+ * Returns [{ at, by, kind, what, issueKey }].
+ */
+export function agentLog({ mission, decisions = {}, assignments = {} } = {}) {
+  const out = [];
+  const add = (at, kind, by, what, issueKey) => out.push({ at: at ?? null, by: by ?? null, kind, what, issueKey: issueKey ?? null });
+  const viaRovo = (v) => v === 'rovo';
+  if (mission?.startedAt && viaRovo(mission.startedVia)) add(mission.startedAt, 'missionStart', mission.startedBy, 'Started the mission', null);
+  for (const [id, rec] of Object.entries(decisions ?? {})) {
+    if (!rec) continue;
+    if (rec.imported && viaRovo(rec.imported.via)) add(rec.imported.importedAt, 'import', rec.imported.importedBy, `Imported detection ${id} in sector ${rec.imported.sector}`, rec.issueKey);
+    if (rec.report && viaRovo(rec.report.via)) add(rec.report.reportedAt, 'sighting', rec.report.reportedBy, `Filed ${rec.report.kind === 'clue' ? 'clue' : 'sighting'} report ${id} in sector ${rec.report.sector}`, rec.issueKey);
+    if (rec.decidedAt && rec.decision && viaRovo(rec.via)) add(rec.decidedAt, 'decision', rec.decidedBy, `Recorded ${id} as ${rec.decision}`, rec.issueKey);
+  }
+  for (const [sector, a] of Object.entries(assignments ?? {})) {
+    if (!a) continue;
+    for (const x of [...(a.earlier ?? []), a]) {
+      if ((x.createdAt || x.createdBy) && viaRovo(x.via)) add(x.createdAt, 'assignment', x.createdBy, `Assigned a team to sector ${sector}`, x.issueKey);
+      const searched = x === a ? a.status === 'searched' : x.pod > 0;
+      if (searched && x.pod > 0 && viaRovo(x.searchedVia)) add(x.searchedAt, 'searchResult', x.searchedBy, `Recorded sector ${sector} searched at ${pctOf(x.pod)} POD, nobody found`, x.issueKey);
+    }
+  }
+  const f = mission?.found;
+  if (f && viaRovo(f.via)) add(f.at, 'found', f.by, `Marked the person found in sector ${f.sector}${f.detectionId ? ` (${f.detectionId})` : ''}`, f.issueKey);
+  const r = mission?.report;
+  if (r && viaRovo(r.via)) add(r.at, 'afterActionReport', r.by, 'Wrote the after-action report', r.issueKey);
+  return out.sort((x, y) => String(y.at ?? '').localeCompare(String(x.at ?? '')));
+}
+
 /** The report section, as ADF nodes to spread into the report's content. Uses the report's own node shapes. */
 export function accountabilitySection(acc) {
   const heading = (level, t) => ({ type: 'heading', attrs: { level }, content: [adf.text(t)] });

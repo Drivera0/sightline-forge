@@ -29,6 +29,7 @@ import {
   FoundBanner,
   Scorecard,
   StrategyCard,
+  AgentLog,
 } from './panels.jsx';
 import GeoJsonImport from './GeoJsonImport.jsx';
 import { WhoCanGoFold } from './WhoCanGo.jsx';
@@ -71,6 +72,7 @@ export default function App() {
   const [wroteReport, setWroteReport] = useState(false);
   const [sweepStalled, setSweepStalled] = useState(null);
   const [plan, setPlan] = useState(null);
+  const [shift, setShift] = useState(null); // the result of Plan the shift (shiftPlan), or null
   const [tried, setTried] = useState({ plan: false, todo: false }); // quick start steps the mission itself does not record
   const [briefing, setBriefing] = useState(null); // { sector, text } radio briefing for the selected sector
   const [importDlg, setImportDlg] = useState(null);
@@ -255,6 +257,7 @@ export default function App() {
     const nextId = i >= 0 ? queueIds[i + 1] ?? queueIds[i - 1] ?? null : d.id;
     setDeciding(`${d.id}:${decision}`);
     setPlan(null);
+    setShift(null);
     setData((cur) => ({
       ...cur,
       detections: cur.detections.map((x) => (x.id === d.id ? { ...x, decision } : x)),
@@ -310,6 +313,7 @@ export default function App() {
   const assign = (sector) =>
     run(`assign-${sector}`, async () => {
       setPlan(null);
+      setShift(null);
       const a = await call('createAssignment', { sector });
       setSelSector(sector);
       toast(`Team assigned to sector ${a.sector}. Record how thoroughly they searched when they are back:`, { issueKey: a.issueKey });
@@ -322,6 +326,7 @@ export default function App() {
   const recordPod = (s, pod, eff = null) =>
     run(`pod-${s.sector}`, async () => {
       setPlan(null);
+      setShift(null);
       await call('completeFromPage', { issueKey: s.assignment.issueKey, ...(pod != null ? { pod } : {}), ...(eff ?? {}) });
     });
 
@@ -355,14 +360,34 @@ export default function App() {
     }
   };
 
-  const assignPlan = async () => {
-    const r = await run('assign-plan', () => call('assignPlan', { sectors: plan.plan.map((x) => x.sector) }), false);
+  const assignSectors = async (sectors, label, clear) => {
+    const r = await run(label, () => call('assignPlan', { sectors }), false);
     if (r) {
-      setPlan(null);
+      clear();
       const skipped = r.skipped?.length ? ` ${r.skipped.length} skipped: ${r.skipped.map((x) => `${x.sector} (${x.reason})`).join('; ')}.` : '';
       toast(`${r.created.length} teams assigned: sectors ${r.created.map((x) => x.sector).join(', ')}.${skipped}`, { error: !r.created.length });
     }
   };
+  const assignPlan = () => assignSectors(plan.plan.map((x) => x.sector), 'assign-plan', () => setPlan(null));
+
+  /** Plan the shift: the same read as the agent's plan-shift action. Writes nothing. */
+  const makeShift = async (teams) => {
+    setBusy('shift');
+    try {
+      const made = await call('shiftPlan', { teams });
+      if (made?.started === false) toast(made.message, { error: true });
+      else {
+        setShift(made);
+        setTried((t) => ({ ...t, plan: true }));
+        if (made.message) toast(made.message, { error: !made.plan?.length });
+      }
+    } catch (e) {
+      toast(e.message, { error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const assignShift = () => assignSectors(shift.writesToApprove.map((w) => w.inputs.sector), 'assign-shift', () => setShift(null));
 
   const openFound = (fromId) => {
     const leads = (data?.detections ?? []).filter((d) => d.decision === 'confirmed');
@@ -377,6 +402,7 @@ export default function App() {
     if (r) {
       setReport(null);
       setPlan(null);
+      setShift(null);
     }
   };
 
@@ -834,6 +860,10 @@ export default function App() {
             onPlan={makePlan}
             onAssignPlan={assignPlan}
             onClearPlan={() => setPlan(null)}
+            shift={shift}
+            onShift={makeShift}
+            onAssignShift={assignShift}
+            onClearShift={() => setShift(null)}
             who={
               <WhoCanGoFold
                 assignmentsKey={`${data.teamsSent ?? ''}|${data.sectors
@@ -890,7 +920,11 @@ export default function App() {
               label="Insights"
               value={insights}
               onChange={setInsightsTab}
-              tabs={[...(score ? [{ key: 'score', label: 'Training score' }] : []), { key: 'strategy', label: 'Does re-ranking help?' }]}
+              tabs={[
+                ...(score ? [{ key: 'score', label: 'Training score' }] : []),
+                { key: 'strategy', label: 'Does re-ranking help?' },
+                { key: 'agent', label: `Agent log${data.agentLog?.entries?.length ? ` ${data.agentLog.entries.length}` : ''}` },
+              ]}
             />
           </header>
           {score && (
@@ -900,6 +934,9 @@ export default function App() {
           )}
           <TabPanel id="insights" k="strategy" value={insights}>
             <StrategyCard bare />
+          </TabPanel>
+          <TabPanel id="insights" k="agent" value={insights}>
+            <AgentLog bare log={data.agentLog} />
           </TabPanel>
         </section>
       </div>

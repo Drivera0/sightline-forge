@@ -257,6 +257,17 @@ export const planTeams = action(async ({ payload, projectKey }) => {
   };
 });
 
+/**
+ * Plan the next shift: what to review first, where to send the teams with a briefing for each, teams
+ * back and needing a POD, and the numbered writes to approve. Read-only: the agent runs each listed
+ * write separately, and Rovo asks the user to approve each one.
+ */
+export const planShift = action(async ({ payload, projectKey }) => {
+  const r = await mission.shiftPlan(projectKey, payload.teams);
+  await noteAsked(projectKey, 'plan-shift');
+  return r;
+});
+
 /** The person has been found: end the search. */
 export const markPersonFound = action(
   async ({ payload, projectKey, accountId }) => {

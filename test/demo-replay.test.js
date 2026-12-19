@@ -195,10 +195,10 @@ test("demo replay, shot 9: teams to reach a 50% chance of a find (simulation, 16
   assert.deepEqual([flat.sightline, flat.static, flat.sweep], [15, 15, 15]);
 });
 
-test("demo replay, shot 10: a Rovo agent with sixteen actions and no requests outside Atlassian", () => {
+test("demo replay, shot 10: a Rovo agent with seventeen actions and no requests outside Atlassian", () => {
   const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
   const agentActions = [.../\n      actions:\n((?:        - [\w-]+\n)+)/.exec(text)[1].matchAll(/- ([\w-]+)/g)];
-  assert.equal(agentActions.length, 16);
+  assert.equal(agentActions.length, 17);
   for (const mod of ["jira:projectPage:", "jira:issuePanel:", "rovo:agent:", "trigger:", "scheduledTrigger:"]) assert.ok(text.includes(`\n  ${mod}\n`), mod);
   assert.ok(!/\n\s+external:/.test(text), "no external addresses declared");
 });

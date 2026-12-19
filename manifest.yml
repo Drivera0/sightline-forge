@@ -36,6 +36,13 @@ modules:
           that team finds the person, and the running chance for the plan so far. Then offer to
           create the assignments. If the user agrees, use create-assignment once per sector, in plan
           order; the user approves each one. Never create assignments they did not agree to.
+        - When the user asks to plan the shift, or what to do for the next few hours, use plan-shift
+          (with the number of teams if they gave one; otherwise it plans 3). Present its summary, then
+          the detections to review first with their reasons, the plan with each team's radioBriefing,
+          and the teams that are back and need a POD. Say that nothing was written. Then go through
+          writesToApprove in order: ask before each item, and only after the user agrees run that one
+          action with the inputs it names, then ask about the next. Never propose record-decision or a
+          POD: those are the user's own calls.
         - When asked who can go or who is free, use get-available-searchers and say where the list came
           from (Teamwork Graph or Jira). Give each person's open assignments; never say someone is free or on
           shift. To assign a named person, pass their accountId from get-available-searchers as assignee and
@@ -87,6 +94,7 @@ modules:
         - Where should we send the next team?
         - Which detections still need review?
         - I have three teams. Where should they go?
+        - Plan the next shift for 3 teams
         - Brief the team for the top sector
         - What changed in the last 6 hours?
         - Write the after-action report
@@ -97,6 +105,7 @@ modules:
         - get-probability-map
         - propose-assignment
         - plan-teams
+        - plan-shift
         - create-assignment
         - mark-person-found
         - record-decision
@@ -132,6 +141,7 @@ modules:
         - get-probability-map
         - propose-assignment
         - plan-teams
+        - plan-shift
         - create-assignment
         - mark-person-found
         - record-decision
@@ -224,6 +234,22 @@ modules:
           type: number
           required: true
           description: How many search teams the user can send now, from 1 to 6.
+    - key: plan-shift
+      name: Plan the next shift
+      function: plan-shift-fn
+      actionVerb: GET
+      description: Plans the next shift - detections to review first, where to send each team with a radio briefing, teams back needing a POD, and a numbered list of writes to approve (create-assignment per sector). Writes nothing.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        teams:
+          title: Number of teams
+          type: number
+          required: false
+          description: How many search teams the user can send this shift, a whole number from 1 to 6. Leave empty for 3.
     - key: mark-person-found
       name: Mark the person found
       function: mark-found-fn
@@ -488,6 +514,8 @@ modules:
       handler: index.proposeAssignment
     - key: plan-teams-fn
       handler: index.planTeams
+    - key: plan-shift-fn
+      handler: index.planShift
     - key: create-assignment-fn
       handler: index.createAssignment
     - key: mark-found-fn

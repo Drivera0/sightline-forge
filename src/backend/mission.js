@@ -36,7 +36,7 @@ import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
-import { agentAccountability, accountabilitySection } from './accountability.js';
+import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 
 const LABEL = 'sightline';
 const LABEL_TRAINING = 'sightline-training';
@@ -505,6 +505,13 @@ export async function getMission(projectKey, { release = true } = {}) {
     queueIds: pendingList.map((d) => d.id),
     recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, reason: reasonFor(r) })),
     events: s.events.slice(0, 40),
+    // Insights > Agent log: every write made through the Rovo agent (who approved it, when, what it
+    // changed, the issue), and the channel counts the after-action report's accountability section uses.
+    agentLog: (() => {
+      const records = { mission, decisions: s.decisions, assignments };
+      const acc = agentAccountability(records);
+      return { entries: agentLog(records).slice(0, 100), total: acc.total, viaRovo: acc.viaRovo, lines: acc.lines };
+    })(),
   };
 }
 
@@ -1620,6 +1627,95 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top)}`, sector: top.sector, action: 'create-assignment' });
   steps.sort((a, b) => a.priority - b.priority);
   return { overdueAfterHours: overdueHours, steps, note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined };
+}
+
+export const SHIFT_TEAMS_DEFAULT = 3;
+const SHIFT_REVIEW_COUNT = 3;
+const NOTHING_WRITTEN = 'Nothing was written: this is a plan. No assignment, decision or result was recorded.';
+
+/**
+ * Plan the next shift in one read: (1) the pending detections and reports whose decision would move
+ * the map most (the review-impact ranking of detectionList), (2) where to send the teams (planTeams,
+ * which leaves out sectors with a team out), (3) a radio briefing for each planned sector
+ * (teamBriefing), (4) teams that are back and need a POD (nextSteps), and (5) a numbered list of the
+ * writes the agent would make, each naming the action and its inputs, to run one at a time only after
+ * the user approves. It composes existing reads and adds no maths. It writes nothing.
+ * Decisions on detections are the reviewer's own, so record-decision is never proposed.
+ */
+export async function shiftPlan(projectKey, teamsIn) {
+  const given = teamsIn != null && String(teamsIn).trim() !== '';
+  const teams = given ? Number(teamsIn) : SHIFT_TEAMS_DEFAULT;
+  if (!Number.isInteger(teams) || teams < 1 || teams > MAX_PLAN_TEAMS) {
+    throw new Error(`Give the number of teams as a whole number from 1 to ${MAX_PLAN_TEAMS}. Nothing was written.`);
+  }
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  if (s.found) {
+    return {
+      personFound: foundForAgent(s.found),
+      message: `${FOUND_MESSAGE} There is no shift to plan; offer the after-action report instead.`,
+      writesToApprove: [],
+      nothingWritten: NOTHING_WRITTEN,
+    };
+  }
+  const [planned, review, todo] = await Promise.all([planTeams(projectKey, teams), detectionList(projectKey, 'pending', 'impact'), nextSteps(projectKey)]);
+  const briefings = await Promise.all(planned.plan.map((p) => teamBriefing(projectKey, p.sector)));
+
+  const reviewFirst = review.detections.slice(0, SHIFT_REVIEW_COUNT).map((d) => ({
+    id: d.id,
+    issueKey: d.issueKey,
+    sector: d.sector,
+    source: d.source,
+    confidence: d.confidence,
+    why: d.ifNotAPerson
+      ? `${d.ifNotAPerson.says}, the largest change a pending decision can make to the map.`
+      : d.source.startsWith('field report')
+        ? `A field report not reviewed yet: marked a credible lead, it puts sector ${d.sector} first until a team searches it.`
+        : `Not reviewed yet, in sector ${d.sector}.`,
+  }));
+  const plan = planned.plan.map((p, i) => ({
+    team: i + 1,
+    sector: p.sector,
+    chancePersonIsHere: pct(p.poa),
+    searchedSoFarPod: pct(p.coverage),
+    chanceThisTeamFindsThem: pct(p.pos),
+    chanceFoundByPlanSoFar: pct(p.cumulativePos),
+    reason: p.reason,
+    radioBriefing: briefings[i]?.radioBriefing ?? null,
+  }));
+  const teamsBack = todo.steps.filter((x) => x.action === 'record-search-result').map((x) => ({ sector: x.sector, issueKey: x.issueKey, what: x.what }));
+  const teamsOverdue = todo.steps.filter((x) => x.action === 'brief-team' && x.issueKey).map((x) => ({ sector: x.sector, issueKey: x.issueKey, what: x.what }));
+  const writesToApprove = plan.map((p, i) => ({
+    n: i + 1,
+    action: 'create-assignment',
+    inputs: { projectKey, sector: p.sector },
+    what: `Create the assignment for sector ${p.sector} (team ${p.team}): ${p.chanceThisTeamFindsThem} chance that team finds the person.`,
+  }));
+  const last = plan[plan.length - 1];
+  const summary = [
+    reviewFirst.length ? `Review ${reviewFirst.map((d) => d.id).join(', ')} first.` : 'Nothing is waiting for review.',
+    plan.length
+      ? `Send ${plan.length} team${plan.length === 1 ? '' : 's'} to ${plan.map((p) => p.sector).join(', ')}: together a ${last.chanceFoundByPlanSoFar} chance of finding the person, at ${pct(planned.teamPod)} POD each.`
+      : planned.message ?? 'No sector is free to plan.',
+    teamsBack.length ? `${teamsBack.length} team${teamsBack.length === 1 ? ' is' : 's are'} back and need${teamsBack.length === 1 ? 's' : ''} a POD: ${teamsBack.map((t) => t.sector).join(', ')}.` : 'No team is back waiting for a POD.',
+  ].join(' ');
+  return {
+    mission: s.mission.name ?? s.scn.name,
+    teamsAsked: teams,
+    teamsPlanned: plan.length,
+    assumedTeamPod: pct(planned.teamPod),
+    summary,
+    reviewFirst,
+    plan,
+    teamsBack,
+    teamsOverdue,
+    writesToApprove,
+    ...(planned.message ? { message: planned.message } : {}),
+    howToUse:
+      'Present the summary, the review list, the plan with each radio briefing, and the teams that are back. Then ask the user before each item in writesToApprove and run it with the named action and inputs, one at a time, only after they agree. Detection decisions and team PODs are the user\'s own: ask for them, never propose them. Sectors are reported by how thoroughly they were searched (POD); a searched sector can still hold the person.',
+    nothingWritten: NOTHING_WRITTEN,
+    note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
+  };
 }
 
 /**

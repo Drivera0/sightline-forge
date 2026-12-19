@@ -1,0 +1,198 @@
+/**
+ * plan-shift: the Search Coordinator plans the next shift in one read by composing the existing
+ * reads (review impact, planTeams, teamBriefing, nextSteps). Checks that it matches those reads, that
+ * it writes nothing, that it is refused like every action, and its teams bounds. Also the Insights >
+ * Agent log data: every write made through the Rovo agent, from getMission.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { install } from "./helpers/fake-forge.js";
+import * as mission from "../src/backend/mission.js";
+import * as rovo from "../src/rovo.js";
+import { agentLog } from "../src/backend/accountability.js";
+
+console.error = () => {};
+console.warn = () => {};
+
+const ME = "user-1";
+const CTX = { accountId: ME };
+const LIVE = { name: "Shift search", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 };
+const CLEAR = /\bclear(ed)?\b/i;
+const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+let n = 0;
+const fresh = () => install(`S${String.fromCharCode(65 + (n++ % 26))}${String.fromCharCode(65 + Math.floor(n / 26))}`);
+const storeCopy = (site) => JSON.stringify([...site.store].filter(([k]) => !k.endsWith(":agent")).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+test("plan-shift is the composition of the existing reads: review impact top 3, planTeams, briefings", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const r = await rovo.planShift({ projectKey: P, teams: 2 }, CTX);
+  assert.equal(r.error, undefined);
+
+  const byImpact = await rovo.getDetections({ projectKey: P, decision: "pending", order: "impact" }, CTX);
+  assert.ok(r.reviewFirst.length > 0);
+  assert.deepEqual(
+    r.reviewFirst.map((d) => d.id),
+    byImpact.detections.slice(0, 3).map((d) => d.id),
+  );
+  for (const d of r.reviewFirst) {
+    const ref = byImpact.detections.find((x) => x.id === d.id);
+    if (ref.ifNotAPerson) assert.ok(d.why.startsWith(ref.ifNotAPerson.says), d.id);
+  }
+
+  const planned = await mission.planTeams(P, 2);
+  assert.deepEqual(
+    r.plan.map((p) => p.sector),
+    planned.plan.map((p) => p.sector),
+  );
+  assert.deepEqual(
+    r.plan.map((p) => p.chanceFoundByPlanSoFar),
+    planned.plan.map((p) => pct(p.cumulativePos)),
+  );
+  for (const p of r.plan) assert.equal(p.radioBriefing, (await mission.teamBriefing(P, p.sector)).radioBriefing);
+  assert.equal(r.assumedTeamPod, "60%");
+  assert.ok(r.summary.includes(`Send 2 teams to ${r.plan.map((p) => p.sector).join(", ")}`), r.summary);
+  assert.equal(r.note, "Training mission: no real person is missing.");
+});
+
+test("plan-shift writes nothing and never proposes a decision or a POD", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  await mission.getMission(P); // release due waves first, so the comparison sees only plan-shift
+  const before = storeCopy(site);
+  const issues = site.issues.size;
+  const r = await rovo.planShift({ projectKey: P }, CTX);
+  assert.equal(storeCopy(site), before);
+  assert.equal(site.issues.size, issues);
+  assert.equal(r.teamsAsked, 3, "3 teams when none is given");
+  assert.ok(r.writesToApprove.length > 0);
+  for (const [i, w] of r.writesToApprove.entries()) {
+    assert.equal(w.n, i + 1);
+    assert.equal(w.action, "create-assignment");
+    assert.deepEqual(Object.keys(w.inputs).sort(), ["projectKey", "sector"]);
+    assert.equal(w.inputs.projectKey, P);
+  }
+  assert.ok(!JSON.stringify(r.writesToApprove).includes("record-decision"));
+  assert.ok(!JSON.stringify(r.writesToApprove).includes("record-search-result"));
+  assert.match(r.nothingWritten, /Nothing was written/);
+  assert.doesNotMatch(JSON.stringify(r), CLEAR);
+});
+
+test("plan-shift: teams must be a whole number from 1 to 6; out of range is refused and writes nothing", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const before = storeCopy(site);
+  for (const teams of [0, 7, -1, 2.5, "lots"]) {
+    const r = await rovo.planShift({ projectKey: P, teams }, CTX);
+    assert.match(r.error ?? "", /whole number from 1 to 6\. Nothing was written\./, String(teams));
+  }
+  assert.equal((await rovo.planShift({ projectKey: P, teams: 1 }, CTX)).teamsPlanned, 1);
+  assert.equal((await rovo.planShift({ projectKey: P, teams: "6" }, CTX)).teamsPlanned, 6);
+  assert.equal(storeCopy(site), before);
+});
+
+test("plan-shift is refused for a user who cannot browse the project, and reads nothing", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  site.permissions = { BROWSE_PROJECTS: false, CREATE_ISSUES: false, DELETE_ISSUES: false };
+  const r = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
+  assert.deepEqual(r, { error: `You do not have access to project ${P}.` });
+  // A viewer without Create issues may still plan: it is a read.
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, DELETE_ISSUES: false };
+  assert.equal((await rovo.planShift({ projectKey: P, teams: 2 }, CTX)).teamsPlanned, 2);
+});
+
+test("plan-shift after the person is found plans nothing and proposes no writes", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  await rovo.markPersonFound({ projectKey: P, sector: "C3" }, CTX);
+  const r = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
+  assert.ok(r.personFound);
+  assert.deepEqual(r.writesToApprove, []);
+  assert.equal(r.plan, undefined);
+  assert.doesNotMatch(JSON.stringify(r), CLEAR);
+});
+
+test("the page's Plan the shift resolver returns the same plan as the agent", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const fromAgent = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
+  const fromPage = await mission.shiftPlan(P, 3);
+  assert.deepEqual(fromPage, fromAgent);
+});
+
+// ---------- Insights > Agent log ----------
+
+test("agent log: getMission lists every write made through the Rovo agent, newest first, and none made in the page", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const empty = (await mission.getMission(P)).agentLog;
+  assert.deepEqual(empty.entries, []);
+  assert.equal(empty.viaRovo, 0);
+
+  const recs = (await mission.getMission(P)).recommendations;
+  const viaRovo = recs[0].sector;
+  const inPage = recs[1].sector;
+  await mission.createAssignment(P, inPage, ME); // made in the page: not in the agent log
+  const a = await rovo.createAssignment({ projectKey: P, sector: viaRovo }, CTX);
+  await rovo.recordSearchResult({ projectKey: P, sector: viaRovo, pod: 70 }, CTX);
+  const rep = await rovo.reportSighting({ projectKey: P, kind: "clue", lat: LIVE.lat, lon: LIVE.lon, note: "A glove" }, CTX);
+  await rovo.recordDecision({ projectKey: P, detection: rep.id, decision: "unsure" }, CTX);
+
+  const log = (await mission.getMission(P)).agentLog;
+  assert.equal(log.viaRovo, 4);
+  assert.equal(log.entries.length, 4);
+  assert.deepEqual(new Set(log.entries.map((e) => e.kind)), new Set(["assignment", "searchResult", "sighting", "decision"]));
+  for (const e of log.entries) {
+    assert.equal(e.by, ME, "the person who approved it in Rovo");
+    assert.ok(e.at && e.issueKey, e.kind);
+  }
+  for (let i = 1; i < log.entries.length; i++) assert.ok(log.entries[i - 1].at >= log.entries[i].at, "newest first");
+  const asg = log.entries.find((e) => e.kind === "assignment");
+  assert.equal(asg.issueKey, a.issueKey);
+  assert.equal(asg.what, `Assigned a team to sector ${viaRovo}`);
+  assert.equal(log.entries.find((e) => e.kind === "searchResult").what, `Recorded sector ${viaRovo} searched at 70% POD, nobody found`);
+  assert.ok(!log.entries.some((e) => e.what.includes(`sector ${inPage}`)), "the page's assignment is not in the agent log");
+  assert.ok(log.lines.length > 0);
+  assert.doesNotMatch(JSON.stringify(log), CLEAR);
+});
+
+test("agent log: earlier rounds, the find and the report through Rovo are listed; records with no channel are not", () => {
+  const rows = agentLog({
+    mission: {
+      startedAt: "2026-12-01T00:00:00Z",
+      startedBy: ME,
+      found: { at: "2026-12-01T05:00:00Z", by: "u2", sector: "C3", detectionId: "R-02", issueKey: "X-9", via: "rovo" },
+      report: { at: "2026-12-01T06:00:00Z", by: ME, issueKey: "X-10", via: "rovo" },
+    },
+    decisions: { "D-01": { decision: "dismissed", decidedAt: "2026-12-01T01:00:00Z", decidedBy: ME, issueKey: "X-1" } },
+    assignments: {
+      B2: {
+        issueKey: "X-5",
+        status: "open",
+        createdAt: "2026-12-01T04:00:00Z",
+        createdBy: ME,
+        earlier: [{ issueKey: "X-3", pod: 0.5, createdAt: "2026-12-01T02:00:00Z", createdBy: ME, via: "rovo", searchedAt: "2026-12-01T03:00:00Z", searchedBy: "u2", searchedVia: "rovo" }],
+      },
+    },
+  });
+  assert.deepEqual(
+    rows.map((r) => [r.kind, r.issueKey, r.by]),
+    [
+      ["afterActionReport", "X-10", ME],
+      ["found", "X-9", "u2"],
+      ["searchResult", "X-3", "u2"],
+      ["assignment", "X-3", ME],
+    ],
+  );
+  assert.equal(rows[1].what, "Marked the person found in sector C3 (R-02)");
+  assert.equal(rows[2].what, "Recorded sector B2 searched at 50% POD, nobody found");
+  assert.deepEqual(agentLog({}), []);
+});

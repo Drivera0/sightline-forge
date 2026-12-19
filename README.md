@@ -139,6 +139,7 @@ this app.
 | Person found and report | **Person found** records who marked it, the sector, the lead, the time from mission start, the teams sent and the effort so far, and ends the search. **Recall N teams** comments on each open assignment and moves it to done without recording a result. **Write after-action report** creates an issue with the outcome, a sector table, leads, the training score, the last 60 log entries with who and when, agent accountability, and the method and its limits. |
 | Training score | Each training detection carries its HERIDAL label, kept on the server until someone decides. Then the page says whether the call matches, and **Insights > Training score** gives correct decisions, people missed, false alarms, precision and recall. A reference from a different study is shown for comparison: about 59% precision and 68% recall for an average person searching whole photos by eye (quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). Reviewers here judge the detector's candidates, so it is not like-for-like. Recall covers only people the detector flagged. Only each detection's first call counts. |
 | Does re-ranking help? | A tab of **Insights** compares, exactly on this mission's starting map, re-ranking before each team against a plan ranked once and a grid sweep. It says the ranking rule is textbook and that this is a simulation, not field evidence. |
+| Agent log | A tab of **Insights** lists every write made through the Search Coordinator agent, newest first: the time, the person who approved it in Rovo (the action runs as them), what it changed and its Jira issue. Empty until the agent has made a write. |
 | Who can go | **Who can go** and the agent's `get-available-searchers` list people the search manager could send, with their open Sightline assignments, from the user's Atlassian teams in the Teamwork Graph or, failing that, Jira's assignable users, and say which. App and bot accounts are left out. It never says someone is free or on shift. |
 | Handover, export, import | **Handover** shows what happened in the last 2, 6, 12 or 24 hours. **Export map** gives GeoJSON (sectors with POA, POD and assignment, last known point, detections, reports, find), built in the page. **Import detections** (real missions) takes CSV or JSON from any person detector, or GeoJSON from CalTopo, SARTopo or a GIS tool, up to 50 at a time; bad rows are skipped with a reason. A one-click sample real mission at a public trailhead imports 8 sample detections the same way. |
 | Distance rings | On a real mission the manager can enter the distances within which 25%, 50%, 75% and 95% of subjects of this kind are found, from their own reference. Sightline ships no lost-person statistics. |
@@ -155,7 +156,7 @@ best effort: where one is not possible, it is skipped and the mission carries on
 
 ### The Search Coordinator agent
 
-One row per Rovo action in `manifest.yml`. Six actions write; ten only read. Each has a button or view
+One row per Rovo action in `manifest.yml`. Six actions write; eleven only read. Each has a button or view
 on the Sightline page. Every action is also run by the permission and wording checks in
 `test/agent-eval.test.js`; the last column names the test files that check what the action returns
 (files in `test/`, without `.test.js`).
@@ -167,6 +168,7 @@ on the Sightline page. Every action is also run by the permission and wording ch
 | `get-probability-map` | Every sector's POA and cumulative POD, most likely first, with any open assignment and the probability outside the map. | Read | None | **Search map** and **Sectors** table | `agent-eval` |
 | `propose-assignment` | The best next sector for a team of a given POD (default 60%), with the reason in numbers and two alternatives. | Read | None | **Where to search next** | `agent-eval`, `mission` |
 | `plan-teams` | Where to send 1 to 6 teams at once: each sector's POA, POD so far, that team's chance of a find and the plan's running total. Creates nothing. | Read | None. The prompt tells the agent to offer the assignments and create them only if the user agrees. | **Plan N teams** (2 to 4) | `agent-eval`, `mission`, `plan`, `demo-replay` |
+| `plan-shift` | Plans the next shift in one read, composing the other reads: the three pending detections or reports whose decision would move the map most, where to send 1 to 6 teams (default 3) with a radio briefing for each sector, teams back and needing a POD, and a numbered list of the writes to approve (`create-assignment` with its sector, never a decision). Writes nothing. | Read | None. The prompt tells the agent to present the plan, then ask before each listed write and run them one at a time. | **Plan the shift** in **Plan several teams**, with **Assign all N** | `plan-shift`, `agent-eval` |
 | `create-assignment` | Creates the assignment issue for one sector, assigned to the user or to a person named from `get-available-searchers`. | Write (`CREATE`) | Rovo approval card | **Assign a team** (sector panel), **Assign a team to** (top sector), **Assign all N** | `agent-eval`, `mission`, `accountability` |
 | `mark-person-found` | Records that the person was found, from a detection, a report or a sector. Ends the search and comments on the detection's issue. | Write (`UPDATE`) | Rovo approval card. The prompt tells the agent to ask where first if the user did not say. | **Person found**, then **Mark person found** | `agent-eval`, `mission`, `accountability` |
 | `record-decision` | Records confirmed, dismissed or unsure on a detection or report, by id or issue key. | Write (`UPDATE`) | Rovo approval card | **Person** / **Not a person** / **Unsure** in **Review** (**Credible lead** / **Not credible** / **Unsure** for reports) | `mission`, `accountability`, `consent` |
@@ -187,7 +189,7 @@ prompt tells the agent to use the actions and never invent numbers, to give its 
 wait for approval, and never to say that nobody is in an area. After each answer it suggests up to
 three follow-up questions built only from sectors, issue keys and numbers already in the answer.
 
-The same sixteen actions are also tools of a `rovo:mcp` server, "Sightline search tools" (Preview; a
+The same seventeen actions are also tools of a `rovo:mcp` server, "Sightline search tools" (Preview; a
 site admin must turn it on). Through it the outside MCP client decides how to confirm a write, not
 Rovo's card; the app still checks the user's Jira permissions. Not yet checked live with an outside
 client.
@@ -219,7 +221,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record: standard Jira tasks with labels and issue properties; no custom fields, issue
   types or project setup.
 
-**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` with sixteen `action` modules; a `rovo:skill` (skills/search-theory); an `automation:actionProvider` offering `get-next-steps` and `get-situation` to Jira Automation; `trigger` modules on `avi:jira:updated:issue` and `avi:jira:commented:issue`; an hourly `scheduledTrigger`; an `llm` module (`field-report-reader`); and a `rovo:mcp` module ("Sightline search tools").
+**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` with seventeen `action` modules; a `rovo:skill` (skills/search-theory); an `automation:actionProvider` offering `get-next-steps` and `get-situation` to Jira Automation; `trigger` modules on `avi:jira:updated:issue` and `avi:jira:commented:issue`; an hourly `scheduledTrigger`; an `llm` module (`field-report-reader`); and a `rovo:mcp` module ("Sightline search tools").
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members, for Who can go).
 
@@ -268,7 +270,7 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   the board trigger, person found, the report, reset, concurrent assignment of one sector, sweep waves
   released once, and a site where transitions, assignees and links all fail.
 - **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`): every action's
-  permission check, refusals, the POD-only wording check across all sixteen actions, and the
+  permission check, refusals, the POD-only wording check across all seventeen actions, and the
   Automation actions with no signed-in user. One test per row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md).
 - **Field reports** (`fieldcomment`, `llm-fieldreport`, `llm-model-pick`, `coverage`): commands, the
   plain-words read-back and "confirm", numbers not in the comment dropped, quota and timeout.
