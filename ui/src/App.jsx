@@ -5,7 +5,7 @@
  * Narrower: the map, then the decision rail, then the full record, stacked.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { call, seedCrop, crop } from './api.js';
+import { call, seedCrop, crop, subscribeLive } from './api.js';
 import { pct, coord, ago, duration, needsNow, mapMovedText } from './format.js';
 import { missionGeoJSON } from './geojson.js';
 import { podNote } from '../../src/lib/coverage.js';
