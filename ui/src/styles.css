@@ -3414,10 +3414,12 @@ html[data-color-mode='dark'] .menu button.danger {
   flex-wrap: wrap;
 }
 .col-right .decide {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr;
+  gap: 6px;
 }
 .col-right .decide .btn {
-  padding: 0 6px;
+  padding: 0 12px;
+  justify-content: space-between;
 }
 
 /* map labels: one compact line, team state under it */
