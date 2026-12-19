@@ -517,9 +517,10 @@ export async function getMission(projectKey, { release = true } = {}) {
     // The latest after-action report issue, or null.
     report: mission.report ? { issueKey: mission.report.issueKey, at: mission.report.at } : null,
     // Quick start, kept across reloads: when several teams were first planned at once (ISO time or
-    // null), and when the Rovo agent was last asked about this mission (ISO time or null).
+    // null), and when the agent last made a write in this mission that a person approved (ISO time or
+    // null). Read actions write nothing, so asking the agent a question is not recorded here.
     plannedAt: mission.plannedAt ?? null,
-    agentAskedAt: await agentAskedAtOf(projectKey, mission),
+    agentAskedAt: agentLog({ mission, decisions: s.decisions, assignments })[0]?.at ?? null,
     wavesReleased: mission.wavesReleased,
     totalWaves: scn.waves.length,
     outside: map.state.outside,
@@ -838,8 +839,9 @@ export async function planTeams(projectKey, teams) {
 
 /**
  * A planTeams item as the agent and the page read it. chanceHereNow is today's POA (what the map and
- * the radio briefing show); chanceHereIfEarlierFindNobody is the POA once the teams before it find
- * nobody. The order comes from the chance of a find, not from either POA.
+ * the radio briefing show); chanceHereIfEarlierFindNobody is a conditional chance, true only once the
+ * teams before it find nobody, so it is never shown or quoted as the sector's POA. The order comes
+ * from the chance of a find, not from either figure.
  */
 export function planRow(p, i) {
   return {
@@ -1416,35 +1418,6 @@ export async function assignPlan(projectKey, sectors, accountId, via) {
   return { created, skipped };
 }
 
-const agentKey = (p) => `${missionKey(p)}:agent`;
-
-/**
- * Note that someone asked the Rovo agent about this mission (next steps or the situation), so the
- * page's Quick start can see it. Kept on its own key so it never races a write to the mission record;
- * it sits under the mission's prefix, so resetting the mission removes it. Never throws.
- */
-export async function recordAgentAsked(projectKey, what = 'next-steps') {
-  try {
-    const mission = await kvs.get(missionKey(projectKey));
-    if (!mission) return false;
-    await kvs.set(agentKey(projectKey), { askedAt: new Date().toISOString(), what, missionStartedAt: mission.startedAt ?? null });
-    return true;
-  } catch (e) {
-    console.warn(`could not note the agent question for ${projectKey}: ${e?.message ?? e}`);
-    return false;
-  }
-}
-
-/** When the agent was last asked about the current mission, or null. Never throws. */
-async function agentAskedAtOf(projectKey, mission) {
-  try {
-    const rec = await kvs.get(agentKey(projectKey));
-    return rec?.askedAt && rec.missionStartedAt === (mission.startedAt ?? null) ? rec.askedAt : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Record that the person has been found, which ends the search. Give the detection or field report
  * that led to them (its id, or its issue key), or the sector they were found in.
@@ -1710,7 +1683,9 @@ export async function nextSteps(projectKey, overdueHoursIn) {
     if (!s.openSectors.includes(sec)) steps.push({ priority: 2, what: `Sector ${sec} holds a confirmed sighting or credible lead and no team is heading there.`, sector: sec, action: 'create-assignment' });
   }
   const strong = s.detections.filter((d) => d.decision === 'pending' && d.issueKey && (d.confidence ?? 1) >= 0.5).sort((a, b) => reviewRank(b) - reviewRank(a));
-  if (strong.length) steps.push({ priority: 3, what: `${strong.length} strong detection${strong.length > 1 ? 's' : ''} or report${strong.length > 1 ? 's' : ''} not reviewed yet, starting with ${strong.slice(0, 3).map((d) => d.id).join(', ')}.`, issueKey: strong[0].issueKey, action: 'record-decision' });
+  // Ordered like the Review queue: field reports, then the most confident detections. This is the order
+  // to work through them, not a claim about how much each decision would move the map (plan-shift says that).
+  if (strong.length) steps.push({ priority: 3, what: `${strong.length} strong detection${strong.length > 1 ? 's' : ''} or report${strong.length > 1 ? 's' : ''} not reviewed yet. In Review order (reports, then most confident first): ${strong.slice(0, 3).map((d) => d.id).join(', ')}.`, order: 'most confident first', issueKey: strong[0].issueKey, action: 'record-decision' });
   const top = s.ranked[0];
   if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top, s.ranked)}`, sector: top.sector, action: 'create-assignment' });
   steps.sort((a, b) => a.priority - b.priority);
@@ -1764,8 +1739,14 @@ export async function shiftPlan(projectKey, teamsIn) {
   ];
   const largestDrop = Math.max(0, ...moving.filter((d) => d.ifNotAPerson).map((d) => d.ifNotAPerson.dropInPercentagePoints));
   const movesMap = moving.some(isReport) || largestDrop >= REVIEW_MOVES_MAP_PP;
-  const waiting = `${pendingCount} ${pendingCount === 1 ? 'is' : 'are'} waiting for review.`;
-  const reviewNote = !pendingCount ? 'Nothing is waiting for review.' : movesMap ? null : `No pending review would move the map much right now. ${waiting}`;
+  // Say the basis, so it reads alongside the to-do list (which lists strong detections most confident
+  // first): no single decision moves the map enough to jump the queue, so confidence order stands.
+  const largestText = `${Math.floor(largestDrop * 100) / 100}`; // floor: never shows 0.5 for a change under 0.5
+  const noneMoves =
+    pendingCount === 1
+      ? `The 1 detection or report waiting would not move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (at most ${largestText} points).`
+      : `None of the ${pendingCount} detections or reports waiting would move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (the largest is ${largestText} points).`;
+  const reviewNote = !pendingCount ? 'Nothing is waiting for review.' : movesMap ? null : `${noneMoves} Review them in the Review queue's order, most confident first, when someone is free.`;
   const reviewFirst = (movesMap ? moving.slice(0, SHIFT_REVIEW_COUNT) : []).map((d) => ({
     id: d.id,
     issueKey: d.issueKey,

@@ -46,9 +46,11 @@ modules:
           order; the user approves each one. Never create assignments they did not agree to.
         - When the user asks to plan the shift, or what to do for the next few hours, use plan-shift
           (with the number of teams if they gave one; otherwise it plans 3). Present its summary, then
-          the detections to review first with their reasons (or reviewNote and how many are waiting
-          when none would move the map much), the plan with each team's chance here now and
-          radioBriefing (later picks assume the earlier teams find nobody),
+          the detections to review first with their reasons (or, when none would move the map much,
+          quote reviewNote as given: it says why none is put first and to review them most confident
+          first), the plan with each team's chance here now (chanceHereNow) and radioBriefing. Later
+          picks' other figures assume the earlier teams find nobody; call those conditional, never
+          the plain chance the person is there or POA,
           and the teams that are back and need a POD. Say that nothing was written. Then go through
           writesToApprove in order: ask before each item, and only after the user agrees run that one
           action with the inputs it names, then ask about the next. Never propose record-decision or a
@@ -65,8 +67,9 @@ modules:
         - When the user asks for a team briefing ("brief team 2 for B3", or "brief this team" on an
           assignment issue), use brief-team and give its radioBriefing, then the items to check first.
         - When the user asks what to do, what needs doing, or "what's next", use get-next-steps and go
-          through the items in order. Offer to do the first one with the action it names; each write
-          still needs the user's approval.
+          through the items in order. Unreviewed detections are listed most confident first, the
+          Review queue's order; say so, and do not claim that order is by effect on the map. Offer to
+          do the first one with the action it names; each write still needs the user's approval.
         - Sightline also reminds overdue teams on its own: it checks every hour and comments on the assignment issue of a team out over 3 hours with no result, at most once every 3 hours per assignment. You can mention this.
         - When one message reports several things (for example a team back at 50% and a clue found),
           do them one at a time: record-search-result first, then report-sighting, each with its own

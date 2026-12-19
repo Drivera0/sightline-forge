@@ -1436,7 +1436,7 @@ export const writeQuickStartHidden = () => {
 
 /**
  * Quick start: seven steps that tick themselves from the mission. The Rovo step is a tip: it ticks when
- * the Search Coordinator agent was asked (the backend records data.agentAskedAt) or when the Full to-do
+ * a write made through the agent is on record (data.agentAskedAt; read actions store nothing) or when the Full to-do
  * list (the same list) was opened, and it is never what holds up the guide. Planning ticks from
  * data.plannedAt, so it survives a reload. Each step has a `go` key: the page scrolls to that step's
  * control and highlights it. Returns { steps, next, doneCount, finished, active }; `active` is true
@@ -1468,7 +1468,7 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
       label: 'Ask Rovo “What needs doing now?”',
       done: !!(askedTodo || data.agentAskedAt),
       tip: true,
-      hint: 'Ask the Search Coordinator in Rovo chat. This ticks once the agent has been asked, or when you open the Full to-do list under Needs you now, which shows the same list.',
+      hint: 'Ask the Search Coordinator in Rovo chat. Questions to the agent are not stored, so this ticks once you approve a change the agent proposes (for example an assignment), or when you open the Full to-do list under Needs you now, which shows the same list.',
     },
     { go: 'found', label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
     { go: 'report', label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report on the banner, or in More at the top.' },

@@ -36,8 +36,20 @@ test("plan-shift is the composition of the existing reads: review impact top 3, 
   assert.ok(byImpact.detections.every((d) => d.ifNotAPerson && d.ifNotAPerson.dropInPercentagePoints < 0.5));
   assert.deepEqual(r.reviewFirst, []);
   assert.equal(r.pendingReviewCount, byImpact.count);
-  assert.equal(r.reviewNote, `No pending review would move the map much right now. ${byImpact.count} are waiting for review.`);
+  const largest = Math.max(...byImpact.detections.map((d) => d.ifNotAPerson.dropInPercentagePoints));
+  assert.equal(
+    r.reviewNote,
+    `None of the ${byImpact.count} detections or reports waiting would move any sector's chance by 0.5 percentage points or more (the largest is ${largest} points). Review them in the Review queue's order, most confident first, when someone is free.`,
+  );
   assert.ok(r.summary.startsWith(r.reviewNote), r.summary);
+
+  // The to-do list names the same basis, so the two read as consistent.
+  const todo = await rovo.getNextSteps({ projectKey: P }, CTX);
+  const reviewStep = todo.steps.find((x) => x.action === "record-decision");
+  if (reviewStep) {
+    assert.equal(reviewStep.order, "most confident first");
+    assert.match(reviewStep.what, /most confident first/);
+  }
 
   const planned = await mission.planTeams(P, 2);
   assert.deepEqual(

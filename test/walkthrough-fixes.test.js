@@ -191,39 +191,46 @@ test("plannedAt: null until a plan assigns two or more sectors, then kept", asyn
   assert.equal((await mission.getMission(P)).plannedAt, at, "the first time is kept");
 });
 
-test("agentAskedAt: set when Rovo is asked for next steps or the situation, cleared by a new mission", async () => {
+test("read (GET) Rovo actions write nothing to storage", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const realSet = kvs.set;
+  const realDelete = kvs.delete;
+  const writes = [];
+  kvs.set = async (key, value) => {
+    writes.push(key);
+    return realSet(key, value);
+  };
+  kvs.delete = async (key) => {
+    writes.push(key);
+    return realDelete(key);
+  };
+  try {
+    for (const [name, fn] of Object.entries({ getSituation: rovo.getSituation, getNextSteps: rovo.getNextSteps, planShift: rovo.planShift })) {
+      const r = await fn({ projectKey: P }, CTX);
+      assert.equal(r.error, undefined, name);
+    }
+  } finally {
+    kvs.set = realSet;
+    kvs.delete = realDelete;
+  }
+  assert.deepEqual(writes, []);
+  assert.equal((await mission.getMission(P)).agentAskedAt, null, "asking the agent is not recorded");
+});
+
+test("agentAskedAt: set by a write made through the agent, cleared by a new mission", async () => {
   const site = fresh();
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   assert.equal((await mission.getMission(P)).agentAskedAt, null);
-  const r = await rovo.getNextSteps({ projectKey: P }, CTX);
+  const sector = (await mission.getMission(P)).recommendations[0].sector;
+  const r = await rovo.createAssignment({ projectKey: P, sector }, CTX);
   assert.equal(r.error, undefined);
   const at = (await mission.getMission(P)).agentAskedAt;
   assert.ok(at && !Number.isNaN(Date.parse(at)));
 
   await mission.resetMission(P, ME);
   await mission.startLive(P, ME, LIVE);
-  assert.equal((await mission.getMission(P)).agentAskedAt, null);
-  await rovo.getSituation({ projectKey: P }, CTX);
-  assert.ok((await mission.getMission(P)).agentAskedAt);
-});
-
-test("a storage failure while noting the question does not fail the Rovo action", async () => {
-  const site = fresh();
-  const P = site.projectKey;
-  await mission.startLive(P, ME, LIVE);
-  const realSet = kvs.set;
-  kvs.set = async (key, value) => {
-    if (key.endsWith(":agent")) throw new Error("storage down");
-    return realSet(key, value);
-  };
-  try {
-    const r = await rovo.getNextSteps({ projectKey: P }, CTX);
-    assert.equal(r.error, undefined);
-    const s = await rovo.getSituation({ projectKey: P }, CTX);
-    assert.equal(s.error, undefined);
-  } finally {
-    kvs.set = realSet;
-  }
   assert.equal((await mission.getMission(P)).agentAskedAt, null);
 });

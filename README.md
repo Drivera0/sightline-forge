@@ -6,7 +6,8 @@ most likely is and how thoroughly each sector has been searched. A Rovo agent, t
 reads the live mission and proposes where to send teams; in Rovo chat a person approves each write first.
 
 Sightline never says nobody is in an area. It reports how well each area was searched (probability of
-detection, POD), because a sector searched once at 60% still holds the person 40% of the time.
+detection, POD), because a search at 60% POD misses a person who is there 40% of the time. A sector that
+had a 20% chance before such a search still has about a 9% chance after it (0.2 × 0.4 ÷ (1 − 0.6 × 0.2)).
 
 Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonus: Best Agents.
 

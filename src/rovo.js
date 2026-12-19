@@ -66,23 +66,8 @@ const action =
     }
   };
 
-/**
- * Note that the agent was asked about the mission, so the page's Quick start can tick its "Ask Rovo"
- * step. Best effort: a storage failure is logged and never fails the agent's answer.
- */
-async function noteAsked(projectKey, what) {
-  try {
-    await mission.recordAgentAsked(projectKey, what);
-  } catch (e) {
-    console.warn(`agent question not noted: ${e?.message ?? e}`);
-  }
-}
-
-export const getSituation = action(async ({ projectKey }) => {
-  const r = await mission.situation(projectKey);
-  await noteAsked(projectKey, 'situation');
-  return r;
-});
+// Read actions (GET) write nothing, not even a note that they were called.
+export const getSituation = action(({ projectKey }) => mission.situation(projectKey));
 
 export const getDetections = action(({ payload, projectKey }) => mission.detectionList(projectKey, payload.decision, payload.order));
 
@@ -231,11 +216,7 @@ export const briefTeam = action(({ payload, projectKey }) =>
 
 export const whatIf = action(({ payload, projectKey }) => mission.whatIf(projectKey, payload.sector || null, payload.pod ?? null));
 
-export const getNextSteps = action(async ({ payload, projectKey }) => {
-  const r = await mission.nextSteps(projectKey, payload.overdueHours ?? null);
-  await noteAsked(projectKey, 'next-steps');
-  return r;
-});
+export const getNextSteps = action(({ payload, projectKey }) => mission.nextSteps(projectKey, payload.overdueHours ?? null));
 
 /** Shift handover: what changed since a time and how it moved the map. Read-only. */
 export const getHandover = action(({ payload, projectKey }) => mission.handover(projectKey, payload.since ?? null));
@@ -263,11 +244,7 @@ export const planTeams = action(async ({ payload, projectKey }) => {
  * back and needing a POD, and the numbered writes to approve. Read-only: the agent runs each listed
  * write separately, and Rovo asks the user to approve each one.
  */
-export const planShift = action(async ({ payload, projectKey }) => {
-  const r = await mission.shiftPlan(projectKey, payload.teams);
-  await noteAsked(projectKey, 'plan-shift');
-  return r;
-});
+export const planShift = action(({ payload, projectKey }) => mission.shiftPlan(projectKey, payload.teams));
 
 /** The person has been found: end the search. */
 const markPersonFoundVia = (via) =>
