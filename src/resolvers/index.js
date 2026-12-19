@@ -90,6 +90,14 @@ resolver.define(
 resolver.define('getCrop', read(({ payload }) => mission.getCrop(payload?.id)));
 // Live updates: a subscribe-only token for this project's channel, after the Browse projects check.
 resolver.define('liveToken', read(({ context }) => subscribeToken(projectOf(context))));
+// The page says whether its subscription worked, so a site where live updates fail shows in the logs.
+resolver.define(
+  'liveState',
+  read(({ payload }) => {
+    console.log(`live subscription: ${payload?.ok ? 'on' : `off (${String(payload?.error ?? 'unknown').slice(0, 200)})`}`);
+    return true;
+  }),
+);
 // Where to send several teams at once. Creates nothing.
 // Optional team sizes ("Team A 4 people, Team B 2 people") and hours give the same teamAdvice as the agent.
 const teamOpts = (payload) => ({ teamNotes: payload?.teamNotes ?? null, hoursAvailable: payload?.hoursAvailable ?? null });

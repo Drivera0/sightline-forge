@@ -138,6 +138,7 @@ export default function App() {
   const [busy, setBusy] = useState(null);
   const [deciding, setDeciding] = useState(null);
   const [layer, setLayer] = useState('probability');
+  const [liveOn, setLiveOn] = useState(false); // live updates subscribed (else the 10 second poll alone)
   const [ringMode, setRingMode] = useState('distance'); // rings round the last known point: metres or walking time
   const [walkReady, setWalkReady] = useState(false);
   const [selSector, setSelSector] = useState(null);
@@ -324,6 +325,7 @@ export default function App() {
     let sub = null;
     let renew = null;
     let soon = null;
+    let said = false; // the subscribe result is reported to the server log once
     const onChange = () => {
       clearTimeout(soon);
       soon = setTimeout(() => document.visibilityState === 'visible' && pollOnce.current(), 250);
@@ -334,10 +336,16 @@ export default function App() {
         sub?.unsubscribe();
         if (!live) return next.unsubscribe();
         sub = next;
+        setLiveOn(true);
+        if (!said) call('liveState', { ok: true }).catch(() => {});
+        said = true;
         const ms = next.expiresAt ? next.expiresAt * 1000 - Date.now() - 60000 : 10 * 60000;
         renew = setTimeout(connect, Math.max(30000, Math.min(ms, 30 * 60000)));
       } catch (e) {
         console.warn(`Live updates off, polling instead: ${e?.message ?? e}`);
+        setLiveOn(false);
+        if (!said) call('liveState', { ok: false, error: String(e?.message ?? e) }).catch(() => {});
+        said = true;
         if (live) renew = setTimeout(connect, 5 * 60000);
       }
       return undefined;
