@@ -752,7 +752,7 @@ export default function MapView({
         <div className="tip" style={{ left: tip.left, top: tip.top }}>
           <b>{tip.d.id}</b> <span className={`badge ${decisionInfo(tip.d).cls}`}>{decisionInfo(tip.d).text}</span>
           <div className="row">
-            <span>{tip.d.source === 'report' ? `Field report (${tip.d.kind})` : 'Drone detection'}</span>
+            <span>{tip.d.source === 'report' ? `Field report (${tip.d.kind})` : data.kind === 'training' ? 'Drone detection' : 'Imported detection'}</span>
             <span>{tip.d.confidence == null ? '' : pct(tip.d.confidence)}</span>
           </div>
           <div className="muted">Sector {tip.d.sector}. Click to review.</div>

@@ -2578,7 +2578,9 @@ function insightsOf(s, { teams = DEFAULT_TEAMS, teamsGiven = false, hoursGiven =
     ? null
     : searched
       ? `No recorded team search changes the plan if its POD was overstated (each tested at the lower cross-check figure or ${Math.round(DOUBT_FACTOR * 100)}% of what was reported).`
-      : 'No team search is recorded yet, so the plan rests on the starting map and the drone sweep only.';
+      : s.scn.waves.length
+        ? 'No team search is recorded yet, so the plan rests on the starting map and the drone sweep only.'
+        : 'No team search is recorded yet, so the plan rests on the starting map only.';
   const c = cheapestSearch(ctx, looks, { map });
   const cheapest = c
     ? {
@@ -2956,7 +2958,8 @@ export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAv
     pendingCount === 1
       ? `The 1 detection or report waiting would not move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (at most ${largestText} points).`
       : `None of the ${pendingCount} detections or reports waiting would move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (the largest is ${largestText} points).`;
-  const reviewNote = !pendingCount ? 'Nothing is waiting for review.' : movesMap ? null : `${noneMoves} Review them in the Review queue's order, most confident first, when someone is free.`;
+  const sweepOn = s.scn.waves.length > 0 && s.mission.wavesReleased < s.scn.waves.length;
+  const reviewNote = !pendingCount ? (sweepOn ? `Nothing is waiting for review yet. The drone sweep is still running (${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown), so more will arrive.` : 'Nothing is waiting for review.') : movesMap ? null : `${noneMoves} Review them in the Review queue's order, most confident first, when someone is free.`;
   const reviewFirst = (movesMap ? moving.slice(0, SHIFT_REVIEW_COUNT) : []).map((d) => ({
     id: d.id,
     issueKey: d.issueKey,
@@ -3090,6 +3093,7 @@ export async function handover(projectKey, since) {
     teamsOut,
     waitingForReview: count('pending'),
     unsure: count('unsure'),
+    droneSweep: !s.found && s.scn.waves.length > 0 && s.mission.wavesReleased < s.scn.waves.length ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown; more detections will arrive` : undefined,
     personFound: s.found ? foundForAgent(s.found) : null,
     nextRecommendations: s.found ? [] : s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, reason: reasonFor(r, s.ranked) })),
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
@@ -3319,7 +3323,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
         ),
       ],
       ...(scn.waves.length ? [[jira.adf.text(`Drone sweep: ${mission.wavesReleased} of ${scn.waves.length} waves flown.`)]] : []),
-      [jira.adf.text(`${detections.length} detections and reports: ${count('confirmed')} confirmed, ${count('dismissed')} dismissed, ${count('unsure')} unsure, ${count('pending')} still need review.`)],
+      [jira.adf.text(`${detections.length} detections and reports: ${count('confirmed')} confirmed, ${count('dismissed')} dismissed, ${count('unsure')} unsure, ${count('pending')} still need review.${!found && scn.waves.length > 0 && mission.wavesReleased < scn.waves.length ? ' The drone sweep was still running when this was written, so these counts are so far.' : ''}`)],
       [jira.adf.text(`${s.teamsSent} sector assignment${s.teamsSent === 1 ? '' : 's'}, ${searchCount} searched with results recorded.`)],
       ...(decidedTimes.length ? [[jira.adf.text(`First confirmed sighting decided ${new Date(decidedTimes[0]).toUTCString()}, ${Math.round((Date.parse(decidedTimes[0]) - Date.parse(mission.startedAt)) / 60000)} minutes after the mission started.`)]] : []),
       [jira.adf.text(`Probability the person is outside the mapped area: ${pct(map.state.outside)}${map.state.outside > 0.2 ? ' — consider widening the search area.' : '.'}`)],

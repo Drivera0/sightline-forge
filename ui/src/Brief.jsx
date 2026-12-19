@@ -68,7 +68,7 @@ export function StatusSentence({ data, onJump, free = null }) {
   const c = statusCounts(data);
   const minutes = useMissionMinutes(data.startedAt, data.found);
   const missing = useMissionMinutes(data.lastSeenAt ?? null, data.found);
-  const parts = statusParts(c, { minutes, found: data.found, missing: data.lastSeenAt ? missing : null });
+  const parts = statusParts(c, { minutes, found: data.found, missing: data.lastSeenAt ? missing : null, sweeping: data.totalWaves > data.wavesReleased });
   const s = (n, one, many) => (n === 1 ? one : many);
   const go = (close, what) => () => {
     close();
@@ -131,7 +131,7 @@ export function StatusSentence({ data, onJump, free = null }) {
           <>
             <b>To check: {c.toReview}</b>
             <p>
-              {c.toReview} of {c.detections} detections and field reports need a person to decide. {c.unsure ? `${c.unsure} marked unsure.` : ''}
+              {c.toReview} of {c.detections} detections and field reports need a person to decide. {c.unsure ? `${c.unsure} marked unsure.` : ''}{data.totalWaves > data.wavesReleased && !data.found ? ' The drone sweep is still running, so more photos will arrive.' : ''}
             </p>
             <div className="pop-acts">
               <Btn kind="ghost sm" onClick={go(close, 'review')}>

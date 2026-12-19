@@ -959,7 +959,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
           {scoreChip}
         </header>
         <div className="body empty">
-          {data.found && !data.detections.length ? 'The search is over. Nothing was left to review.' : data.detections.length ? 'Every detection and report has a decision. Click a marker on the map to change one.' : data.kind === 'training' ? 'Nothing to review yet. Detections and field reports will show here.' : 'Nothing to review yet. Field reports will show here: use “Report a sighting or clue”.'}
+          {data.found && !data.detections.length ? 'The search is over. Nothing was left to review.' : data.detections.length ? (data.totalWaves > data.wavesReleased && !data.found ? 'All decided so far. More photos arrive as the drone sweep continues.' : 'Every detection and report has a decision. Click a marker on the map to change one.') : data.kind === 'training' ? 'Nothing to review yet. Detections and field reports will show here.' : 'Nothing to review yet. Field reports will show here: use “Report a sighting or clue”.'}
         </div>
       </section>
     );
@@ -1016,7 +1016,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
               <span className={`badge ${info.cls}`}>{info.text}</span>
             </h3>
             <div className="facts">
-              {report ? `Field report (${current.kind})` : current.confidence == null ? 'Imported detection · confidence not given' : `Drone detection · ${pct(current.confidence)} detector confidence`} · sector {current.sector} ·{' '}
+              {report ? `Field report (${current.kind})` : current.confidence == null ? 'Imported detection · confidence not given' : `${data.kind === 'training' ? 'Drone detection' : 'Imported detection'} · ${pct(current.confidence)} detector confidence`} · sector {current.sector} ·{' '}
               <IssueLink k={current.issueKey} />
             </div>
             {!report && current.confidence != null && (
@@ -1173,7 +1173,7 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
       </header>
       <div className="body">
         {out.length === 0 ? (
-          <div className="needs-quiet">{data.found ? 'The search is over. No team is in the field.' : 'No team in the field. Assign one from Needs you now or the map.'}</div>
+          <div className="needs-quiet">{data.found ? 'The search is over. No team is in the field.' : 'No team in the field. Assign one from Where to search next or the map.'}</div>
         ) : (
           <ul className="team-list">
             {out.map((s, _i, all) => {
@@ -1314,7 +1314,7 @@ const FILTERS = [
 ];
 
 /** Training only: the review so far against the dataset labels, next to the published human baseline. */
-export function Scorecard({ score, onSelect, bare }) {
+export function Scorecard({ score, onSelect, bare, sweeping = false }) {
   const bar = (label, value, base) => (
     <div className="score-bar">
       <div className="score-row">
@@ -1328,7 +1328,7 @@ export function Scorecard({ score, onSelect, bare }) {
     </div>
   );
   return (
-    <Frame bare={bare} title="Training score" sub="your review against the dataset labels">
+    <Frame bare={bare} title="Training score" sub={sweeping ? 'your review against the dataset labels so far; the drone sweep is still running' : 'your review against the dataset labels'}>
         {score.decided === 0 ? (
           <div className="empty">Decide on a few photos. Each answer is checked against the HERIDAL labels once you have made it, never before.</div>
         ) : (
@@ -1409,7 +1409,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
               {shown.map((d) => (
                 <tr key={d.id} className={selectedId === d.id ? 'sel' : ''} onClick={() => onSelect(d.id)} {...rowKeys(() => onSelect(d.id))}>
                   <td className="mono">{d.id}</td>
-                  <td>{d.source === 'report' ? `Report (${d.kind})` : 'Drone'}</td>
+                  <td>{d.source === 'report' ? `Report (${d.kind})` : data.kind === 'training' ? 'Drone' : 'Imported'}</td>
                   <td>{d.sector}</td>
                   <td className="num">{d.confidence == null ? '' : pct(d.confidence)}</td>
                   <td>

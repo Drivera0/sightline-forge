@@ -497,7 +497,7 @@ test("next steps add the cheapest deciding search when the top two are tied, and
   const shift = await rovo.planShift({ projectKey: P }, CTX);
   assert.equal(shift.cheapestSearch.says, st.cheapestSearch.says);
   assert.deepEqual(shift.questionsThatChangeThePlan.map((q) => q.says), st.questionsThatChangeThePlan.map((q) => q.says));
-  assert.equal(shift.fragilityLine, "No team search is recorded yet, so the plan rests on the starting map and the drone sweep only.");
+  assert.equal(shift.fragilityLine, "No team search is recorded yet, so the plan rests on the starting map only.");
   assert.match(shift.howToUse, /run check-plan/);
 });
 

@@ -221,7 +221,7 @@ const nWord = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  * check"). Each part has a `key` (what its popover explains and where it jumps) and a `tone`. Built
  * from statusCounts(data) only, so the numbers are the ones the old chips showed.
  */
-export function statusParts(c, { minutes = null, found = null, missing = null } = {}) {
+export function statusParts(c, { minutes = null, found = null, missing = null, sweeping = false } = {}) {
   const parts = [];
   if (minutes != null) parts.push({ key: 'clock', text: found ? `found after ${duration(minutes)}` : `${duration(minutes)} in` });
   // How long since the person was last seen, when the mission was given that time. Shown whether or
@@ -236,7 +236,7 @@ export function statusParts(c, { minutes = null, found = null, missing = null } 
   if (!found) {
     const photos = c.toReviewPhotos ?? c.toReview;
     const noun = c.toReview === 0 ? null : photos === c.toReview ? (c.toReview === 1 ? 'photo' : 'photos') : photos === 0 ? (c.toReview === 1 ? 'report' : 'reports') : null;
-    parts.push({ key: 'review', text: c.toReview === 0 ? 'nothing to check' : `${c.toReview}${noun ? ` ${noun}` : ''} to check`, tone: c.toReview > 0 ? 'info' : '' });
+    parts.push({ key: 'review', text: c.toReview === 0 ? (sweeping ? 'nothing to check yet' : 'nothing to check') : `${c.toReview}${noun ? ` ${noun}` : ''} to check`, tone: c.toReview > 0 ? 'info' : '' });
   }
   if (!found && c.leadsToVerify > 0) parts.push({ key: 'leads', text: `${nWord(c.leadsToVerify, 'lead')} to verify`, tone: 'lead' });
   if (found) parts.push({ key: 'found', text: `found in ${found.sector}`, tone: 'lead' });
@@ -315,7 +315,8 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
     `The person was last seen at the triangle${minutes > 0 ? `; the search has run ${duration(minutes)}` : ''}.`,
     mode === 'dark' ? 'Brighter means more likely.' : 'Darker means more likely.',
   ];
-  if (photos) context.push(`Drones ${sweeping ? 'have flagged' : 'flagged'} ${nWord(photos, 'photo')}${sweeping ? ' so far' : ''}${reports ? `, and ${nWord(reports, 'field report')} came in` : ''}.`);
+  if (photos && data.kind !== 'training') context.push(`${nWord(photos, 'imported detection')} ${photos === 1 ? 'is' : 'are'} on the map${reports ? `, and ${nWord(reports, 'field report')} came in` : ''}.`);
+  else if (photos) context.push(`Drones ${sweeping ? 'have flagged' : 'flagged'} ${nWord(photos, 'photo')}${sweeping ? ' so far' : ''}${reports ? `, and ${nWord(reports, 'field report')} came in` : ''}.`);
   else if (reports) context.push(`${nWord(reports, 'field report')} came in.`);
   else if (sweeping) context.push('Drones are flying the area now; flagged photos will appear here.');
   else context.push('No photos or reports yet.');

@@ -925,7 +925,7 @@ export default function App() {
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
     { sep: true },
-    { label: training ? 'Reset mission' : 'End mission', onSelect: () => setConfirmEnd(true), disabled: !free, danger: true, title: sweeping ? 'Stops the drone sweep and resets' : undefined },
+    { label: training ? 'Reset mission' : 'End mission', onSelect: () => setConfirmEnd(true), disabled: !free, danger: true, title: sweeping && !found ? 'Stops the drone sweep and resets' : undefined },
   ];
 
   /* The page's parts, placed by the layout below: a three-column console when the app is wide, the
@@ -1368,7 +1368,7 @@ export default function App() {
             </header>
             {score && (
               <TabPanel id="insights" k="score" value={insights}>
-                <Scorecard bare score={score} onSelect={setSelId} />
+                <Scorecard bare score={score} onSelect={setSelId} sweeping={sweeping && !found} />
               </TabPanel>
             )}
             <TabPanel id="insights" k="strategy" value={insights}>
@@ -1646,7 +1646,7 @@ export default function App() {
                 )}
                 <h3>Waiting</h3>
                 <p className="hint">
-                  {d.waitingForReview} to review, {d.unsure} unsure.{d.nextRecommendations[0] ? ` Next: ${d.nextRecommendations[0].reason}` : ''}
+                  {d.waitingForReview} to review, {d.unsure} unsure.{d.droneSweep ? ` Drone sweep still running: ${d.droneSweep}.` : ''}{d.nextRecommendations[0] ? ` Next: ${d.nextRecommendations[0].reason}` : ''}
                 </p>
                 <h3>What happened ({d.events.length})</h3>
                 <ul className="handover-log">

@@ -46,6 +46,7 @@ test("newly unlocked panels are the ones not shown before; nothing is new on the
 });
 
 const mission = (over = {}) => ({
+  kind: "training",
   detections: Array.from({ length: 35 }, (_, i) => ({ id: `D-${i}`, decision: "pending", source: "drone" })),
   queueIds: Array.from({ length: 35 }, (_, i) => `D-${i}`),
   sectors: [{ sector: "B3", poa: 0.11, assignment: null }],
@@ -58,6 +59,10 @@ test("the brief says where, how to read the colours, what the drones found, and 
   assert.match(c.context, /last seen at the triangle; the search has run 15 min\./);
   assert.match(c.context, /Brighter means more likely\./);
   assert.match(c.context, /Drones flagged 35 photos\./);
+  // A real mission has no drone sweep: detections there were imported.
+  const live = briefCopy(mission({ kind: "live" }), { go: "review", mode: "dark", minutes: 15 });
+  assert.match(live.context, /35 imported detections are on the map\./);
+  assert.doesNotMatch(live.context, /Drones/);
   assert.equal(c.job, "Your first job: check them.");
   assert.deepEqual(c.cta, { label: "Start reviewing (35)", act: "review" });
   assert.match(briefCopy(mission(), { go: "review", mode: "light" }).context, /Darker means more likely/);
