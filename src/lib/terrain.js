@@ -203,6 +203,8 @@ export function decodeBundledDem(buffer, grid, size = TRAINING_DEM_SIZE) {
  */
 export const toblerKmh = (slope) => 6 * Math.exp(-3.5 * Math.abs(slope + 0.05));
 export const OFF_PATH_FACTOR = 0.6;
+/** Metres a minute on flat ground off path: where walking time and straight-line distance agree. */
+export const FLAT_WALK_M_PER_MIN = (6 * Math.exp(-3.5 * 0.05) * OFF_PATH_FACTOR * 1000) / 60;
 export const MAX_WALK_SLOPE = Math.tan((31 * Math.PI) / 180);
 
 // Sixteen directions (king and knight moves), so a time outline on flat ground is close to a circle.

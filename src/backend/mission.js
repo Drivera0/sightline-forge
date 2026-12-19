@@ -43,7 +43,7 @@ import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
 import { lpbBasis } from '../lib/lpb.js';
 import { searchOutcome, foundStory, radioCall } from '../lib/outcome.js';
-import { LIMITS, buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
+import { LIMITS, buildScenario, validateMissionInput, validateConsensus, validateWalk, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 import { readHeldBack, heldBackKey } from './heldback.js';
@@ -752,6 +752,8 @@ export async function getMission(projectKey, { release = true } = {}) {
     lkp: scn.lkp,
     // A real mission's consensus starting chances, if the planners set them: who rated, who set it and when.
     consensus: mission.geo?.consensus ? { planners: mission.geo.consensus.planners, setBy: mission.geo.consensus.setBy, setAt: mission.geo.consensus.setAt } : null,
+    // Whether the starting map follows walking time over the terrain (real missions), who set it and when.
+    travel: mission.geo?.walk ? { basis: 'walk', setBy: mission.geo.walk.setBy, setAt: mission.geo.walk.setAt } : null,
     areaKm2: mappedAreaKm2(map.grid, map.sectorsPerSide),
     startedAt: mission.startedAt,
     // Set once someone marks the person found; null while the search is still on.
@@ -1174,7 +1176,8 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
   });
 
   const basis0 = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.consensus ? `consensus of ${scn.params.consensus.planners} planner${scn.params.consensus.planners === 1 ? '' : 's'}, distance from the last known point within each sector` : scn.params?.rings ? (scn.params.ringSource ? lpbBasis(scn.params.ringSource) : 'distance rings from the last known point') : 'distance from the last known point';
-  const basis = scn.params?.segments ? `${basis0}, over the segments` : basis0;
+  const basis1 = scn.params?.walk ? `${basis0}, with distance measured as walking time over the terrain` : basis0;
+  const basis = scn.params?.segments ? `${basis1}, over the segments` : basis1;
   const moved = (from, to) => (pct(from) === pct(to) ? 'no change' : `${pct(from)} to ${pct(to)}`);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   return sectors.map((sector) => {
@@ -1522,6 +1525,32 @@ export async function setConsensus(projectKey, accountId, input) {
   });
   if (!r.current) throw new Error('This mission ended while the ratings were being saved. Nothing was changed.');
   return { set: true, at, shares };
+}
+
+/**
+ * Make a real mission's starting map follow walking time over the terrain, or go back to straight-line
+ * distance ({ off: true }). The mission page computes the walking minutes to each map cell from public
+ * elevation data (the server never fetches terrain) and sends them here; they are checked and stored
+ * with the mission. Like a consensus, it can be changed at any time before the person is found: the map
+ * is recomputed from the new starting map with every search, photo answer and report so far applied.
+ */
+export async function setTravelBasis(projectKey, accountId, input) {
+  const { mission } = await load(projectKey);
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.kind !== 'live') throw new Error('The training mission has a fixed starting map. Start a real mission to use walking time.');
+  if (mission.found) throw new Error('The person has been found; the starting map can no longer change.');
+  const off = input?.off === true;
+  const grid = scenarioOf(mission).grid;
+  const walk = off ? null : validateWalk(input, grid.rows * grid.cols);
+  const at = new Date().toISOString();
+  const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
+    if (latest.found) throw new Error('The person has been found; the starting map can no longer change.');
+    const { walk: _old, ...geo } = latest.geo;
+    const history = [...(latest.travelLog ?? []), { at, by: accountId, basis: off ? 'distance' : 'walk' }].slice(-20);
+    return { mission: { ...latest, geo: off ? geo : { ...geo, walk: { tenths: walk.tenths, setBy: accountId, setAt: at } }, travelLog: history } };
+  });
+  if (!r.current) throw new Error('This mission ended while the starting map was being changed. Nothing was changed.');
+  return { set: true, at, basis: off ? 'distance' : 'walk' };
 }
 
 /** How long a claim on a sweep wave lasts. Longer than creating one wave's issues takes. */
@@ -3290,6 +3319,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
     ADF.heading(2, 'Method and limits'),
     ADF.bullets([
       [jira.adf.text('The map starts from a prior that falls off with distance from the last known point and is updated with Bayes’ rule after every search that finds nobody: flown photo coverage, photo reviews that found no person, and team searches at their reported POD.')],
+      ...(scn.params?.walk ? [[jira.adf.text('The starting map measured distance from the last known point as walking time over the terrain (Tobler’s hiking function, off path, on public elevation data), not in a straight line. That is a model: it knows nothing of vegetation, water, injury or darkness.')]] : []),
       ...(scn.priorNote ? [[jira.adf.text(scn.priorNote)]] : []),
       ...(segmentMission
         ? [[jira.adf.text(`The segments are the ones drawn in the imported CalTopo or SARTopo file. The map works on cells about ${Math.round(map.grid.cellM)} m across, each counted in the segment that holds its centre, so a segment's edge on the map can be off by up to one cell. Ground outside every segment starts with no chance; it is part of the probability outside the mapped area.`)]]

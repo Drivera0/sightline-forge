@@ -4661,6 +4661,9 @@ html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
   color: var(--text-2);
   cursor: pointer;
 }
+.ring-switch button:disabled {
+  cursor: default;
+}
 .ring-switch button[aria-pressed='true'] {
   background: var(--card);
   color: var(--text);

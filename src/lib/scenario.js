@@ -5,6 +5,7 @@
  */
 
 import { lpbCategory, lpbRingsM } from './lpb.js';
+import { FLAT_WALK_M_PER_MIN } from './terrain.js';
 
 const M_PER_DEG_LAT = 111320;
 
@@ -370,7 +371,75 @@ function ringWeights(rings, n, cellM, lkpEastM, lkpSouthM = lkpEastM) {
   const weights = bands.map((b) => b.reduce((sum, v, k) => sum + v * density[k], 0));
   // The share of subjects the rings put on the map (1 when every ring fits).
   weights.mapped = crosses.some(Boolean) ? share.reduce((sum, sh, k) => sum + bandTotals[k] * density[k], 0) : 1;
+  // The mass each band holds on the map (for the walking-time version of the rings, see walkRingWeights).
+  weights.bandMass = share.map((sh, k) => bandTotals[k] * density[k]);
   return weights;
+}
+
+/** The most walking minutes accepted for a cell (100 hours), and the least of the map that must be reachable. */
+export const WALK_LIMITS = { maxMinutes: 6000, minReachableShare: 0.25 };
+
+/**
+ * Walking minutes from the last known point to each cell's centre, as the mission page computed them
+ * from the terrain (src/lib/terrain.js, walkingMinutes). One value per cell of the mission's grid, row
+ * by row from the north-west; null where the cell cannot be reached on foot (ground steeper than the
+ * model walks). Stored in tenths of a minute. Throws a plain-words error when the input is not usable.
+ */
+export function validateWalk(input, cells) {
+  const m = input?.minutes;
+  if (!Array.isArray(m) || m.length !== cells) throw new Error(`Walking times must be one value for each of the map's ${cells} cells. Reload the page and try again.`);
+  let reachable = 0;
+  const tenths = m.map((v) => {
+    if (v === null || v === undefined) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new Error('Walking times must be minutes of zero or more. Reload the page and try again.');
+    reachable++;
+    return Math.round(Math.min(n, WALK_LIMITS.maxMinutes) * 10);
+  });
+  if (reachable < cells * WALK_LIMITS.minReachableShare) {
+    throw new Error('Too little of this map can be reached on foot in the terrain model, so walking time would say little here. The starting map was left as it was.');
+  }
+  return { tenths };
+}
+
+/**
+ * Effective distance of each cell from the last known point when the starting map follows walking
+ * time: minutes × the speed on flat ground off path, so on flat ground it equals the straight-line
+ * distance and on steep ground it is longer. A cell that cannot be reached on foot is placed half as
+ * far again as the furthest reachable cell (never left out: the map never says a place is impossible).
+ * Returns null when no usable walking times are stored for this grid.
+ */
+export function walkDistances(walk, cells) {
+  const t = walk?.tenths;
+  if (!Array.isArray(t) || t.length !== cells) return null;
+  let far = 0;
+  for (const v of t) if (v !== null && v > far) far = v;
+  if (!(far > 0)) return null;
+  return t.map((v) => ((v === null ? far * 1.5 : v) / 10) * FLAT_WALK_M_PER_MIN);
+}
+
+/**
+ * Distance rings on walking time: each ring's band keeps the mass it holds on the map (weights.bandMass
+ * from ringWeights), but a cell belongs to the band its walking distance falls in, and a band's mass is
+ * spread evenly over its cells. A band with no cell passes its mass to the next band outward that has
+ * one (inward when none does), so the total on the map is unchanged.
+ */
+function walkRingWeights(weights, rings, dist) {
+  const bandOf = (d) => { let k = 0; while (k < rings.length && d > rings[k]) k++; return k; };
+  const band = dist.map(bandOf);
+  const count = new Array(rings.length + 1).fill(0);
+  band.forEach((k) => count[k]++);
+  const mass = [...weights.bandMass];
+  for (let k = 0; k < mass.length; k++) {
+    if (count[k] || !(mass[k] > 0)) continue;
+    let to = -1;
+    for (let j = k + 1; j < mass.length && to < 0; j++) if (count[j]) to = j;
+    for (let j = k - 1; j >= 0 && to < 0; j--) if (count[j]) to = j;
+    if (to >= 0) { mass[to] += mass[k]; mass[k] = 0; }
+  }
+  const out = band.map((k) => (count[k] ? mass[k] / count[k] : 0));
+  out.mapped = weights.mapped;
+  return out;
 }
 
 /**
@@ -422,8 +491,8 @@ export function validateConsensus(input, labels = gridLabels(LIMITS.sectorsPerSi
  * `sectorsPerSide` is stored with each real mission when it starts (see mission.startLive), so a
  * mission keeps its layout when the default changes. Missions started before it was stored used 4.
  */
-export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, consensus, segments, sectorsPerSide = LIMITS.sectorsPerSide }) {
-  if (Array.isArray(segments) && segments.length) return buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus });
+export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, consensus, segments, walk, sectorsPerSide = LIMITS.sectorsPerSide }) {
+  if (Array.isArray(segments) && segments.length) return buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus, walk });
   const n = LIMITS.cellsPerSide;
   const cellM = (2 * radiusM) / n;
   const originNW = {
@@ -432,12 +501,15 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
   };
   const grid = { originNW, cellM, rows: n, cols: n };
   const useRings = Array.isArray(rings) && rings.length === 4;
-  const raw = useRings ? ringWeights(rings, n, cellM, radiusM) : [];
+  // With walking times stored (see validateWalk), distance means walking distance over the terrain.
+  const walkM = walkDistances(walk, n * n);
+  let raw = useRings ? ringWeights(rings, n, cellM, radiusM) : [];
+  if (useRings && walkM) raw = walkRingWeights(raw, rings, walkM);
   for (let r = 0; !useRings && r < n; r++) {
     for (let c = 0; c < n; c++) {
       const east = (c + 0.5) * cellM - radiusM;
       const south = (r + 0.5) * cellM - radiusM;
-      raw.push(Math.exp(-Math.hypot(east, south) / priorScaleM));
+      raw.push(Math.exp(-(walkM ? walkM[r * n + c] : Math.hypot(east, south)) / priorScaleM));
     }
   }
   // Consensus: each sector holds its averaged share; inside a sector the cells keep the shape of the
@@ -459,7 +531,7 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
     grid,
     sectorsPerSide,
     prior: raw.map((v) => (v / total) * inside),
-    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}), ...(useRings && ringSource ? { ringSource } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
+    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}), ...(useRings && ringSource ? { ringSource } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}), ...(walkM ? { walk: true } : {}) },
   };
 }
 
@@ -514,7 +586,7 @@ function centreOf(geometry, cellIdx, originNW, cellM, n) {
  * 80 cells on a side, until every segment has at least 4 cells. The distance prior (or the rings)
  * from the last known point still shapes the chance inside and across segments.
  */
-function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus }) {
+function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus, walk }) {
   const segs = segments.map((s) => {
     const pts = polygonsOf(s.geometry).flatMap((p) => p[0]);
     const la = pts.map((c) => c[1]);
@@ -553,9 +625,11 @@ function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
   const lkpEast = (lon - grid.originNW.lon) * mPerDegLon(grid.originNW.lat);
   const lkpSouth = (grid.originNW.lat - lat) * M_PER_DEG_LAT;
   const useRings = Array.isArray(rings) && rings.length === 4;
+  const walkM = walkDistances(walk, n * n);
+  const ringShape = useRings ? ringWeights(rings, n, cellM, lkpEast, lkpSouth) : null;
   const shape = useRings
-    ? ringWeights(rings, n, cellM, lkpEast, lkpSouth)
-    : cellSector.map((_, i) => Math.exp(-Math.hypot((((i % n) + 0.5) * cellM) - lkpEast, ((Math.floor(i / n) + 0.5) * cellM) - lkpSouth) / priorScaleM));
+    ? walkM ? walkRingWeights(ringShape, rings, walkM) : ringShape
+    : cellSector.map((_, i) => Math.exp(-(walkM ? walkM[i] : Math.hypot((((i % n) + 0.5) * cellM) - lkpEast, ((Math.floor(i / n) + 0.5) * cellM) - lkpSouth)) / priorScaleM));
   let raw = shape.map((v, i) => (cellSector[i] ? v : 0));
   let total = raw.reduce((a, b) => a + b, 0);
   if (!(total > 0)) {
@@ -588,7 +662,7 @@ function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
     sectors,
     cellSector,
     prior: raw.map((v) => (v / total) * inside),
-    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM: side / 2, segments: true, ...(useRings ? { rings } : {}), ...(useRings && ringSource ? { ringSource } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
+    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM: side / 2, segments: true, ...(useRings ? { rings } : {}), ...(useRings && ringSource ? { ringSource } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) , ...(walkM ? { walk: true } : {}) },
   };
 }
 

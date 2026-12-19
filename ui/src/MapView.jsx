@@ -119,7 +119,7 @@ export default function MapView({
   plan = null,
   drained = null, // sector whose team result just landed: its badge is the one to notice
   ringMode = 'distance', // 'distance': rings in metres round the last known point; 'walk': walking-time outlines
-  onWalkReady = null, // told whether walking-time outlines exist for this map (terrain loaded)
+  onWalkReady = null, // given the walking minutes to each map cell once the terrain is loaded (null before)
 }) {
   // n: sectors per side of a grid mission; null for a mission started from segments (see `shapes`).
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
@@ -308,10 +308,24 @@ export default function MapView({
   // Walking time from the last known point over the terrain (Tobler's hiking function, off path).
   const walk = useMemo(() => (terrain ? walkOutlines(terrain, lx, ly) : null), [terrain, lx, ly]);
   const walkReady = Boolean(walk?.levels.length);
-  useEffect(() => {
-    onWalkReady?.(walkReady);
+  // Walking minutes to each map cell's centre (null where it cannot be reached on foot): what the
+  // server needs to make the starting map follow walking time (mission.setTravelBasis).
+  const cellMinutes = useMemo(() => {
+    if (!walkReady) return null;
+    const out = [];
+    for (let r = 0; r < grid.rows; r++) {
+      for (let c = 0; c < grid.cols; c++) {
+        const v = walkMinutesAt(walk, terrain.size, (c + 0.5) / grid.cols, (r + 0.5) / grid.rows);
+        out.push(v == null ? null : Math.round(v * 10) / 10);
+      }
+    }
+    return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [walkReady]);
+  }, [walk, walkReady, grid.rows, grid.cols]);
+  useEffect(() => {
+    onWalkReady?.(cellMinutes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cellMinutes]);
   const walkOn = ringMode === 'walk' && walkReady;
   const lines = shapes ? [] : Array.from({ length: n + 1 }, (_, k) => (k / n) * 1000);
   const hovered = tip?.kind === 'sector' ? tip.sector : hoverSector;

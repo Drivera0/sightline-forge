@@ -140,7 +140,7 @@ export default function App() {
   const [layer, setLayer] = useState('probability');
   const [liveOn, setLiveOn] = useState(false); // live updates subscribed (else the 10 second poll alone)
   const [ringMode, setRingMode] = useState('distance'); // rings round the last known point: metres or walking time
-  const [walkReady, setWalkReady] = useState(false);
+  const [walkReady, setWalkReady] = useState(null); // walking minutes to each map cell, once the terrain is loaded
   const [selSector, setSelSector] = useState(null);
   const [hoverSector, setHoverSector] = useState(null);
   const [selId, setSelId] = useState(null);
@@ -977,6 +977,36 @@ export default function App() {
                     aria-pressed={ringMode === 'walk'}
                     onClick={() => setRingMode('walk')}
                     title="How far an average walker gets from the last known point, off path, over this terrain (Tobler's hiking function). A model: it knows nothing of vegetation, water, injury or darkness."
+                  >
+                    walking time
+                  </button>
+                </span>
+              )}
+              {walkReady && data.kind === 'live' && !found && (
+                <span className="ring-switch" role="group" aria-label="What the starting map measures distance by">
+                  Starting map by:
+                  <button
+                    type="button"
+                    aria-pressed={!data.travel}
+                    disabled={!free || !data.travel}
+                    title="The starting map falls off with straight-line distance from where the person was last seen."
+                    onClick={async () => {
+                      if (await run('travel', () => call('setTravelBasis', { off: true }), false)) toast('The starting map is back on straight-line distance. Every search recorded so far still counts.');
+                    }}
+                  >
+                    distance
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={!!data.travel}
+                    disabled={!free || !!data.travel}
+                    title="Measure distance from where the person was last seen as walking time over this terrain, so ground that is slow to reach counts as further away. Every chance on the page is recomputed; searches recorded so far still count. A model (Tobler's hiking function, off path): it knows nothing of vegetation, water, injury or darkness."
+                    onClick={async () => {
+                      if (await run('travel', () => call('setTravelBasis', { minutes: walkReady }), false)) {
+                        setRingMode('walk');
+                        toast('The starting map now follows walking time over the terrain. Every search recorded so far still counts.');
+                      }
+                    }}
                   >
                     walking time
                   </button>
