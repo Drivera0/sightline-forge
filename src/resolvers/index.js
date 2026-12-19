@@ -100,6 +100,7 @@ resolver.define('availableSearchers', read(({ context }) => availableSearchers(p
 // ---------- mission page: writes ----------
 
 resolver.define('startTraining', write(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
+resolver.define('setConsensus', write(({ payload, context }) => mission.setConsensus(projectOf(context), context.accountId, payload ?? {})));
 resolver.define('startLive', write(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})));
 resolver.define('startSample', write(({ context }) => mission.startSample(projectOf(context), context.accountId)));
 // Where a sector's chance came from (the receipt): the same function the agent's reads use.
@@ -178,9 +179,12 @@ resolver.define(
     // team estimate (pod absent) the coverage POD alone is recorded.
     const effort = payload.spacingM != null && payload.sweepWidthM != null ? { spacingM: Number(payload.spacingM), sweepWidthM: Number(payload.sweepWidthM) } : null;
     const pod = payload.pod == null ? null : Number(payload.pod);
-    return mission.completeAssignment(projectKey, issueInProject(payload, projectKey), pod, context.accountId, undefined, { effort });
+    return mission.completeAssignment(projectKey, issueInProject(payload, projectKey), pod, context.accountId, undefined, { effort, debrief: debriefOf(payload) });
   }),
 );
+
+/** The team's optional debrief from a payload (completed, clues, notCovered); checked in mission.js. */
+const debriefOf = (payload) => ({ completed: payload?.completed, clues: payload?.clues, notCovered: payload?.notCovered });
 
 // ---------- issue panel ----------
 
@@ -191,7 +195,7 @@ resolver.define(
 );
 resolver.define(
   'completeAssignment',
-  write(({ payload, context }) => mission.completeAssignment(projectOf(context), issueOf(context), Number(payload.pod), context.accountId)),
+  write(({ payload, context }) => mission.completeAssignment(projectOf(context), issueOf(context), Number(payload.pod), context.accountId, undefined, { debrief: debriefOf(payload) })),
 );
 
 export const handler = resolver.getDefinitions();

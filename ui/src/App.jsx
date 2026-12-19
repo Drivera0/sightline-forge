@@ -154,6 +154,8 @@ export default function App() {
   const [importDlg, setImportDlg] = useState(null);
   const [photoDlg, setPhotoDlg] = useState(false); // "Analyse a photo" in a dialog (live mission, guided view)
   const [exportDlg, setExportDlg] = useState(null);
+  // Starting chances from the planners' consensus (real missions): { planners: [{ planner, scores }], error }
+  const [consensusDlg, setConsensusDlg] = useState(null);
   const [handover, setHandover] = useState(null);
   const [todo, setTodo] = useState(null); // next-steps list // { hours, data } shift handover // GeoJSON text of the mission for a map tool // { text, result }
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
@@ -430,7 +432,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || todo || confirmEnd || help || moreOpen), found: !!data?.found, reviewHidden: keyState.current?.reviewHidden ?? false };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || consensusDlg || handover || todo || confirmEnd || help || moreOpen), found: !!data?.found, reviewHidden: keyState.current?.reviewHidden ?? false };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -512,11 +514,12 @@ export default function App() {
    * Record a returned team's result. `pod` is the team's estimate (or null for effort only); `eff`
    * ({ spacingM, sweepWidthM }) adds the coverage cross-check, and the map then uses the lower POD.
    */
-  const recordPod = (s, pod, eff = null) =>
+  const recordPod = (s, pod, eff = null, debrief = null) =>
     run(`pod-${s.sector}`, async () => {
       setPlan(null);
       setShift(null);
-      await call('completeFromPage', { issueKey: s.assignment.issueKey, ...(pod != null ? { pod } : {}), ...(eff ?? {}) });
+      // debrief: the team's optional ICS 204 debrief (completed false, clues, notCovered), or null.
+      await call('completeFromPage', { issueKey: s.assignment.issueKey, ...(pod != null ? { pod } : {}), ...(eff ?? {}), ...(debrief ?? {}) });
     });
 
   /** The full to-do list from the server (it also flags teams out longer than expected). */
@@ -834,6 +837,9 @@ export default function App() {
     { label: 'Handover', onSelect: openHandover, disabled: !free, title: 'What changed in the last hours, for the next search manager' },
     { label: 'Export map', onSelect: () => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1)), title: 'Sectors with their chances and how well each was searched, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool' },
     ...(!found && !training ? [{ label: 'Import detections', onSelect: () => setImportDlg({ text: '', result: null }), title: "Add detections from any detector's output" }] : []),
+    ...(!found && !training
+      ? [{ label: 'Starting chances', onSelect: () => setConsensusDlg({ planners: [blankPlanner(data, 1)], error: null }), disabled: !free, title: "Set each sector's starting chance from your planners' ratings (consensus)" }]
+      : []),
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
     { sep: true },
@@ -1485,6 +1491,79 @@ export default function App() {
           </footer>
         </Dialog>
       )}
+      {consensusDlg && (
+        <Dialog title="Starting chances from your planners" onClose={() => setConsensusDlg(null)}>
+          <p className="hint">
+            Each planner rates every sector from 1 (least likely) to 9 (most likely), on their own, as on an ICS 215A worksheet. Sightline turns each planner's
+            ratings into shares and averages them (the Mattson consensus). Within a sector the chance still leans towards the last known point. Every search,
+            photo answer and report recorded so far is applied to the new starting chances, so nothing recorded is lost.
+          </p>
+          {data.consensus && (
+            <p className="hint">
+              Now set from {data.consensus.planners.length} planner{data.consensus.planners.length === 1 ? '' : 's'} ({data.consensus.planners.map((p) => p.planner).join(', ')}), set {ago(data.consensus.setAt)}.
+            </p>
+          )}
+          {consensusDlg.planners.map((pl, pi) => (
+            <fieldset key={pi} className="consensus-planner">
+              <legend>
+                <input
+                  aria-label={`Planner ${pi + 1} name`}
+                  placeholder={`Planner ${pi + 1}`}
+                  value={pl.planner}
+                  maxLength={40}
+                  onChange={(e) => setConsensusDlg((d) => ({ ...d, planners: d.planners.map((x, i) => (i === pi ? { ...x, planner: e.target.value } : x)) }))}
+                />
+                {consensusDlg.planners.length > 1 && (
+                  <Btn kind="ghost" onClick={() => setConsensusDlg((d) => ({ ...d, planners: d.planners.filter((_, i) => i !== pi) }))}>
+                    Remove
+                  </Btn>
+                )}
+              </legend>
+              <div className="consensus-grid">
+                {data.sectors.map(({ sector }) => (
+                  <label key={sector} title={sector}>
+                    <span>{sector}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={9}
+                      step={1}
+                      value={pl.scores[sector] ?? 5}
+                      onChange={(e) => setConsensusDlg((d) => ({ ...d, planners: d.planners.map((x, i) => (i === pi ? { ...x, scores: { ...x.scores, [sector]: e.target.value } } : x)) }))}
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ))}
+          {consensusDlg.error && <p className="hint load-error" role="alert">{consensusDlg.error}</p>}
+          <footer>
+            <Btn kind="ghost" onClick={() => setConsensusDlg(null)}>
+              Cancel
+            </Btn>
+            {consensusDlg.planners.length < 8 && (
+              <Btn onClick={() => setConsensusDlg((d) => ({ ...d, planners: [...d.planners, blankPlanner(data, d.planners.length + 1)] }))}>Add a planner</Btn>
+            )}
+            <Btn
+              kind="primary"
+              disabled={!free}
+              onClick={async () => {
+                try {
+                  const planners = consensusDlg.planners.map((p) => ({ planner: p.planner, scores: Object.fromEntries(Object.entries(p.scores).map(([k, v]) => [k, Number(v)])) }));
+                  await call('setConsensus', { planners });
+                  setConsensusDlg(null);
+                  refresh(false);
+                  toast(`Starting chances set from ${planners.length} planner${planners.length === 1 ? '' : 's'}.`);
+                } catch (e) {
+                  setConsensusDlg((d) => ({ ...d, error: e.message }));
+                }
+              }}
+            >
+              Use the average
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
       {exportDlg && (
         <Dialog title="Export the map for a map tool" onClose={() => setExportDlg(null)}>
           <p className="hint">
@@ -1639,3 +1718,7 @@ export default function App() {
   );
 }
 
+/** A planner row for the consensus dialog, every sector at the middle rating. */
+function blankPlanner(data, n) {
+  return { planner: '', scores: Object.fromEntries(data.sectors.map((s) => [s.sector, 5])), _n: n };
+}

@@ -145,7 +145,46 @@ function ringWeights(rings, n, cellM, radiusM) {
  * the person is outside the mapped area, which the app always shows. With distance rings, the shape
  * comes from the rings instead (see ringWeights) and priorScaleM is not used for the prior.
  */
-export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings }) {
+/** Sector labels of a square grid: A1 .. D4 for 4 per side. */
+export function gridLabels(sectorsPerSide) {
+  const labels = [];
+  for (let r = 0; r < sectorsPerSide; r++) for (let c = 0; c < sectorsPerSide; c++) labels.push(String.fromCharCode(65 + r) + String(c + 1));
+  return labels;
+}
+
+/**
+ * Consensus starting chances (the Mattson consensus): each planner rates every sector from 1 (least
+ * likely) to 9 (most likely), as on an ICS 215A worksheet. Each planner's ratings become shares of
+ * the mapped area, and the shares are averaged over the planners. No sector can be rated 0: a sector
+ * with no chance at the start could never gain one, whatever the searches show. Throws a readable error.
+ * Returns { planners: [{ planner, scores }], shares: { A1: 0.0.. } } with shares summing to 1.
+ */
+export function validateConsensus(input, labels = gridLabels(LIMITS.sectorsPerSide)) {
+  const list = Array.isArray(input?.planners) ? input.planners : null;
+  if (!list || list.length < 1) throw new Error("Add at least one planner's ratings.");
+  if (list.length > 8) throw new Error('Use at most 8 planners.');
+  const names = new Set();
+  const planners = list.map((p, i) => {
+    const planner = String(p?.planner ?? '').trim().slice(0, 40) || `Planner ${i + 1}`;
+    if (names.has(planner.toLowerCase())) throw new Error(`Two planners are both called "${planner}". Give each a different name.`);
+    names.add(planner.toLowerCase());
+    const scores = {};
+    for (const l of labels) {
+      const v = Number(p?.scores?.[l]);
+      if (!Number.isInteger(v) || v < 1 || v > 9) throw new Error(`${planner}: rate sector ${l} from 1 (least likely) to 9 (most likely).`);
+      scores[l] = v;
+    }
+    return { planner, scores };
+  });
+  const shares = Object.fromEntries(labels.map((l) => [l, 0]));
+  for (const { scores } of planners) {
+    const total = labels.reduce((a, l) => a + scores[l], 0);
+    for (const l of labels) shares[l] += scores[l] / total / planners.length;
+  }
+  return { planners, shares };
+}
+
+export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, consensus }) {
   const n = LIMITS.cellsPerSide;
   const cellM = (2 * radiusM) / n;
   const originNW = {
@@ -162,6 +201,16 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings }) {
       raw.push(Math.exp(-Math.hypot(east, south) / priorScaleM));
     }
   }
+  // Consensus: each sector holds its averaged share; inside a sector the cells keep the shape of the
+  // distance prior, so the chance still leans towards the last known point within each sector.
+  const shares = consensus?.shares;
+  if (shares) {
+    const sps = LIMITS.sectorsPerSide;
+    const secOf = (i) => String.fromCharCode(65 + Math.floor((Math.floor(i / n) * sps) / n)) + String(Math.floor(((i % n) * sps) / n) + 1);
+    const sums = {};
+    raw.forEach((v, i) => { sums[secOf(i)] = (sums[secOf(i)] ?? 0) + v; });
+    for (let i = 0; i < raw.length; i++) raw[i] = sums[secOf(i)] > 0 ? (raw[i] / sums[secOf(i)]) * (shares[secOf(i)] ?? 0) : 0;
+  }
   const total = raw.reduce((a, b) => a + b, 0);
   const inside = 1 - LIMITS.outsidePrior;
   return {
@@ -170,7 +219,7 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings }) {
     grid,
     sectorsPerSide: LIMITS.sectorsPerSide,
     prior: raw.map((v) => (v / total) * inside),
-    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}) },
+    params: { reviewPod: 0.9, podCap: 0.95, outsidePrior: LIMITS.outsidePrior, priorScaleM, radiusM, ...(useRings ? { rings } : {}), ...(shares ? { consensus: { planners: consensus.planners.length } } : {}) },
   };
 }
 

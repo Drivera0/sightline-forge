@@ -367,10 +367,19 @@ function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
 
 /**
  * Record a returned team's result: the 30/50/70/90 buttons and the spacing cross-check. Used in the
- * sector inspector and in "Needs you now". `onRecord(sector, pod | null, effort | null)`.
+ * sector inspector and in "Needs you now". `onRecord(sector, pod | null, effort | null, debrief | null)`.
+ * The debrief (ICS 204: incomplete search, clues found, not covered or hazards) is optional; left
+ * empty, debrief is null and the buttons record exactly what they always did.
  */
 export function PodRecorder({ s, busy, free, onRecord, prompt }) {
   const [effort, setEffort] = useState(null);
+  const [incomplete, setIncomplete] = useState(false);
+  const [clues, setClues] = useState('');
+  const [notCovered, setNotCovered] = useState('');
+  const debrief =
+    incomplete || clues.trim() || notCovered.trim()
+      ? { ...(incomplete ? { completed: false } : {}), ...(clues.trim() ? { clues: clues.trim() } : {}), ...(notCovered.trim() ? { notCovered: notCovered.trim() } : {}) }
+      : null;
   let check = null; // the typed effort, when both numbers are valid
   try {
     if (effort?.s && effort?.w) check = { spacingM: Number(effort.s), sweepWidthM: Number(effort.w), ...podFromEffort({ spacingM: effort.s, sweepWidthM: effort.w }) };
@@ -386,13 +395,21 @@ export function PodRecorder({ s, busy, free, onRecord, prompt }) {
           key={pod}
           busy={busy === `pod-${s.sector}`}
           disabled={!free}
-          onClick={() => onRecord(s, pod, eff)}
+          onClick={() => onRecord(s, pod, eff, debrief)}
           title={check ? `Team estimate ${pct(pod)}; with the coverage figure the map uses ${pct(Math.min(pod, check.pod))}, the lower of the two` : `Record that ${s.sector} was searched ${pct(pod)} thoroughly (POD)`}
         >
           {pct(pod)}
         </Btn>
       ))}
-      <EffortPod effort={effort} setEffort={setEffort} check={check} onRecord={() => onRecord(s, null, eff)} disabled={!free} />
+      <EffortPod effort={effort} setEffort={setEffort} check={check} onRecord={() => onRecord(s, null, eff, debrief)} disabled={!free} />
+      <div className="debrief">
+        <label>
+          <input type="checkbox" checked={incomplete} onChange={(e) => setIncomplete(e.target.checked)} disabled={!free} /> Incomplete search
+        </label>
+        <input type="text" maxLength={500} value={clues} onChange={(e) => setClues(e.target.value)} placeholder="Clues found" aria-label="Clues found" title="Optional. Report each clue with Report a sighting so it becomes its own issue." disabled={!free} />
+        <input type="text" maxLength={500} value={notCovered} onChange={(e) => setNotCovered(e.target.value)} placeholder="Not covered or hazards" aria-label="Not covered or hazards" title="Optional: parts of the sector not searched, and hazards" disabled={!free} />
+        {incomplete && <span className="hint">Incomplete: record the POD for the part they searched.</span>}
+      </div>
     </div>
   );
 }

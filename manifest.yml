@@ -68,6 +68,8 @@ modules:
         - When a team is back and the user says how thoroughly it searched (for example "team 2 is back,
           B2 at 70%"), use record-search-result with the sector and the POD (30, 50, 70 or 90). If the
           user gives another value, ask which of those four is closest. Then say how the map moved.
+          If the team also says it did not finish the sector, found clues, or names areas not covered or
+          hazards, pass completed false, clues or notCovered in the team's words. Never invent them.
         - When the user asks for a team briefing ("brief team 2 for B3", or "brief this team" on an
           assignment issue), use brief-team and give its radioBriefing, then the items to check first.
         - When the user asks what to do, what needs doing, or "what's next", use get-next-steps and go
@@ -428,6 +430,21 @@ modules:
           type: number
           required: false
           description: Effective sweep width in metres for this terrain and subject, given with the track spacing.
+        completed:
+          title: Search completed
+          type: boolean
+          required: false
+          description: "Team debrief: false if the team did not search the whole sector (the POD is then for the part they searched). Leave empty when they completed it or did not say."
+        clues:
+          title: Clues found
+          type: string
+          required: false
+          description: "Team debrief: clues the team found, in their words, at most 500 characters. Each clue should also be filed with report-sighting. Leave empty if none were reported."
+        notCovered:
+          title: Not covered or hazards
+          type: string
+          required: false
+          description: "Team debrief: parts of the sector not searched, and hazards, in the team's words, at most 500 characters. Leave empty if none were reported."
     - key: brief-team
       name: Brief a search team
       function: brief-team-fn

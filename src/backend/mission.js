@@ -37,7 +37,7 @@ import { fragility, groupFragility, cheapestSearch, questionsThatChangeThePlan, 
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
-import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
+import { buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 import { readHeldBack, heldBackKey } from './heldback.js';
@@ -314,9 +314,51 @@ const podNoteSuffix = (a) => {
   const n = podNote(a ? { pod: a.pod, ...crossCheckOf(a) } : null);
   return n ? ` (${n})` : '';
 };
+/** The longest clues or not-covered text a team's debrief can hold. */
+export const DEBRIEF_TEXT_MAX = 500;
+/**
+ * A team's debrief when its result is recorded (the debrief half of the ICS 204): whether the search
+ * was completed, clues found, and areas not covered or hazards. All optional; `completed` defaults to
+ * true. Text is trimmed and its whitespace runs collapsed. Returns null when nothing beyond the
+ * default was given, so a plain POD click stores exactly what it always did. An incomplete search
+ * still counts with the POD the team gives for the part it searched.
+ */
+export function normalizeDebrief({ completed, clues, notCovered } = {}) {
+  const text = (v, label) => {
+    if (v == null) return '';
+    if (typeof v !== 'string') throw new Error(`${label} must be text.`);
+    const t = v.replace(/\s+/g, ' ').trim();
+    if (t.length > DEBRIEF_TEXT_MAX) throw new Error(`${label} must be at most ${DEBRIEF_TEXT_MAX} characters (${t.length} given).`);
+    return t;
+  };
+  let done = true;
+  if (completed != null && completed !== '') {
+    const c = typeof completed === 'string' ? completed.trim().toLowerCase() : completed;
+    if (c === true || c === 'true') done = true;
+    else if (c === false || c === 'false') done = false;
+    else throw new Error('completed must be true or false.');
+  }
+  const cl = text(clues, 'Clues found');
+  const nc = text(notCovered, 'Not covered or hazards');
+  if (done && !cl && !nc) return null;
+  return { completed: done, ...(cl ? { clues: cl } : {}), ...(nc ? { notCovered: nc } : {}) };
+}
+const endStop = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
+/** "Incomplete search: the POD covers only the part searched. Clues found: ... Not covered or hazards: ...", or "". */
+export function debriefText(d) {
+  if (!d) return '';
+  return [
+    d.completed === false ? 'Incomplete search: the POD covers only the part searched.' : '',
+    d.clues ? `Clues found: ${endStop(d.clues)}` : '',
+    d.notCovered ? `Not covered or hazards: ${endStop(d.notCovered)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+const debriefOf = (a) => (a?.debrief ? { debrief: a.debrief } : {});
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
-  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
+  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...debriefOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
   return [...(a.earlier ?? []), ...current].filter((x) => x.pod > 0);
 }
 /** Every team sent to a sector, oldest first: who assigned it, when, and through what. */
@@ -466,7 +508,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     ...detections.filter((d) => d.decidedAt).map((d) => ({ at: d.decidedAt, by: d.decidedBy, what: `${d.id} ${d.decision}${channelNote(d.decidedVia)}`, issueKey: d.issueKey })),
     ...Object.entries(assignments).flatMap(([s, a]) => [
       ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (asked through the Search Coordinator in Rovo, approved in Rovo)' : x.via === 'mcp' ? channelNote('mcp') : ''}`, issueKey: x.issueKey })),
-      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}`, issueKey: x.issueKey })),
+      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}${x.debrief ? `. Debrief: ${debriefText(x.debrief)}` : ''}`, issueKey: x.issueKey })),
       ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} recalled after the person was found${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
     ]),
     ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: `After-action report written${channelNote(mission.report.via)}`, issueKey: mission.report.issueKey }] : []),
@@ -655,6 +697,8 @@ export async function getMission(projectKey, { release = true } = {}) {
     simulatedPath: !!scn.simulatedPath,
     attribution: scn.kind === 'training' ? scn.attribution : null,
     lkp: scn.lkp,
+    // A real mission's consensus starting chances, if the planners set them: who rated, who set it and when.
+    consensus: mission.geo?.consensus ? { planners: mission.geo.consensus.planners, setBy: mission.geo.consensus.setBy, setAt: mission.geo.consensus.setAt } : null,
     areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2,
     startedAt: mission.startedAt,
     // Set once someone marks the person found; null while the search is still on.
@@ -770,6 +814,7 @@ export async function getIssueView(projectKey, issueKey) {
       pod: searched ? x.pod : null,
       ...(searched ? crossCheckOf(x) : {}),
       podNote: searched ? podNote({ pod: x.pod, ...crossCheckOf(x) }) : null,
+      ...(searched ? debriefOf(x) : {}),
       searchedBy: x.searchedBy ?? null,
       searchedAt: x.searchedAt ?? null,
       coverage: s.coverage[prop.sector],
@@ -789,6 +834,7 @@ export async function getIssueView(projectKey, issueKey) {
       pod: a.pod ?? null,
       ...(a.status === 'searched' ? crossCheckOf(a) : {}),
       podNote: a.status === 'searched' ? podNote({ pod: a.pod, ...crossCheckOf(a) }) : null,
+      ...(a.status === 'searched' ? debriefOf(a) : {}),
       searchedBy: a.searchedBy ?? null,
       searchedAt: a.searchedAt ?? null,
       coverage: s.coverage[prop.sector],
@@ -1060,7 +1106,7 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
     return step;
   });
 
-  const basis = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.rings ? 'distance rings from the last known point' : 'distance from the last known point';
+  const basis = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.consensus ? `consensus of ${scn.params.consensus.planners} planner${scn.params.consensus.planners === 1 ? '' : 's'}, distance from the last known point within each sector` : scn.params?.rings ? 'distance rings from the last known point' : 'distance from the last known point';
   const moved = (from, to) => (pct(from) === pct(to) ? 'no change' : `${pct(from)} to ${pct(to)}`);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   return sectors.map((sector) => {
@@ -1377,6 +1423,28 @@ export async function startLive(projectKey, accountId, input) {
   const geo = validateMissionInput(input);
   await startMission(projectKey, accountId, { kind: 'live', name: geo.name, geo });
   return { started: true };
+}
+
+/**
+ * Set a real mission's starting chances from the planners' consensus (see validateConsensus). Can be
+ * set again later, for example at a new operational period: the map is recomputed from the new
+ * starting chances with every search, photo answer and report recorded so far applied to it, so
+ * nothing recorded is lost. Who set it, when, and each planner's ratings stay on the mission record.
+ */
+export async function setConsensus(projectKey, accountId, input) {
+  const { mission } = await load(projectKey);
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.kind !== 'live') throw new Error('The training mission has fixed starting chances. Start a real mission to use a consensus.');
+  if (mission.found) throw new Error('The person has been found; the starting chances can no longer change.');
+  const { planners, shares } = validateConsensus(input, sectorLabels(scenarioOf(mission).sectorsPerSide));
+  const at = new Date().toISOString();
+  const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
+    if (latest.found) throw new Error('The person has been found; the starting chances can no longer change.');
+    const history = [...(latest.consensusLog ?? []), { at, by: accountId, planners: planners.map((p) => p.planner) }].slice(-20);
+    return { mission: { ...latest, geo: { ...latest.geo, consensus: { planners, shares, setBy: accountId, setAt: at } }, consensusLog: history } };
+  });
+  if (!r.current) throw new Error('This mission ended while the ratings were being saved. Nothing was changed.');
+  return { set: true, at, shares };
 }
 
 /** How long a claim on a sweep wave lasts. Longer than creating one wave's issues takes. */
@@ -1885,6 +1953,17 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
             ['Report back', 'Record how thoroughly the team searched (30, 50, 70 or 90% POD) in the Sightline panel on this issue, or tell the Search Coordinator in Rovo. Do not report a sector as empty: report the POD.'],
           ],
         ),
+        // The debrief half of the ICS 204: what the team reports on return. Recorded with the POD.
+        ADF.heading(3, 'Debrief (on return)'),
+        ADF.table(
+          ['Report', 'How'],
+          [
+            ['Completed or incomplete', 'Say whether the whole sector was searched. Incomplete: record the POD for the part they searched.'],
+            ['How thoroughly searched', 'POD 30, 50, 70 or 90%.'],
+            ['Clues found', 'List them with the result, and report each one with Report a sighting so it becomes its own issue.'],
+            ['Areas not covered or hazards', 'Parts of the sector not searched, and any hazards for the next team.'],
+          ],
+        ),
       ],
     },
   });
@@ -1894,7 +1973,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const earlier = existing
     ? [
         ...(existing.earlier ?? []),
-        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
+        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), ...debriefOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
       ]
     : [];
   // Stored under the mission lock, only while this mission is still running (see recordNewIssue).
@@ -2856,9 +2935,11 @@ export async function resolveAssignment(projectKey, ref) {
  * the record is read back after it is written, so only the writer whose result id is stored posts the
  * Jira comment and moves the issue. The other gets "already recorded" and nothing is posted twice.
  */
-export async function completeAssignment(projectKey, issueKey, pod, accountId, via, { effort = null } = {}) {
+export async function completeAssignment(projectKey, issueKey, pod, accountId, via, { effort = null, debrief = null } = {}) {
   const teamGiven = pod != null && pod !== '' && !(effort && !(Number(pod) > 0));
   if (teamGiven && !POD_CHOICES.includes(pod)) throw new Error(`POD must be one of ${POD_CHOICES.join(', ')}`);
+  // The optional debrief (completed, clues, not covered) is checked before anything is claimed or written.
+  debrief = normalizeDebrief(debrief ?? {});
   const prop = await jira.getIssueProperty(issueKey, PROPERTY);
   if (prop?.kind !== 'assignment') throw new Error('This issue is not a Sightline assignment.');
   const key = asgKey(projectKey, prop.sector);
@@ -2867,14 +2948,14 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   const token = await takeClaim(claimKey, ASSIGN_CLAIM_MS);
   if (!token) throw new Error(busyMsg);
   try {
-    return await completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, teamGiven, prop, key, token });
+    return await completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, debrief, teamGiven, prop, key, token });
   } finally {
     // The claim expires on its own; a failed cleanup must not turn a recorded result into an error.
     await dropClaim(claimKey, token);
   }
 }
 
-async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, teamGiven, prop, key, token }) {
+async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, via, { effort, debrief, teamGiven, prop, key, token }) {
   const a = await kvs.get(key);
   const current = await kvs.get(missionKey(projectKey));
   if (current && a && !issueInMission(current, prop, a, issueKey)) throw new Error(EARLIER_MISSION_MESSAGE);
@@ -2891,7 +2972,7 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
   const w = await inMission(projectKey, missionIdOf(current), async () => {
     const now = await kvs.get(key);
     if (!now || now.issueKey !== issueKey || !isTeamOut(now)) return { stale: now?.status ?? 'gone' };
-    await kvs.set(key, { ...now, status: 'searched', pod, ...cross, searchedBy: accountId, searchedAt: at, resultId: token, ...(via ? { searchedVia: via } : {}) });
+    await kvs.set(key, { ...now, status: 'searched', pod, ...cross, ...(debrief ? { debrief } : {}), searchedBy: accountId, searchedAt: at, resultId: token, ...(via ? { searchedVia: via } : {}) });
     return {};
   });
   if (!w.current) throw new Error('This assignment belongs to a mission that has ended or was reset.');
@@ -2908,6 +2989,15 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
             ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
             jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${podNoteSuffix({ pod, ...cross })}${via === 'rovo' || via === 'mcp' ? viaPhrase(via) : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
           ),
+          // The team's debrief, when one was given (ICS 204: completed or not, clues, areas not covered).
+          ...(debrief
+            ? [
+                jira.adf.p(
+                  jira.adf.strong('Team debrief: '),
+                  jira.adf.text(`${debriefText(debrief)}${debrief.clues ? ' Report each clue with Report a sighting so it becomes its own issue.' : ''}`),
+                ),
+              ]
+            : []),
         ]),
     jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished
   ]);
@@ -2995,7 +3085,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
         sec,
         pct(poa[sec]),
         pct(coverage[sec]),
-        assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}${podNoteSuffix(assignments[sec])}` : assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
+        assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}${podNoteSuffix(assignments[sec])}${assignments[sec].debrief ? `. Debrief: ${debriefText(assignments[sec].debrief)}` : ''}` :assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
       ]),
     ),
     ADF.heading(2, 'Confirmed sightings and credible leads'),

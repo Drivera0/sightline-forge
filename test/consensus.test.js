@@ -1,0 +1,85 @@
+/**
+ * Consensus starting chances (the Mattson consensus) on a real mission: each planner rates every
+ * sector 1-9, the ratings become shares and are averaged, and the map is recomputed from them with
+ * every recorded search still applied.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { install } from "./helpers/fake-forge.js";
+import * as mission from "../src/backend/mission.js";
+import { SAMPLE } from "../src/lib/sample-mission.js";
+import { validateConsensus, gridLabels, buildScenario, validateMissionInput } from "../src/lib/scenario.js";
+
+console.error = () => {};
+console.warn = () => {};
+
+const ME = "user-1";
+const LABELS = gridLabels(4);
+const flat = (v = 5) => Object.fromEntries(LABELS.map((l) => [l, v]));
+
+test("ratings become shares that are averaged over planners and sum to 1", () => {
+  const a = { planner: "Ana", scores: { ...flat(1), A1: 9 } };
+  const b = { planner: "Ben", scores: flat(5) };
+  const { planners, shares } = validateConsensus({ planners: [a, b] });
+  assert.equal(planners.length, 2);
+  const sum = Object.values(shares).reduce((x, y) => x + y, 0);
+  assert.ok(Math.abs(sum - 1) < 1e-9);
+  // Ana gives A1 9/24, Ben 1/16; the average.
+  assert.ok(Math.abs(shares.A1 - (9 / 24 + 1 / 16) / 2) < 1e-9);
+  assert.ok(shares.A1 > shares.B2);
+});
+
+test("bad ratings are refused with a readable reason", () => {
+  assert.throws(() => validateConsensus({ planners: [] }), /at least one planner/);
+  assert.throws(() => validateConsensus({ planners: [{ planner: "Ana", scores: { ...flat(), C3: 0 } }] }), /Ana: rate sector C3 from 1/);
+  assert.throws(() => validateConsensus({ planners: [{ planner: "Ana", scores: { ...flat(), C3: 10 } }] }), /C3/);
+  assert.throws(() => validateConsensus({ planners: [{ planner: "Ana", scores: flat() }, { planner: "ana", scores: flat() }] }), /different name/);
+  assert.throws(() => validateConsensus({ planners: Array.from({ length: 9 }, (_, i) => ({ planner: `P${i}`, scores: flat() })) }), /at most 8/);
+});
+
+test("the prior holds each sector's share and still sums to the mapped mass", () => {
+  const geo = validateMissionInput(SAMPLE.form);
+  const { planners, shares } = validateConsensus({ planners: [{ planner: "Ana", scores: { ...flat(2), D4: 9 } }] });
+  const scn = buildScenario({ ...geo, consensus: { planners, shares } });
+  const total = scn.prior.reduce((x, y) => x + y, 0);
+  assert.ok(Math.abs(total - (1 - scn.params.outsidePrior)) < 1e-9);
+  assert.equal(scn.params.consensus.planners, 1);
+  // Sector D4 (bottom-right block of cells) holds its share of the mapped mass.
+  const n = scn.grid.rows;
+  let d4 = 0;
+  for (let i = 0; i < scn.prior.length; i++) if (Math.floor(i / n) >= (3 * n) / 4 && i % n >= (3 * n) / 4) d4 += scn.prior[i];
+  assert.ok(Math.abs(d4 - shares.D4 * (1 - scn.params.outsidePrior)) < 1e-9);
+  // Without a consensus the prior is unchanged.
+  assert.deepEqual(buildScenario(geo).prior, buildScenario({ ...geo }).prior);
+});
+
+test("setConsensus breaks the starting tie, keeps recorded searches and is refused on training", async () => {
+  const site = install("CNS");
+  const P = site.projectKey;
+  await mission.startLive(P, ME, SAMPLE.form);
+  const before = await mission.getMission(P);
+  const top = [...before.sectors].sort((a, b) => b.poa - a.poa);
+  assert.ok(Math.abs(top[0].poa - top[1].poa) < 1e-9, "a fresh grid mission opens with tied sectors");
+
+  // A team searches A1 first; the search must still count after the consensus is set.
+  const a = await mission.createAssignment(P, "A1", ME, "page");
+  await mission.completeAssignment(P, a.issueKey, 0.7, ME, "page");
+
+  const out = await mission.setConsensus(P, ME, { planners: [{ planner: "Ana", scores: { ...flat(3), B2: 9 } }, { planner: "Ben", scores: { ...flat(3), B2: 8, C3: 6 } }] });
+  assert.equal(out.set, true);
+  const after = await mission.getMission(P);
+  const ranked = [...after.sectors].sort((x, y) => y.poa - x.poa);
+  assert.equal(ranked[0].sector, "B2");
+  assert.ok(ranked[0].poa - ranked[1].poa > 0.01, "no tie after the consensus");
+  assert.equal(after.consensus.planners.length, 2);
+  assert.equal(after.consensus.setBy, ME);
+  const a1 = after.sectors.find((s) => s.sector === "A1");
+  assert.ok(a1.coverage > 0.6, "A1's recorded search still counts");
+
+  const rec = await mission.receipt(P, "B2");
+  assert.match(JSON.stringify(rec), /consensus of 2 planners/);
+
+  const t = install("CNT");
+  await mission.startTraining(t.projectKey, ME);
+  await assert.rejects(() => mission.setConsensus(t.projectKey, ME, { planners: [{ planner: "Ana", scores: flat() }] }), /training mission/);
+});

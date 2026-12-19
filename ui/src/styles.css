@@ -2476,6 +2476,34 @@ button.linklike:disabled {
   flex-basis: 100%;
 }
 
+/* ---------- team debrief (ICS 204) next to the POD buttons ---------- */
+.debrief {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  font-size: 12.5px;
+  flex-basis: 100%;
+}
+.debrief label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.debrief input[type='text'] {
+  flex: 1 1 140px;
+  min-width: 120px;
+  padding: 3px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--text);
+}
+.debrief .hint {
+  flex-basis: 100%;
+}
+
 /* ======================================================================
  * Mission page layout (redesign): header status line, More menu, quick
  * start strip, rail (Needs you now / Review / Search next), tabbed cards.
@@ -4365,3 +4393,12 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 .plan-insights > header button {
   white-space: nowrap;
 }
+
+/* Starting chances from the planners' consensus: one fieldset per planner, a 1-9 box per sector. */
+.consensus-planner { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px 10px; margin: 0 0 10px; }
+.consensus-planner legend { display: flex; gap: 8px; align-items: center; padding: 0 4px; }
+.consensus-planner legend input { width: 14em; }
+.consensus-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.5em, 1fr)); gap: 6px; }
+.consensus-grid label { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.consensus-grid label span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.consensus-grid input { width: 3.2em; }

@@ -6,14 +6,17 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Button,
   ButtonGroup,
+  Checkbox,
   Image,
   Inline,
+  Label,
   Lozenge,
   SectionMessage,
   Spinner,
   Stack,
   Strong,
   Text,
+  Textfield,
   User,
 } from '@forge/react';
 import { invoke, rovo } from '@forge/bridge';
@@ -174,7 +177,37 @@ const Detection = ({ view, busy, act }) => {
   );
 };
 
-const Assignment = ({ view, busy, act }) => (
+/**
+ * The team's optional debrief, sent with the POD only when filled in: an incomplete search, clues
+ * found, areas not covered or hazards. Empty fields leave the POD buttons doing what they always did.
+ */
+const debriefPayload = ({ incomplete, clues, notCovered }) => ({
+  ...(incomplete ? { completed: false } : {}),
+  ...(clues.trim() ? { clues: clues.trim() } : {}),
+  ...(notCovered.trim() ? { notCovered: notCovered.trim() } : {}),
+});
+
+const Debrief = ({ debrief }) => (
+  <Stack space="space.050">
+    {debrief.completed === false && <Text>Incomplete search: the POD covers only the part searched.</Text>}
+    {debrief.clues && (
+      <Text>
+        <Strong>Clues found:</Strong> {debrief.clues}
+      </Text>
+    )}
+    {debrief.notCovered && (
+      <Text>
+        <Strong>Not covered or hazards:</Strong> {debrief.notCovered}
+      </Text>
+    )}
+  </Stack>
+);
+
+const Assignment = ({ view, busy, act }) => {
+  const [incomplete, setIncomplete] = useState(false);
+  const [clues, setClues] = useState('');
+  const [notCovered, setNotCovered] = useState('');
+  return (
   <Stack space="space.150">
     <Inline space="space.100" alignBlock="center">
       <Strong>Search sector {view.sector}</Strong>
@@ -191,6 +224,7 @@ const Assignment = ({ view, busy, act }) => (
       Now: {pct(view.poa)} chance the person is in {view.sector}; searched so far to {pct(view.coverage)} POD.
     </Text>
     {view.status === 'searched' && view.podNote && <Text>{view.podNote}</Text>}
+    {view.status === 'searched' && view.debrief && <Debrief debrief={view.debrief} />}
     {view.status !== 'searched' && view.status !== 'recalled' && (
       <AskCoordinator label="Brief this team" prompt={`Brief the team for sector ${view.sector}.`} />
     )}
@@ -206,11 +240,18 @@ const Assignment = ({ view, busy, act }) => (
         <Text>When the team reports back with nobody found, record how thoroughly they searched:</Text>
         <ButtonGroup>
           {view.podChoices.map((p) => (
-            <Button key={p} isLoading={busy === String(p)} isDisabled={!!busy} onClick={() => act(String(p), 'completeAssignment', { pod: p })}>
+            <Button key={p} isLoading={busy === String(p)} isDisabled={!!busy} onClick={() => act(String(p), 'completeAssignment', { pod: p, ...debriefPayload({ incomplete, clues, notCovered }) })}>
               {`Searched at ${Math.round(p * 100)}% POD`}
             </Button>
           ))}
         </ButtonGroup>
+        <Checkbox label="Incomplete search" name="incomplete" isChecked={incomplete} isDisabled={!!busy} onChange={(e) => setIncomplete(!!e?.target?.checked)} />
+        {incomplete && <Text>Incomplete: record the POD for the part they searched.</Text>}
+        <Label labelFor="sightline-clues">Clues found</Label>
+        <Textfield id="sightline-clues" name="clues" maxLength={500} isDisabled={!!busy} value={clues} onChange={(e) => setClues(e?.target?.value ?? '')} />
+        <Label labelFor="sightline-not-covered">Not covered or hazards</Label>
+        <Textfield id="sightline-not-covered" name="notCovered" maxLength={500} isDisabled={!!busy} value={notCovered} onChange={(e) => setNotCovered(e?.target?.value ?? '')} />
+        <Text>Optional. Fill these in before clicking the POD. Report each clue with Report a sighting so it becomes its own issue.</Text>
         <Text>The map then moves probability to other sectors. The sector is never declared empty.</Text>
       </Stack>
     ) : (
@@ -223,7 +264,8 @@ const Assignment = ({ view, busy, act }) => (
       )
     )}
   </Stack>
-);
+  );
+};
 
 ForgeReconciler.render(
   <React.StrictMode>

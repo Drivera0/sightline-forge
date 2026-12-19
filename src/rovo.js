@@ -212,7 +212,9 @@ const recordSearchResultVia = (via) =>
     if (pod == null && !effort) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
     const before = await mission.getMission(projectKey);
     const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector || payload?.context?.jira?.issueKey);
-    const view = await mission.completeAssignment(projectKey, issueKey, pod, accountId, via, effort ? { effort } : {});
+    // The team's optional debrief (ICS 204): completed (default true), clues and areas not covered.
+    const debrief = mission.normalizeDebrief({ completed: payload.completed, clues: payload.clues, notCovered: payload.notCovered });
+    const view = await mission.completeAssignment(projectKey, issueKey, pod, accountId, via, { ...(effort ? { effort } : {}), ...(debrief ? { debrief } : {}) });
     const after = await mission.getMission(projectKey);
     const poaOf = (m, sec) => m?.sectors?.find?.((x) => x.sector === sec)?.poa ?? null;
     const pc = (x) => (x == null ? null : `${Math.round(x * 1000) / 10}%`);
@@ -237,7 +239,8 @@ const recordSearchResultVia = (via) =>
             reason: r.reason,
           })),
       useOnlyTheseNumbers: 'Quote the figures above as given. Do not estimate distances or percentages that are not in this result.',
-      message: `Recorded sector ${sector} as searched at ${pc(view?.pod ?? pod)} POD on ${issueKey}. Nobody was found there; the sector is not declared empty.`,
+      ...(debrief ? { debrief } : {}),
+      message: `Recorded sector ${sector} as searched at ${pc(view?.pod ?? pod)} POD on ${issueKey}. Nobody was found there; the sector is not declared empty.${debrief ? ` Debrief recorded: ${mission.debriefText(debrief)}` : ''}${debrief?.clues ? ' Offer to file each clue with report-sighting, one at a time.' : ''}`,
     };
   },
   { write: true, name: 'record-search-result' },
