@@ -312,7 +312,7 @@ assignees gave three separate approval cards, each showing the assignee's name, 
 assignment for each person; the page's **Plan the shift** button; and, on an assignment issue, the
 "Coordinator proposes" block in the reply to a `POD 70` comment and the `assign C1` comment command.
 
-**Not yet checked live:** **Plan the next shift** through Rovo chat (`plan-shift`), the
+**Not yet checked live:** the
 `POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the **Agent log** tab, the
 keyboard map, the Jira Automation actions (experimental), and the `rovo:mcp` tools with an outside
 client. The unit tests cover their backend logic.
