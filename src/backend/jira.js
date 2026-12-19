@@ -168,6 +168,12 @@ const softly = (what, fn) =>
     return false;
   });
 
+/** The key of the issue's status category ('new', 'indeterminate' or 'done'), read as the app. */
+export async function getStatusCategory(issueKey) {
+  const issue = await call(route`/rest/api/3/issue/${issueKey}?fields=status`);
+  return issue?.fields?.status?.statusCategory?.key ?? null;
+}
+
 /**
  * Move an issue to a status in the given category: 'indeterminate' (in progress) or 'done'.
  * Does nothing if it is already there or the workflow has no such transition from here.

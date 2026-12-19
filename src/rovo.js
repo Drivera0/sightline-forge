@@ -26,16 +26,26 @@ function projectFrom(payload) {
   return key;
 }
 
+export const NO_USER_TEXT = (projectKey) =>
+  `Sightline checks what the person running an action may see in project ${projectKey}, and this call came without a signed-in user it could check (for example from a Jira automation rule), so it was not run. Nothing was read or changed. Open the Sightline mission page in the project, or ask the Search Coordinator agent, to get the same answer.`;
+
 /** Wrap an action: resolve the project, check access, and turn errors into a message the agent can relay. */
 const action =
   (fn, { write = false } = {}) =>
   async (payload, context) => {
     try {
       const projectKey = projectFrom(payload);
+      const accountId = context?.accountId ?? context?.principal?.accountId ?? payload?.context?.accountId ?? null;
       // The same check the page and the issue panel use: browse to read, create issues to write.
       try {
         await checkAccess(projectKey, { write, passConsent: true });
       } catch (e) {
+        // A Jira automation rule may call these actions with no signed-in user, so there is nobody to
+        // check the permissions of. Say that plainly; nothing is read or changed as the app instead.
+        if (!accountId && e?.code === 'ACCESS_CHECK_FAILED') {
+          console.warn(`action refused, no user to check access for: ${e?.message ?? e}`);
+          return { error: NO_USER_TEXT(projectKey), noUserContext: true };
+        }
         // A user who has never opened Sightline has not yet allowed it to check their permissions.
         // Forge asks for that on the page; say so plainly instead of a raw platform error.
         if (isConsentNeeded(e)) {
@@ -46,7 +56,7 @@ const action =
         }
         throw e;
       }
-      return await fn({ payload, projectKey, accountId: context?.accountId ?? context?.principal?.accountId ?? payload?.context?.accountId ?? null });
+      return await fn({ payload, projectKey, accountId });
     } catch (e) {
       console.error(e);
       return { error: e.message ?? String(e) };

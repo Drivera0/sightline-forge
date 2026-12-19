@@ -91,7 +91,7 @@ async function fromGraph(accountId, notes) {
       'the Teamwork Graph found no teams for you. Either you are not in an Atlassian team, or an admin has not granted Sightline its graph scopes (a missing scope gives an empty list, not an error)',
     );
   }
-  if (teams.more || teams.nodes.length > MAX_TEAMS) notes.push(`You are in more than ${MAX_TEAMS} teams; only the ${MAX_TEAMS} most recently updated were read.`);
+  if (teams.more || teams.nodes.length > MAX_TEAMS) notes.push(`You are in more than ${MAX_TEAMS} teams; only the first ${MAX_TEAMS} teams the Teamwork Graph returned were read.`);
 
   const people = new Map();
   const results = await Promise.allSettled(

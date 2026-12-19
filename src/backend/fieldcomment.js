@@ -18,7 +18,8 @@
  *
  * A comment with no command on an assignment issue may still be a report in plain words. Sightline
  * then reads it with Forge LLMs (llm-fieldreport.js), records nothing, and replies with what it read;
- * "confirm" from someone with permission records it through the same paths as the commands.
+ * "confirm" from someone with permission records it through the same paths as the commands. If the
+ * model is unavailable (quota, timeout), Sightline replies once that it could not read the comment.
  * A sector is never called clear: the reply says how thoroughly it was searched (POD).
  */
 import api, { route } from '@forge/api';
@@ -27,7 +28,7 @@ import * as mission from './mission.js';
 import * as jira from './jira.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { checkAccessAs } from './access.js';
-import { looksLikeFieldReport, extractFieldReport, hasRecordable, summarize } from './llm-fieldreport.js';
+import { looksLikeFieldReport, clearlyFieldReport, extractFieldReport, hasRecordable, summarize } from './llm-fieldreport.js';
 
 const CHOICES = mission.POD_CHOICES.map((p) => Math.round(p * 100)); // [30, 50, 70, 90]
 const REPLY_MARK = 'Sightline reply';
@@ -53,7 +54,7 @@ export function parseFieldComment(text) {
   const lines = String(text ?? '').replace(/\r/g, '').split('\n');
   const first = (lines.find((l) => l.trim() !== '') ?? '').trim();
   if (!first) return null;
-  if (first.toLowerCase().startsWith(REPLY_MARK.toLowerCase()) || first.toLowerCase().startsWith('sightline read this as')) return null; // the app's own answers
+  if (first.toLowerCase().startsWith(REPLY_MARK.toLowerCase()) || first.toLowerCase().startsWith('sightline read this as') || first.toLowerCase().startsWith('sightline could not read this comment')) return null; // the app's own answers
   const pre = /^(?:sightline|#sl)\b[\s:,.-]*/i.exec(first);
   const addressed = !!pre;
   const line = (pre ? first.slice(pre[0].length) : first).trim().replace(/[.!]+$/, '').trim();
@@ -333,6 +334,9 @@ async function fileReport({ projectKey, accountId, who }, parsed, { next = true 
 /** "confirm", optionally after "sightline" or "#sl", as the whole first line. */
 const CONFIRM = /^(?:(?:sightline|#sl)\b[\s:,.-]*)?confirm(?:ed)?[\s.!]*$/i;
 export const READ_MARK = 'Sightline read this as';
+export const UNREAD_MARK = 'Sightline could not read this comment';
+export const UNREAD_TEXT =
+  `${UNREAD_MARK} in plain words right now. Nothing was recorded. Write the result as a command, for example "POD 70" or "POD 70 spacing 20 sweep 25", or record it on the Sightline panel.`;
 const proposalKey = (issueKey) => `llmp:${issueKey}`;
 const rateKey = (issueKey) => `llmr:${issueKey}`;
 export const LLM_MIN_INTERVAL_MS = 60 * 1000;
@@ -342,13 +346,13 @@ const firstLineOf = (text) => (String(text ?? '').replace(/\r/g, '').split('\n')
 
 /**
  * A comment with no command. On an assignment issue of the mission running now it can still be a
- * field report in plain words, or "confirm" for one Sightline read earlier. Anything else, and any
- * failure of the model, is left alone as before.
+ * field report in plain words, or "confirm" for one Sightline read earlier. Anything else is left
+ * alone. If the model is unavailable for a comment that passed every check, one short reply says so.
  */
 async function handleFreeText(event, issueKey, comment, accountId, text) {
   const ignore = (why = 'not a Sightline command') => ({ handled: false, why });
   const first = firstLineOf(text);
-  if (first.toLowerCase().startsWith(READ_MARK.toLowerCase())) return ignore();
+  if (first.toLowerCase().startsWith(READ_MARK.toLowerCase()) || first.toLowerCase().startsWith(UNREAD_MARK.toLowerCase())) return ignore();
   const isConfirm = CONFIRM.test(first);
   if (!isConfirm && !looksLikeFieldReport(text)) return ignore();
 
@@ -380,7 +384,13 @@ async function proposeFromText(projectKey, issueKey, prop, comment, accountId, t
   await kvs.set(rateKey(issueKey), { at: new Date().toISOString() });
 
   const read = await extractFieldReport(text, { label: issueKey });
-  if (!read) return ignore('model not available');
+  if (!read?.report) {
+    // The comment clearly reads like a report and passed every check, but the model is unavailable
+    // (quota, timeout, no answer): say so once, so the team does not wait for a reply that is not coming.
+    if (!clearlyFieldReport(text)) return ignore('model not available');
+    await jira.addComment(issueKey, [jira.adf.p(jira.adf.text(UNREAD_TEXT))], { asApp: true });
+    return { handled: true, did: 'model-unavailable', reason: read?.reason ?? 'error' };
+  }
   const r = read.report;
   const recordable = hasRecordable(r);
   if (!recordable && !r.personFound && !r.question) return ignore('nothing to record');

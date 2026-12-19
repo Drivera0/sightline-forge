@@ -33,7 +33,9 @@ export async function checkAccess(projectKey, { write = false, del = false, acco
     });
   } catch (e) {
     if (passConsent && isConsentNeeded(e)) throw e;
-    throw new Error(`Sightline could not check your access to ${projectKey}: ${e.message}`);
+    // Marked so a caller can tell "could not ask Jira as the user" (no user, as from automation)
+    // from a permission Jira refused.
+    throw Object.assign(new Error(`Sightline could not check your access to ${projectKey}: ${e?.message ?? e}`), { code: 'ACCESS_CHECK_FAILED' });
   }
   if (res.status === 404) throw new Error(`There is no project ${projectKey} that you can see.`);
   if (!res.ok) throw new Error(`Sightline could not check your access to ${projectKey} (Jira ${res.status}).`);

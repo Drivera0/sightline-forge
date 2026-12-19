@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { install } from "./helpers/fake-forge.js";
 import * as mission from "../src/backend/mission.js";
-import { handleFieldComment, LLM_MIN_INTERVAL_MS } from "../src/backend/fieldcomment.js";
+import { handleFieldComment, LLM_MIN_INTERVAL_MS, UNREAD_TEXT } from "../src/backend/fieldcomment.js";
 import { looksLikeFieldReport, sanitize, extractFieldReport, MODEL, summarize } from "../src/backend/llm-fieldreport.js";
 
 console.error = () => {};
@@ -186,23 +186,71 @@ test("an assignment issue from an earlier mission is never sent to the model", a
   assert.equal(site.llmCalls.length, 0);
 });
 
-test("a model error, quota or timeout falls back to ignoring the comment", async () => {
+test("when the model quota is used up, a report-like comment gets one short reply and nothing is recorded", async () => {
   const site = fresh();
   const { issueKey } = await teamOut(site);
   const before = missionState(site);
   const nComments = allComments(site, issueKey).length;
-  site.llm = null; // FORGE_LLMS_USAGE_QUOTA_EXCEEDED
-  const r = await handleFieldComment(commentEvent(issueKey, TEXT));
-  assert.equal(r.handled, false);
+  site.llm = null; // FORGE_LLMS_USAGE_QUOTA_EXCEEDED, 429
+  const ev = commentEvent(issueKey, TEXT);
+  const r = await handleFieldComment(ev);
+  assert.deepEqual(r, { handled: true, did: "model-unavailable", reason: "quota" });
   assert.equal(site.llmCalls.length, 1);
-  assert.equal(allComments(site, issueKey).length, nComments, "no reply");
+  const added = allComments(site, issueKey).slice(nComments);
+  assert.equal(added.length, 1, "one reply");
+  assert.equal(JSON.parse(added[0]).content[0].content[0].text, UNREAD_TEXT);
+  assert.match(added[0], /Nothing was recorded/);
+  assert.doesNotMatch(added[0], CLEAR);
+  assert.equal(site.commentsBy.at(-1)[1], "app", "posted as the app");
   assert.equal(site.store.has(`llmp:${issueKey}`), false);
   assert.equal(missionState(site), before);
 
+  // The same comment delivered again is not answered twice, and the app's own reply is never read.
+  assert.equal((await handleFieldComment(ev)).handled, false);
+  assert.equal((await handleFieldComment(commentEvent(issueKey, UNREAD_TEXT))).handled, false);
+  assert.equal(allComments(site, issueKey).length, nComments + 1);
+  assert.equal(site.llmCalls.length, 1);
+});
+
+test("when the model times out, a report-like comment gets the same one reply", async () => {
+  const site = fresh();
+  const { issueKey } = await teamOut(site);
+  const nComments = allComments(site, issueKey).length;
+  const before = missionState(site);
   site.llm = () => new Promise(() => {});
-  assert.equal(await extractFieldReport(TEXT, { timeoutMs: 20 }), null, "timeout");
+  const timeout = await extractFieldReport(TEXT, { timeoutMs: 20 });
+  assert.deepEqual(timeout, { report: null, reason: "timeout" });
+
+  // Through the comment handler: a model call that throws Forge's timeout error.
+  site.llm = async () => {
+    throw Object.assign(new Error("Forge LLM timed out"), { code: "TIMEOUT" });
+  };
+  const r = await handleFieldComment(commentEvent(issueKey, TEXT));
+  assert.deepEqual(r, { handled: true, did: "model-unavailable", reason: "timeout" });
+  const added = allComments(site, issueKey).slice(nComments);
+  assert.equal(added.length, 1);
+  assert.equal(JSON.parse(added[0]).content[0].content[0].text, UNREAD_TEXT);
+  assert.equal(missionState(site), before);
+
   site.llm = async () => ({ choices: [{ message: { role: "assistant", content: "I think it was 70%" } }] });
-  assert.equal(await extractFieldReport(TEXT), null, "no tool call");
+  assert.deepEqual(await extractFieldReport(TEXT), { report: null, reason: "no-tool-call" }, "no tool call");
+});
+
+test("model unavailable: comments that do not read like a report, or fail a check, still get no reply", async () => {
+  const site = fresh();
+  const { issueKey } = await teamOut(site);
+  site.llm = null;
+  const nComments = allComments(site, issueKey).length;
+  assert.equal((await handleFieldComment(commentEvent(issueKey, "Thanks, heading back now"))).handled, false);
+  // Reads a little like a report (one model call is spent) but gives no number: no reply.
+  const vague = await handleFieldComment(commentEvent(issueKey, "Searched the creek, nothing"));
+  assert.deepEqual(vague, { handled: false, why: "model not available" });
+  site.store.delete(`llmr:${issueKey}`); // past the one-call-per-minute limit
+  site.llmCalls.length = 0;
+  site.permissions.CREATE_ISSUES = false; // the author may not record results
+  assert.equal((await handleFieldComment(commentEvent(issueKey, TEXT))).why, "author may not record results");
+  assert.equal(allComments(site, issueKey).length, nComments);
+  assert.equal(site.llmCalls.length, 0);
 });
 
 test("at most one model call per issue per minute", async () => {

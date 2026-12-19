@@ -51,6 +51,18 @@ export function looksLikeFieldReport(text) {
   return WORDS.test(t);
 }
 
+const REPORT_WORDS = /\b(search(?:ed|ing)?|pod|percent|found|clue|sighting|covered|swept|spacing|sweep|coordinates?)\b|%/i;
+
+/**
+ * Stricter than looksLikeFieldReport: a report word and a number, as in "covered it, call it 70
+ * percent". Only such a comment gets a reply saying the model was unavailable; "Searched the creek,
+ * nothing" does not.
+ */
+export function clearlyFieldReport(text) {
+  const t = String(text ?? '');
+  return looksLikeFieldReport(t) && REPORT_WORDS.test(t) && /\d/.test(t);
+}
+
 export const SYSTEM_PROMPT = [
   'You read one comment a search-and-rescue field team wrote on its sector assignment in Jira, and fill the extract_field_report tool. Always call the tool exactly once.',
   'Rules:',
@@ -149,9 +161,18 @@ export function sanitize(raw, text) {
 const withTimeout = (p, ms) =>
   Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('Forge LLM timed out'), { code: 'TIMEOUT' })), ms).unref?.())]);
 
+/** Why a model call gave no report: 'quota' (usage quota or 429), 'timeout', 'no-tool-call' or 'error'. */
+function failureReason(e) {
+  const code = String(e?.code ?? '');
+  if (code === 'TIMEOUT') return 'timeout';
+  if (code === 'FORGE_LLMS_USAGE_QUOTA_EXCEEDED' || e?.status === 429 || /quota/i.test(String(e?.message ?? ''))) return 'quota';
+  return 'error';
+}
+
 /**
- * Ask the model. Returns { report, usage } or null on any failure (quota, 429, timeout, no tool call):
- * the caller then does what it did before Sightline read free text, which is nothing.
+ * Ask the model. Returns { report, usage } when the model filled the tool, or
+ * { report: null, reason } on any failure (reason as in failureReason): the model is unavailable and
+ * nothing was read. The caller decides what to tell the team.
  */
 export async function extractFieldReport(text, { timeoutMs = TIMEOUT_MS, label = '' } = {}) {
   try {
@@ -172,13 +193,16 @@ export async function extractFieldReport(text, { timeoutMs = TIMEOUT_MS, label =
     const u = res?.usage ?? {};
     console.log(`forge llm ${model}${label ? ` ${label}` : ''}: input_tokens=${u.input_tokens ?? '?'} output_tokens=${u.output_tokens ?? '?'} total_tokens=${u.total_tokens ?? '?'}`);
     const callArgs = res?.choices?.[0]?.message?.tool_calls?.find((t) => t?.function?.name === 'extract_field_report')?.function?.arguments;
-    if (!callArgs) return null;
+    if (!callArgs) {
+      console.warn(`forge llm gave no extract_field_report call${label ? ` for ${label}` : ''}`);
+      return { report: null, reason: 'no-tool-call' };
+    }
     const raw = typeof callArgs === 'string' ? JSON.parse(callArgs) : callArgs;
     return { report: sanitize(raw, text), usage: u };
   } catch (e) {
     const code = e?.code ?? e?.status ?? e?.name ?? 'error';
     console.warn(`forge llm not used${label ? ` for ${label}` : ''} (${code}): ${e?.message ?? e}`);
-    return null;
+    return { report: null, reason: failureReason(e) };
   }
 }
 
