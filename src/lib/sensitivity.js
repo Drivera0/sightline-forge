@@ -161,10 +161,13 @@ export function groupFragility(items) {
   });
 }
 
+/** A sector's area in km² from a plan context: one number for equal grid sectors, or a number per segment. */
+const areaOf = (ctx, sector) => (ctx.areaKm2 !== null && typeof ctx.areaKm2 === 'object' ? ctx.areaKm2[sector] : ctx.areaKm2);
+
 /** Minutes for a team of `people` to walk in and search `sector` to `pod`. */
 export function probeMinutes(ctx, sector, pod, people = ctx.people ?? PROBE_PEOPLE) {
   const walkH = (ctx.travelKm?.[sector] ?? 0) / ASSUMED.walkKmh;
-  const searchH = hoursToReach({ people, pod, areaKm2: ctx.areaKm2 }) ?? 0;
+  const searchH = hoursToReach({ people, pod, areaKm2: areaOf(ctx, sector) }) ?? 0;
   return (walkH + searchH) * 60;
 }
 
@@ -267,7 +270,7 @@ export function questionsThatChangeThePlan(ctx, looks, unknowns, { map = null, r
     } else if (u.kind === 'hours') {
       const top = planOn(ctx, now)[0]?.sector;
       if (!top) continue;
-      const podAt = (hours) => Math.max(0.05, expectedPod({ people: u.people ?? PROBE_PEOPLE, hours, areaKm2: ctx.areaKm2, travelKm: ctx.travelKm?.[top] ?? 0, podCap: ctx.podCap ?? 1 }).pod);
+      const podAt = (hours) => Math.max(0.05, expectedPod({ people: u.people ?? PROBE_PEOPLE, hours, areaKm2: areaOf(ctx, top), travelKm: ctx.travelKm?.[top] ?? 0, podCap: ctx.podCap ?? 1 }).pod);
       const pl = podAt(1);
       const ph = podAt(12);
       low = planOn(ctx, now, { teamPod: pl });

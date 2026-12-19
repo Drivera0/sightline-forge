@@ -84,7 +84,7 @@ export function parseFieldComment(text) {
       spacing: /^spacing\s*[:=]?\s*\.?\d/,
       clue: /^clue\s*[:=]?\s*-?\d/,
       sighting: /^sighting\s*[:=]?\s*-?\d/,
-      assign: /^assign\s+(?:sector\s+)?[a-z]\d{1,2}$/,
+      assign: /^assign\s+(?:sector\s+)?[a-z]\d{1,2}$|^assign\s+(?:sector|segment)\s+\S.{0,39}$/,
     }[word];
     if (!arg.test(lower)) return null;
   }
@@ -93,7 +93,7 @@ export function parseFieldComment(text) {
   if (word === 'help') return help(addressed);
 
   if (word === 'assign') {
-    m = /^assign\s+(?:sector\s+)?([a-z]\d{1,2})$/.exec(lower);
+    m = /^assign\s+(?:sector\s+)?([a-z]\d{1,2})$/.exec(lower) ?? /^assign\s+(?:(?:sector|segment)\s+)?(\S.{0,39})$/.exec(lower);
     if (!m) return help(addressed, 'Write the sector after "assign", for example "assign B3".');
     return { type: 'assign', sector: m[1].toUpperCase(), addressed };
   }

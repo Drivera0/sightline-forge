@@ -1,0 +1,227 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "a1",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -122.9,
+       50.1
+      ],
+      [
+       -122.891597,
+       50.1
+      ],
+      [
+       -122.891597,
+       50.10539
+      ],
+      [
+       -122.9,
+       50.10539
+      ],
+      [
+       -122.9,
+       50.1
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "title": "Seg 1 Ridge",
+    "description": "",
+    "class": "Shape",
+    "folderId": "f1",
+    "stroke": "#0000FF",
+    "stroke-width": 2,
+    "fill": "#0000FF",
+    "fill-opacity": 0.1,
+    "stroke-opacity": 1,
+    "pattern": "solid",
+    "creator": "test",
+    "updated": 1765000000000
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "a2",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -122.891597,
+       50.1
+      ],
+      [
+       -122.883195,
+       50.1
+      ],
+      [
+       -122.883195,
+       50.10539
+      ],
+      [
+       -122.891597,
+       50.10539
+      ],
+      [
+       -122.891597,
+       50.1
+      ]
+     ],
+     [
+      [
+       -122.888796,
+       50.101797
+      ],
+      [
+       -122.885996,
+       50.101797
+      ],
+      [
+       -122.885996,
+       50.103593
+      ],
+      [
+       -122.888796,
+       50.103593
+      ],
+      [
+       -122.888796,
+       50.101797
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "title": "Seg 2 Lake shore",
+    "description": "",
+    "class": "Shape",
+    "folderId": "f1",
+    "stroke": "#0000FF",
+    "stroke-width": 2,
+    "fill": "#0000FF",
+    "fill-opacity": 0.1,
+    "stroke-opacity": 1,
+    "pattern": "solid",
+    "creator": "test",
+    "updated": 1765000000000
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "a3",
+   "geometry": {
+    "type": "MultiPolygon",
+    "coordinates": [
+     [
+      [
+       [
+        -122.9,
+        50.095508
+       ],
+       [
+        -122.892998,
+        50.095508
+       ],
+       [
+        -122.892998,
+        50.1
+       ],
+       [
+        -122.9,
+        50.1
+       ],
+       [
+        -122.9,
+        50.095508
+       ]
+      ]
+     ],
+     [
+      [
+       [
+        -122.890197,
+        50.095508
+       ],
+       [
+        -122.883195,
+        50.095508
+       ],
+       [
+        -122.883195,
+        50.1
+       ],
+       [
+        -122.890197,
+        50.1
+       ],
+       [
+        -122.890197,
+        50.095508
+       ]
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "title": "Seg 3 Islands",
+    "description": "",
+    "class": "Shape",
+    "folderId": "f1",
+    "stroke": "#0000FF",
+    "stroke-width": 2,
+    "fill": "#0000FF",
+    "fill-opacity": 0.1,
+    "stroke-opacity": 1,
+    "pattern": "solid",
+    "creator": "test",
+    "updated": 1765000000000
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "m1",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -122.895799,
+     50.102695
+    ]
+   },
+   "properties": {
+    "title": "LKP",
+    "class": "Marker",
+    "marker-symbol": "point",
+    "marker-color": "FF0000"
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "l1",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -122.9,
+      50.1
+     ],
+     [
+      -122.891597,
+      50.10539
+     ]
+    ]
+   },
+   "properties": {
+    "title": "Track 1",
+    "class": "Shape",
+    "stroke": "#FF0000"
+   }
+  }
+ ]
+}

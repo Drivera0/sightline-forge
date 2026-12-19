@@ -44,8 +44,39 @@ export function applyNegativeSearch(state, cells) {
   return { p, outside: state.outside / remaining };
 }
 
-/** Sector label ("A1" .. "D4") of a cell. Rows A.. run north to south, columns 1.. west to east. */
+/**
+ * The sector layout every function below takes as `sectorsPerSide`: either a number n (an n x n grid
+ * of square sectors A1 .. D4 for n = 4), or a segment layout for a mission built from CalTopo or
+ * SARTopo segments: { kind: 'segments', labels, cellSector, cells } where cellSector[i] is the label
+ * of the segment holding cell i (null when no segment does) and cells[label] lists its cells. A cell
+ * in no segment belongs to no sector: it starts at zero and is left out of every sector's numbers.
+ */
+const isSegments = (L) => L !== null && typeof L === 'object';
+
+/**
+ * Find a sector of this layout from what a person or an agent typed: case and spacing do not matter,
+ * and a leading "sector" or "segment" is allowed. Returns the sector's own label, or null.
+ */
+export function resolveSector(sectorsPerSide, input) {
+  const want = String(input ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!want) return null;
+  const bare = want.replace(/^(sector|segment)\s+/, '');
+  const labels = sectorLabels(sectorsPerSide);
+  return labels.find((l) => l.toLowerCase() === want) ?? labels.find((l) => l.toLowerCase() === bare) ?? null;
+}
+
+/** The valid sector names for an error message: "A1 to D4" for the grid, the segment names otherwise. */
+export function sectorNamesText(sectorsPerSide) {
+  if (!isSegments(sectorsPerSide)) {
+    const labels = sectorLabels(sectorsPerSide);
+    return `${labels[0]} to ${labels.at(-1)}`;
+  }
+  return sectorsPerSide.labels.map((l) => `"${l}"`).join(', ');
+}
+
+/** Sector label ("A1" .. "D4") of a cell. Rows A.. run north to south, columns 1.. west to east. Null for a cell in no segment. */
 export function sectorOfCell(grid, sectorsPerSide, idx) {
+  if (isSegments(sectorsPerSide)) return sectorsPerSide.cellSector[idx] ?? null;
   const row = Math.floor(idx / grid.cols);
   const col = idx % grid.cols;
   const sRow = Math.floor((row * sectorsPerSide) / grid.rows);
@@ -55,6 +86,7 @@ export function sectorOfCell(grid, sectorsPerSide, idx) {
 
 /** All sector labels, in reading order. */
 export function sectorLabels(sectorsPerSide) {
+  if (isSegments(sectorsPerSide)) return sectorsPerSide.labels.slice();
   const out = [];
   for (let r = 0; r < sectorsPerSide; r++) {
     for (let c = 0; c < sectorsPerSide; c++) out.push(String.fromCharCode(65 + r) + String(c + 1));
@@ -64,6 +96,11 @@ export function sectorLabels(sectorsPerSide) {
 
 /** Cell indices in a sector. */
 export function cellsInSector(grid, sectorsPerSide, label) {
+  if (isSegments(sectorsPerSide)) {
+    const cells = sectorsPerSide.cells?.[label];
+    if (!cells) throw new Error(`no sector ${label}`);
+    return cells.slice();
+  }
   if (!/^[A-Z][1-9][0-9]*$/.test(label)) throw new Error(`"${label}" is not a sector label`);
   const sRow = label.charCodeAt(0) - 65;
   const sCol = Number(label.slice(1)) - 1;
@@ -78,7 +115,10 @@ export function cellsInSector(grid, sectorsPerSide, label) {
 /** Probability that the person is in each sector (POA), and the map total including outside. */
 export function sectorProbabilities(state, grid, sectorsPerSide) {
   const poa = Object.fromEntries(sectorLabels(sectorsPerSide).map((s) => [s, 0]));
-  for (let i = 0; i < state.p.length; i++) poa[sectorOfCell(grid, sectorsPerSide, i)] += state.p[i];
+  for (let i = 0; i < state.p.length; i++) {
+    const s = sectorOfCell(grid, sectorsPerSide, i);
+    if (s !== null) poa[s] += state.p[i];
+  }
   return poa;
 }
 
@@ -93,6 +133,7 @@ export function sectorCoverage(missed, prior, grid, sectorsPerSide) {
   const den = {};
   for (let i = 0; i < prior.length; i++) {
     const s = sectorOfCell(grid, sectorsPerSide, i);
+    if (s === null) continue;
     num[s] = (num[s] ?? 0) + prior[i] * missed[i];
     den[s] = (den[s] ?? 0) + prior[i];
   }
@@ -129,7 +170,10 @@ export function sectorPos(state, missed, grid, sectorsPerSide, { teamPod = 0.6, 
     state.p.map((_, i) => [i, teamPod]),
     podCap,
   );
-  for (const [i, pod] of credited) pos[sectorOfCell(grid, sectorsPerSide, i)] += state.p[i] * pod;
+  for (const [i, pod] of credited) {
+    const s = sectorOfCell(grid, sectorsPerSide, i);
+    if (s !== null) pos[s] += state.p[i] * pod;
+  }
   return pos;
 }
 

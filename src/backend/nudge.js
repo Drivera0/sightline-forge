@@ -9,11 +9,13 @@
  */
 import { kvs, WhereConditions } from '@forge/kvs';
 import * as jira from './jira.js';
+import { sectorFromKeyPart } from '../lib/sectorkey.js';
 
 export const OVERDUE_HOURS = 3;
 const HOUR_MS = 3600e3;
 const MISSION_KEY = /^m:([^:]+)$/;
-const ASSIGNMENT_KEY = /^m:([^:]+):asg:([A-Z]+\d+)$/;
+// A grid label (A1) or an encoded segment name (src/lib/sectorkey.js); claim keys end in :claim and do not match.
+const ASSIGNMENT_KEY = /^m:([^:]+):asg:([A-Za-z0-9._ #-]+)$/;
 export const nudgeKey = (issueKey) => `sightline:nudge:${issueKey}`;
 
 async function listByPrefix(prefix) {
@@ -68,15 +70,15 @@ export async function nudgeOverdue(now = Date.now()) {
   for (const { key, value } of records) {
     let m;
     if ((m = MISSION_KEY.exec(key))) missions.set(m[1], value);
-    else if ((m = ASSIGNMENT_KEY.exec(key))) assignments.push({ projectKey: m[1], sector: m[2], a: value });
+    else if ((m = ASSIGNMENT_KEY.exec(key))) assignments.push({ projectKey: m[1], sector: sectorFromKeyPart(m[2]), keyPart: m[2], a: value });
   }
 
   const summary = [];
-  for (const { projectKey, sector, a } of assignments) {
+  for (const { projectKey, sector, keyPart } of assignments) {
     // The storage query can lag; read the current records by key before acting on them.
     const mission = missions.has(projectKey) ? await kvs.get(`m:${projectKey}`) : null;
     if (!mission || mission.found) continue;
-    const current = await kvs.get(`m:${projectKey}:asg:${sector}`);
+    const current = await kvs.get(`m:${projectKey}:asg:${keyPart}`);
     if (!current?.issueKey || current.status === 'searched' || current.status === 'recalled' || current.returnedAt) continue;
     const startedMs = Date.parse(current.createdAt);
     if (!Number.isFinite(startedMs)) continue;

@@ -262,7 +262,7 @@ export const planTeams = action(async ({ payload, projectKey }) => {
   const plan = r.plan.map(mission.planRow);
   const message = [r.teamsNote, r.message].filter(Boolean).join(' ');
   // Passed with each create-assignment, so the first approved write records the plan for check-plan.
-  const planId = r.plan.length ? mission.encodePlanId({ at: r.planTime ?? new Date(0).toISOString(), sectors: r.plan.map((p) => p.sector), chance: r.plan.at(-1).cumulativePos, teams: r.plan.length }) : null;
+  const planId = r.plan.length ? mission.encodePlanId({ at: r.planTime ?? new Date(0).toISOString(), sectors: r.plan.map((p) => p.sector), chance: r.plan.at(-1).cumulativePos, teams: r.plan.length, named: !!r.segmentMission }) : null;
   return {
     ...(planId ? { planId } : {}),
     teamsAsked: r.teamsAsked ?? null,
