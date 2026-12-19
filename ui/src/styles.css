@@ -4549,3 +4549,82 @@ html[data-color-mode='dark'] .map-wrap svg.topo .topo-index {
 html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
   fill: rgba(222, 190, 148, 0.8);
 }
+
+/* What the team searches were worth: two bars, the ranked order against map order. */
+.outcome {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  padding: 12px 16px;
+  margin: 0 0 12px;
+}
+.outcome-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+.outcome-verdict {
+  color: var(--primary-text);
+  font-weight: 600;
+}
+.outcome-rows {
+  display: grid;
+  gap: 6px;
+}
+.outcome-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 34%) 1fr 56px;
+  align-items: center;
+  gap: 10px;
+}
+.outcome-k {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.outcome-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+  overflow: hidden;
+}
+.outcome-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--text-3);
+  transition: width 0.6s ease;
+}
+.outcome-bar i.yours {
+  background: var(--primary, #0c66e4);
+}
+.outcome-v {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.outcome .hint {
+  margin: 8px 0 0;
+}
+@media (max-width: 640px) {
+  .outcome-row {
+    grid-template-columns: 1fr 56px;
+  }
+  .outcome-row .outcome-k {
+    grid-column: 1 / -1;
+  }
+}
+.radio-found {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--ok);
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ok) 10%, var(--card));
+  padding: 12px 16px;
+  margin: 0 0 12px;
+}
+.found .found-story {
+  margin: 8px 0 0;
+}

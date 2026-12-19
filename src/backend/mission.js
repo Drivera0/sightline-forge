@@ -42,6 +42,7 @@ import { parseTrack, trackCredit, sectorSummary, sampleTrackGpx } from '../lib/t
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
 import { lpbBasis } from '../lib/lpb.js';
+import { searchOutcome, foundStory, radioCall } from '../lib/outcome.js';
 import { LIMITS, buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
@@ -549,7 +550,29 @@ async function snapshot(projectKey, { release = false } = {}) {
   ].sort((a, b) => (a.at < b.at ? 1 : -1));
   const overallPod = overallPodOf(scn.prior, map.missed);
   const teamsSent = Object.values(assignments).reduce((sum, a) => sum + dispatchesOf(a).length, 0);
+  // What the team searches so far were worth on the starting map, against the same searches sent out
+  // in map order (src/lib/outcome.js). Null until a team search is recorded.
+  const labels = sectorLabels(map.sectorsPerSide);
+  const outcome = searchOutcome({
+    prior: scn.prior,
+    sectorPrior: sectorProbabilities({ p: scn.prior }, map.grid, map.sectorsPerSide),
+    labels,
+    searches: map.looks
+      .filter((l) => l.kind === 'search')
+      .sort((a, b) => ((a.searchedAt ?? '') < (b.searchedAt ?? '') ? -1 : 1))
+      .map((l) => ({ sector: l.sector, pod: l.pod, cells: l.cells })),
+    podCap: scn.params.podCap ?? 1,
+  });
   const f = mission.found;
+  // Training only: a team out in the sector of a confirmed, truly labelled person radios in after a short wait.
+  const radio =
+    scn.kind === 'training' && !f
+      ? radioCall({
+          teams: Object.entries(assignments).filter(([, a]) => isTeamOut(a)).map(([sector, a]) => ({ sector, sentAt: a.createdAt })),
+          confirmed: detections.filter((d) => d.decision === 'confirmed' && trainingDetections.get(d.id)?.truePerson === true),
+          now: Date.now(),
+        })
+      : null;
   const found = f
     ? {
         at: f.at,
@@ -561,11 +584,18 @@ async function snapshot(projectKey, { release = false } = {}) {
         minutesFromStart: Math.max(0, Math.round((Date.parse(f.at) - Date.parse(mission.startedAt)) / 60000)),
         teamsSent,
         overallPod,
+        // Which team reached the sector, against the team map order would have sent there.
+        story: foundStory({
+          foundSector: f.sector,
+          foundAt: f.at,
+          dispatches: Object.entries(assignments).flatMap(([sector, a]) => dispatchesOf(a).map((x) => ({ sector, at: x.createdAt }))),
+          labels,
+        }),
       }
     : null;
   // Drone detections from waves flown by now whose Jira issue is not created yet.
   const awaitingIssue = detections.filter((d) => d.source === 'drone' && !d.issueKey).length;
-  return { projectKey, mission, storedWavesReleased: stored.wavesReleased, awaitingIssue, scn, decisions, assignments, map, poa, coverage, detections, ranked, events, openSectors, confirmedSectors, overallPod, teamsSent, found };
+  return { projectKey, mission, storedWavesReleased: stored.wavesReleased, awaitingIssue, scn, decisions, assignments, map, poa, coverage, detections, ranked, events, openSectors, confirmedSectors, overallPod, teamsSent, found, outcome, radio };
 }
 
 /** Distance in metres from the last known point to each sector's centre: the tie-break for the ranking. */
@@ -783,6 +813,10 @@ export async function getMission(projectKey, { release = true } = {}) {
     // Chance that the searching done so far would have found the person, wherever the starting map
     // put them. It can never reach 100%: some probability is outside the map.
     overallPod: s.overallPod,
+    // The team searches so far against the same searches in map order; null before the first one.
+    outcome: s.outcome,
+    // Training only: a simulated radio call from a team that reached a confirmed person; else null.
+    radio: s.radio,
     queueIds: pendingList.map((d) => d.id),
     recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, tiedWith: r.tiedWith, tiedSectors: r.tiedWith ? s.ranked.filter((x) => x.tieGroup === r.tieGroup).map((x) => x.sector) : [], tieNote: r.confirmedSighting ? null : tieNote(r, s.ranked), reason: reasonFor(r, s.ranked) })),
     events: s.events.slice(0, 40),

@@ -268,6 +268,38 @@ export function sectorFeatureWords(grid, n, features, sector) {
  * `go` is the step the brief leads with (briefStep in focus.js); `cta.act` names what the button does.
  * Never says an area is empty: it speaks of chance and of how well ground was searched.
  */
+/** 1st, 2nd, 3rd, 4th ... */
+export const ordinal = (n) => {
+  const t = n % 100;
+  return `${n}${t >= 11 && t <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+};
+
+/**
+ * What the team searches so far were worth against the same searches sent out in map order
+ * (src/lib/outcome.js): the two figures and one plain sentence. Null before the first search.
+ */
+export function outcomeWords(outcome) {
+  if (!outcome) return null;
+  const n = outcome.searches;
+  const where = outcome.gridSectors.length <= 3 ? outcome.gridSectors.join(', ') : `${outcome.gridSectors[0]} to ${outcome.gridSectors[Math.min(outcome.gridSectors.length, new Set(outcome.gridSectors).size) - 1]}`;
+  const ahead = outcome.teamChance - outcome.gridChance;
+  const times = outcome.gridChance > 0.0005 ? outcome.teamChance / outcome.gridChance : null;
+  return {
+    yours: outcome.teamChance,
+    grid: outcome.gridChance,
+    where,
+    searches: n,
+    verdict:
+      ahead > 0.005
+        ? times && times >= 1.5
+          ? `${times >= 10 ? Math.round(times) : times.toFixed(1)} times the chance for the same effort`
+          : `${pct(ahead)} more chance for the same effort`
+        : ahead < -0.005
+          ? 'map order would have scored higher so far'
+          : 'level with map order so far',
+  };
+}
+
 export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = false, sweeping = false } = {}) {
   const pending = (data.queueIds ?? []).length;
   const photos = data.detections.filter((d) => d.source !== 'report').length;
@@ -285,6 +317,15 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
 
   const first = !data.detections.some((d) => d.decision !== 'pending') && !data.sectors.some((s) => s.assignment);
   const lead = first ? 'Your first job' : 'Next';
+  // Training only: a team that reached a confirmed person radios in. That is the job now, whatever
+  // step the guide was on, and never a "nobody found" result for that sector.
+  if (data.radio && !data.found) {
+    return {
+      context: `${context.join(' ')} This radio call is simulated: it is a training mission.`,
+      job: `Radio from the team in ${data.radio.sector}: “We have reached the person seen in ${data.radio.detectionId}.”`,
+      cta: { label: 'Mark person found', act: 'radio', detectionId: data.radio.detectionId, sector: data.radio.sector },
+    };
+  }
   let job;
   let cta = null;
   switch (go) {

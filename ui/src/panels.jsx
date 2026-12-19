@@ -5,7 +5,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames, call, assignees } from './api.js';
-import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst, teamOut } from './format.js';
+import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst, teamOut, ordinal } from './format.js';
 import { Num } from './motion.js';
 import { podFromEffort } from '../../src/lib/searchmap.js';
 import TrackPod from './TrackPod.jsx';
@@ -1628,7 +1628,10 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
     { go: 'report', label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report on the banner, or in More at the top.' },
   ];
   // The tip step only leads while nothing after it is done, so skipping it never stalls the guide.
-  const next = steps.findIndex((s, i) => !s.done && !(s.tip && steps.slice(i + 1).some((x) => x.done)));
+  // Once the person is found the search is over: the only step left is the report, whatever was skipped.
+  const next = data.found
+    ? steps.findIndex((s) => s.go === 'report' && !s.done)
+    : steps.findIndex((s, i) => !s.done && !(s.tip && steps.slice(i + 1).some((x) => x.done)));
   const doneCount = steps.filter((s) => s.done).length;
   const finished = !!data.found && !!(wroteReport || data.report);
   return { steps, next, doneCount, finished, active: !hidden && !finished && next !== -1 };
@@ -1782,6 +1785,7 @@ export function Dialog({ title, children, onClose }) {
 /** Shown once someone marks the person found: the outcome and how the search went. */
 export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRecall }) {
   const took = duration(found.minutesFromStart);
+  const st = found.story;
   return (
     <section className="found" role="status">
       <div className="mark" aria-hidden="true">
@@ -1806,6 +1810,12 @@ export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRec
           )}
         </div>
         {found.note && <p className="hint">“{found.note}”</p>}
+        {st && (
+          <p className="found-story">
+            The {ordinal(st.teamNumber)} team sent out was the one that went to {found.sector}. In map order, {found.sector} is the {ordinal(st.gridNumber)} of {st.sectors} sectors a team
+            reaches{st.gridNumber > st.teamNumber ? <>: ranking by chance put a team there <b>{st.gridNumber - st.teamNumber} {st.gridNumber - st.teamNumber === 1 ? 'team' : 'teams'} sooner</b>.</> : '.'}
+          </p>
+        )}
       </div>
       <div className="found-act">
         {teamsOut > 0 && onRecall && (

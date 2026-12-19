@@ -60,7 +60,7 @@ import {
   writeConsoleChosen,
 } from './focus.js';
 import { briefCopy } from './format.js';
-import { MissionBrief, StatusSentence, MapHelp, Credits, useMissionMinutes } from './Brief.jsx';
+import { MissionBrief, StatusSentence, MapHelp, Credits, OutcomeStrip, useMissionMinutes } from './Brief.jsx';
 import Replay from './Replay.jsx';
 import PlanInsights from './PlanInsights.jsx';
 import { pushSnapshot, readRing, writeRing } from './replay.js';
@@ -432,7 +432,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || consensusDlg || handover || todo || confirmEnd || help || moreOpen), found: !!data?.found, reviewHidden: keyState.current?.reviewHidden ?? false };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || consensusDlg || handover || todo || confirmEnd || help || moreOpen || photoDlg), found: !!data?.found, reviewHidden: keyState.current?.reviewHidden ?? false };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -584,6 +584,18 @@ export default function App() {
     }
   };
   const assignShift = () => assignSectors(shift.writesToApprove.map((w) => w.inputs.sector), 'assign-shift', () => setShift(null));
+
+  /** Training: the team radioed that it reached a confirmed person. One click marks the person found. */
+  const radioFound = async () => {
+    const r = data?.radio;
+    if (!r) return;
+    const done = await run('found', () => call('markFound', { detectionId: r.detectionId, note: `The team in ${r.sector} radioed that it reached the person (training radio call).` }), false);
+    if (done) {
+      setReport(null);
+      setPlan(null);
+      setShift(null);
+    }
+  };
 
   const openFound = (fromId) => {
     const leads = (data?.detections ?? []).filter((d) => d.decision === 'confirmed');
@@ -810,10 +822,11 @@ export default function App() {
     if (cta.act === 'pod' || cta.act === 'plan') return goTo(cta.act);
     if (cta.act === 'ask') return openTodo();
     if (cta.act === 'found') return openFound();
+    if (cta.act === 'radio') return radioFound();
     if (cta.act === 'report') return writeReport();
   };
   const copy = brief ? briefCopy(data, { go: bStep?.go, mode, minutes: minutes ?? 0, reviewing, sweeping: sweeping && !found }) : null;
-  const briefBusy = copy?.cta ? busy === (copy.cta.act === 'assign' ? `assign-${copy.cta.sector}` : copy.cta.act === 'report' ? 'aar' : copy.cta.act === 'ask' ? 'todo' : '') : false;
+  const briefBusy = copy?.cta ? busy === (copy.cta.act === 'assign' ? `assign-${copy.cta.sector}` : copy.cta.act === 'report' ? 'aar' : copy.cta.act === 'ask' ? 'todo' : copy.cta.act === 'radio' ? 'found' : '') : false;
 
   // Analyse a photo (the in-browser person detector): live missions only, until the person is found. In the
   // full console it is a card under Review; in the guided view, or from More and Import detections, a dialog.
@@ -1287,6 +1300,17 @@ export default function App() {
       <Toasts items={toasts} dismiss={dismiss} />
 
       {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount} onRecall={recallTeams} />}
+      {data.radio && !found && !brief && (
+        <div className="radio-found" role="alert">
+          <div className="grow">
+            <b>Radio from the team in {data.radio.sector}:</b> “We have reached the person seen in {data.radio.detectionId}.” <span className="muted">Simulated: this is a training mission.</span>
+          </div>
+          <Btn kind="success" busy={busy === 'found'} disabled={!!busy} onClick={radioFound}>
+            Mark person found
+          </Btn>
+        </div>
+      )}
+      <OutcomeStrip outcome={data.outcome} found={!!found} />
       {sweeping && !found && sweepStalled && (
         <div className="sweep" role="alert">
           <div className="grow">

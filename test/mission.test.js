@@ -96,7 +96,7 @@ test("marking the person found from a detection ends the search and is reported 
   assert.equal(res.ok, true, res.error);
   m = res.data;
   assert.equal(m.started, true);
-  assert.deepEqual(Object.keys(m.found), ["at", "by", "sector", "detectionId", "issueKey", "note", "minutesFromStart", "teamsSent", "overallPod"]);
+  assert.deepEqual(Object.keys(m.found), ["at", "by", "sector", "detectionId", "issueKey", "note", "minutesFromStart", "teamsSent", "overallPod", "story"]);
   assert.equal(m.found.by, ME);
   assert.equal(m.found.sector, det.sector);
   assert.equal(m.found.detectionId, det.id);

@@ -9,7 +9,7 @@ import { TERRAIN_CREDIT } from '../../src/lib/terrain.js';
 import React, { useEffect, useState } from 'react';
 import Popover from './Popover.jsx';
 import { Btn } from './panels.jsx';
-import { pct, coord, statusCounts, statusParts } from './format.js';
+import { pct, coord, statusCounts, statusParts, outcomeWords } from './format.js';
 import { SOURCE_URL, openExternal } from './api.js';
 
 /** Whole minutes since the mission started, ticking every 30 s; frozen at the find. */
@@ -240,6 +240,44 @@ export function MapHelp({ data, layer }) {
 }
 
 /** One quiet credits line; the full text is always in the page and shows on hover, focus or click. */
+/**
+ * What the ranking bought, on screen: the chance the team searches so far would have found the person
+ * on the starting map, beside the same searches sent out in map order. Two bars and one sentence.
+ */
+export function OutcomeStrip({ outcome, found = false }) {
+  const w = outcomeWords(outcome);
+  if (!w) return null;
+  const top = Math.max(w.yours, w.grid, 0.0001);
+  const bar = (v) => ({ width: `${Math.max(2, (v / top) * 100)}%` });
+  return (
+    <section className="outcome" aria-label="What the team searches so far were worth">
+      <div className="outcome-head">
+        <b>{found ? 'What the team searches were worth' : 'What the team searches so far are worth'}</b>
+        <span className="outcome-verdict">{w.verdict}</span>
+      </div>
+      <div className="outcome-rows">
+        <div className="outcome-row">
+          <span className="outcome-k">Where Sightline sent {w.searches === 1 ? 'the team' : `the ${w.searches} teams`}</span>
+          <span className="outcome-bar" aria-hidden="true">
+            <i className="yours" style={bar(w.yours)} />
+          </span>
+          <b className="outcome-v">{pct(w.yours)}</b>
+        </div>
+        <div className="outcome-row">
+          <span className="outcome-k">The same {w.searches === 1 ? 'search' : 'searches'} in map order ({w.where})</span>
+          <span className="outcome-bar" aria-hidden="true">
+            <i style={bar(w.grid)} />
+          </span>
+          <b className="outcome-v">{pct(w.grid)}</b>
+        </div>
+      </div>
+      <p className="hint">
+        Chance of finding the person, measured on the starting map. A model figure for this mission, not field evidence; drone sweeps and photo review are left out of both rows.
+      </p>
+    </section>
+  );
+}
+
 export function Credits({ data }) {
   const [open, setOpen] = useState(false);
   return (
