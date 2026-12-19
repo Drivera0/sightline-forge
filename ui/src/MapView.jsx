@@ -12,7 +12,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords, segmentShapes, segmentAt, shortName } from './format.js';
 import { animate } from './motion.js';
-import { upsample, shareThreshold, isoLines, joinLines, blur, ringArea } from '../../src/lib/contours.js';
+import { upsample, shareLevel, isoLines, joinLines, blur, ringArea, roundCorners } from '../../src/lib/contours.js';
 
 /** Pixels per cell on the heat canvas: the cell grid is resampled smoothly to about 320 px a side. */
 const scaleFor = (grid) => Math.max(2, Math.min(10, Math.round(320 / Math.max(grid.cols, grid.rows))));
@@ -175,16 +175,17 @@ export default function MapView({
   // is blurred by about a cell first, so the lines follow where the chance is concentrated rather than
   // ringing every small searched pocket; loops smaller than about two cells are left out.
   const contours = useMemo(() => {
-    const f = scaleFor(grid);
     const soft = blur(p, grid.cols, grid.rows);
-    const smooth = upsample(soft, grid.cols, grid.rows, f);
     const minArea = 2 / (grid.cols * grid.rows);
     return CONTOUR_SHARES.map((share) => {
-      const t = shareThreshold(soft, share);
+      const t = shareLevel(soft, share);
       if (t == null) return { share, lines: [] };
-      const lines = joinLines(isoLines(smooth, grid.cols * f, grid.rows * f, t))
+      // Traced on the blurred cell grid itself (linear between cell centres), then corners rounded:
+      // a curve through the cells, without the flat steps a finer resampling leaves in the line.
+      const lines = joinLines(isoLines(soft, grid.cols, grid.rows, t))
         .filter((l) => ringArea(l) >= minArea)
-        .sort((a, b) => ringArea(b) - ringArea(a));
+        .sort((a, b) => ringArea(b) - ringArea(a))
+        .map((l) => roundCorners(l, 3));
       return { share, lines };
     });
   }, [p, grid.cols, grid.rows]);

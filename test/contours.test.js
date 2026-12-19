@@ -1,7 +1,7 @@
 /** Smooth map surface and chance contours (src/lib/contours.js). Display only. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { upsample, shareThreshold, isoLines, joinLines } from '../src/lib/contours.js';
+import { upsample, shareThreshold, shareLevel, isoLines, joinLines, blur, ringArea, roundCorners } from '../src/lib/contours.js';
 
 test('upsampling keeps a flat field flat and passes through the cell values', () => {
   const flat = upsample(Array(9).fill(0.3), 3, 3, 4);
@@ -38,6 +38,30 @@ test('the iso line around a peak is closed and sits at the right radius', () => 
   const last = line[line.length - 1];
   assert.ok(Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-6, 'closed');
   for (const [x, y] of line) assert.ok(Math.abs(Math.hypot(x - 0.5, y - 0.5) - 10 / 60) < 0.01);
+});
+
+test('on a map of flat distance bands the line runs once round the band edge, not through the band', () => {
+  // Three bands of equal chance (as Koester-ring starting maps have), with rounding noise inside them.
+  const n = 40;
+  const p = new Float64Array(n * n);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const r = Math.hypot(x + 0.5 - 20, y + 0.5 - 20);
+      const band = r < 6 ? 0.004 : r < 14 ? 0.001 : 0.0002;
+      p[y * n + x] = band * (1 + ((x * 7 + y * 13) % 5) * 1e-12);
+    }
+  const soft = blur(p, n, n);
+  const f = 4;
+  const lines = joinLines(isoLines(upsample(soft, n, n, f), n * f, n * f, shareLevel(soft, 0.5))).filter((l) => ringArea(l) >= 2 / (n * n));
+  assert.equal(lines.length, 1, `${lines.length} lines`);
+});
+
+test('rounding corners keeps a closed line closed and inside its original outline', () => {
+  const square = [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]];
+  const r = roundCorners(square, 3);
+  assert.ok(Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 1e-12);
+  for (const [x, y] of r) assert.ok(x >= 0 && x <= 1 && y >= 0 && y <= 1);
+  assert.ok(ringArea(r) < 1 && ringArea(r) > 0.8);
 });
 
 test('a region touching the map edge is closed along the edge', () => {

@@ -4,9 +4,14 @@
  * inside this line"). Display only: nothing here changes a number the app reports. Pure functions.
  */
 
-/** Catmull-Rom weights for a sample at fraction t between the 2nd and 3rd of four points. */
+/**
+ * Catmull-Rom at fraction t between the 2nd and 3rd of four points, held between those two points.
+ * The hold stops the cubic ringing at a sharp edge (a searched sector, a distance band), which would
+ * otherwise draw dark halos on the surface and small false islands in the contours.
+ */
 function cubic(a, b, c, d, t) {
-  return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  const v = b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  return Math.min(Math.max(b, c), Math.max(Math.min(b, c), v));
 }
 
 /**
@@ -68,6 +73,27 @@ export function blur(values, cols, rows) {
   return pass(pass(Float64Array.from(values), cols, rows, true), cols, rows, false);
 }
 
+/**
+ * Round a polyline's corners (Chaikin: each pass cuts every corner at a quarter and three quarters of
+ * its edges). A closed line (first point equals last) stays closed. Display only.
+ */
+export function roundCorners(line, passes = 2) {
+  let pts = line;
+  const closed = pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9;
+  for (let k = 0; k < passes; k++) {
+    const out = closed ? [] : [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[i + 1];
+      out.push([0.75 * ax + 0.25 * bx, 0.75 * ay + 0.25 * by], [0.25 * ax + 0.75 * bx, 0.25 * ay + 0.75 * by]);
+    }
+    if (closed) out.push(out[0]);
+    else out.push(pts[pts.length - 1]);
+    pts = out;
+  }
+  return pts;
+}
+
 /** Area enclosed by a closed polyline (shoelace), in squared map fractions. */
 export function ringArea(line) {
   let a = 0;
@@ -90,6 +116,20 @@ export function shareThreshold(p, share) {
     if (acc >= share * total - 1e-12) return v;
   }
   return sorted[sorted.length - 1];
+}
+
+/**
+ * The level to trace for `share`: between the cut-off value and the next lower distinct value. Maps
+ * built from distance rings have wide bands of equal chance; tracing at the cut-off itself would run
+ * the line through the inside of a band, along rounding noise. Tracing between the two runs it along
+ * the band's edge. Values within a relative 1e-6 of each other count as equal.
+ */
+export function shareLevel(p, share) {
+  const t = shareThreshold(p, share);
+  if (t == null) return null;
+  let below = 0;
+  for (const v of p) if (v < t * (1 - 1e-6) && v > below) below = v;
+  return (t * (1 - 1e-6) + below) / 2 > below ? (t + below) / 2 : t;
 }
 
 /**
