@@ -8,18 +8,18 @@ checked by `test/demo-replay.test.js`. No real person is missing in the training
 | # | Do this | You should see |
 |---|---|---|
 | 1 | Open any project > **Sightline mission** tab > **Start the training mission** | 36 drone detections arrive as Jira issues in 6 waves within about a minute, on a 16-sector map |
-| 2 | **Start reviewing** > on D-22 press **Person** (or P) | "Your call matches", score 1/1, and D-22's sector C3 goes first |
+| 2 | **Start reviewing** > on D-22 press **Person** (or P), then **Assign a team to C3** | "Your call matches", score 1/1; C3 goes first because a confirmed sighting is checked first, and a team is sent there |
 | 3 | Assign a team to B3, click B3 on the map, click **70%** (how thoroughly the team searched) | Nobody was found, so B3 drops from 10% to 3.2%, every other sector rises, and the pick moves to C2 |
 | 4 | Click B3's chance under the map | Where the number came from, step by step, each step with the Jira issue behind it |
 | 5 | **Ask the Coordinator: what needs doing now?** Then "Assign a team to C2" and approve the card | Nothing is written before you approve; then a "Search sector C2" issue. |
 | 6 | Optional, on a real mission (**Start a real mission** on a fresh project): **Analyse a photo > Try it on a sample aerial photo** | A real detector runs in your browser (about 20 s); 6 boxes, including all 5 labelled people, each becomes a detection to review |
-| 7 | **Person found** > **Write after-action report** | A report issue with the outcome, sectors, decisions with who and when, and the method's limits |
+| 7 | **Person found** (choose D-22) > **Recall 2 teams** > **Write after-action report** | A report issue with the outcome, sectors, decisions with who and when, and the method's limits |
 
 To undo everything: **More > Reset mission** deletes the issues the app created for it.
 
 What Sightline never does: say an area is empty. It reports how thoroughly each area was searched,
 because a search at 70% misses a person who is there 30% of the time.
 
-Checked by tests, not only by hand: 379 tests, including three worked examples from the U.S. Coast
+Checked by tests, not only by hand: 385 tests, including three worked examples from the U.S. Coast
 Guard's "The Theory of Search" (1996) that the map arithmetic reproduces. What has and has not been
 checked live is listed in [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md). Full details: [README.md](README.md).
