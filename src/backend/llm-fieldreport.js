@@ -162,8 +162,14 @@ export function sanitize(raw, text) {
   return { pod, spacingM, sweepWidthM, reports, personFound: raw?.personFound === true, heard, question, dropped };
 }
 
-const withTimeout = (p, ms) =>
-  Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('Forge LLM timed out'), { code: 'TIMEOUT' })), ms).unref?.())]);
+// The timer is cleared as soon as the call settles, so nothing is left pending after it.
+const withTimeout = (p, ms) => {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error('Forge LLM timed out'), { code: 'TIMEOUT' })), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+};
 
 /** Why a model call gave no report: 'quota' (usage quota or 429), 'timeout', 'no-tool-call' or 'error'. */
 function failureReason(e) {

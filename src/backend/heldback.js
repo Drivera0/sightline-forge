@@ -97,7 +97,6 @@ const giveUp = () => {
   let timer;
   const p = new Promise((resolve) => {
     timer = setTimeout(resolve, WAIT_MS);
-    timer.unref?.();
   });
   return { p, stop: () => clearTimeout(timer) };
 };
