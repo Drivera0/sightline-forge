@@ -650,6 +650,9 @@ permissions:
     - storage:app
     - read:graph:user:atlassian
     - read:graph:team:atlassian
+  content:
+    scripts:
+      - 'unsafe-eval'
 app:
   rovo:
     tag: sightln

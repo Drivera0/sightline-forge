@@ -1,0 +1,27 @@
+Sightline for Jira
+Copyright (C) 2026 Daniel Rivera and contributors
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version (AGPL-3.0-or-later). The full licence text
+is in LICENSE. It comes with no warranty.
+
+Source: github.com/Drivera0/sightline-forge
+The app links to its source from the credits line under the mission map (AGPL-3.0 section 13).
+
+Person detector model
+ui/public/models/sightline-detector-v2-int8.onnx (built into ui/dist/models/) is an int8
+quantisation of the Sightline detector v2 weights: YOLO11s trained with Ultralytics on HERIDAL
+1024 px tiles, released as asset sightline-detector-v2.onnx in release model-onnx-v2 of
+github.com/Drivera0/sightline. Those weights are licensed AGPL-3.0, and so is this derived file.
+scripts/quantize_detector.py rebuilds it from the released file. See PROVENANCE.md.
+
+Third-party data
+- HERIDAL dataset (Bozic-Stulic, Marusic & Gotovac, IJCV 2019), VOC-format copy by Pyrro (2021,
+  Zenodo 5662351), CC BY 3.0: the training mission photo crops (cropped and resized) and the
+  detector's training data.
+- Map data (c) OpenStreetMap contributors, ODbL: the training basemap images.
+- Protomaps basemap style: used to render the training basemap images.
+
+Third-party software keeps its own licence (see each package's licence, for example
+onnxruntime-web and React, both MIT).

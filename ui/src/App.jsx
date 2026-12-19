@@ -39,6 +39,7 @@ import {
   SectorsMini,
 } from './panels.jsx';
 import GeoJsonImport from './GeoJsonImport.jsx';
+import AnalysePhoto from './detect/AnalysePhoto.jsx';
 import { WhoCanGoFold, useWhoCanGo } from './WhoCanGo.jsx';
 import AskCoordinator from './AskCoordinator.jsx';
 import { reducedMotion } from './motion.js';
@@ -150,6 +151,7 @@ export default function App() {
   const [tried, setTried] = useState({ plan: false, todo: false }); // quick start steps the mission itself does not record
   const [briefing, setBriefing] = useState(null); // { sector, text } radio briefing for the selected sector
   const [importDlg, setImportDlg] = useState(null);
+  const [photoDlg, setPhotoDlg] = useState(false); // "Analyse a photo" in a dialog (live mission, guided view)
   const [exportDlg, setExportDlg] = useState(null);
   const [handover, setHandover] = useState(null);
   const [todo, setTodo] = useState(null); // next-steps list // { hours, data } shift handover // GeoJSON text of the mission for a map tool // { text, result }
@@ -802,10 +804,36 @@ export default function App() {
   const copy = brief ? briefCopy(data, { go: bStep?.go, mode, minutes: minutes ?? 0, reviewing, sweeping: sweeping && !found }) : null;
   const briefBusy = copy?.cta ? busy === (copy.cta.act === 'assign' ? `assign-${copy.cta.sector}` : copy.cta.act === 'report' ? 'aar' : copy.cta.act === 'ask' ? 'todo' : '') : false;
 
+  // Analyse a photo (the in-browser person detector): live missions only, until the person is found. In the
+  // full console it is a card under Review; in the guided view, or from More and Import detections, a dialog.
+  const canAnalyse = data.kind === 'live' && !found;
+  const photoInline = canAnalyse && !brief;
+  const openPhoto = () => {
+    setImportDlg(null);
+    if (photoInline) return jumpTo('analyse-photo');
+    setPhotoDlg(true);
+  };
+  const analysePhoto = (
+    <AnalysePhoto
+      disabled={!free}
+      lkp={data.lkp}
+      map={data.map}
+      onAdd={async (hits, meta) => {
+        const r = await call('importDetections', { text: meta.csv });
+        if (r.created.length) {
+          refresh(false);
+          toast(`Added ${r.created.length} detection${r.created.length > 1 ? 's' : ''} from the photo for review.`);
+        }
+        return r; // the component shows what was created and skipped
+      }}
+    />
+  );
+
   const moreItems = [
     { label: 'Handover', onSelect: openHandover, disabled: !free, title: 'What changed in the last hours, for the next search manager' },
     { label: 'Export map', onSelect: () => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1)), title: 'Sectors, POA, POD, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool' },
     ...(!found && !training ? [{ label: 'Import detections', onSelect: () => setImportDlg({ text: '', result: null }), title: "Add detections from any detector's output" }] : []),
+    ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
     { sep: true },
     { label: training ? 'Reset mission' : 'End mission', onSelect: () => setConfirmEnd(true), disabled: !free, danger: true, title: sweeping ? 'Stops the drone sweep and resets' : undefined },
@@ -1050,7 +1078,11 @@ export default function App() {
             }}
           />
           )}
-          {/* AnalysePhoto mount */}
+          {photoInline && !photoDlg && (
+            <div className="analyse-card" id="analyse-photo" tabIndex={-1}>
+              {analysePhoto}
+            </div>
+          )}
           {has('next-move') && (
           <NextMove
             callout={callout}
@@ -1506,6 +1538,15 @@ export default function App() {
             </p>
           )}
           <GeoJsonImport disabled={!free} onDone={(r) => { refresh(false); toast(r.message); }} />
+          {canAnalyse && (
+            <p className="hint">
+              Have a photo rather than a detector's output?{' '}
+              <button type="button" className="linklike" onClick={openPhoto}>
+                Analyse a photo
+              </button>{' '}
+              runs the person detector in this browser.
+            </p>
+          )}
           <footer>
             <Btn kind="ghost" onClick={() => setImportDlg(null)}>Close</Btn>
             <Btn
@@ -1522,6 +1563,14 @@ export default function App() {
             >
               Import
             </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {photoDlg && canAnalyse && (
+        <Dialog title="Analyse a photo" onClose={() => setPhotoDlg(false)}>
+          {analysePhoto}
+          <footer>
+            <Btn kind="ghost" onClick={() => setPhotoDlg(false)}>Close</Btn>
           </footer>
         </Dialog>
       )}

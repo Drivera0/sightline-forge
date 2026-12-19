@@ -11,6 +11,18 @@ export async function call(name, payload) {
 /** Open a Jira issue in a new tab, so the mission page stays where it is. */
 export const openIssue = (key) => router.open(`/browse/${key}`);
 
+/** The app's source code (AGPL-3.0 section 13 asks the page to offer it). */
+export const SOURCE_URL = 'https://github.com/Drivera0/sightline-forge';
+
+/**
+ * Open an outside page in a new tab through the Forge bridge (Jira shows its own "leaving" prompt).
+ * The link keeps its href, so it still works if the bridge is unavailable.
+ */
+export function openExternal(e, url) {
+  e.preventDefault();
+  Promise.resolve(router.open(url)).catch(() => window.open(url, '_blank', 'noopener'));
+}
+
 const names = new Map();
 /** Display names for account ids, fetched once each. Unknown ids resolve to null. */
 export async function userNames(ids) {

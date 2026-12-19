@@ -3,12 +3,13 @@
  *   MissionBrief    one sentence about the mission and one button for the job to do now,
  *   StatusSentence  the status line as a sentence; each figure opens its full detail,
  *   MapHelp         one "?" in the map header holding the legend and the "Why…?" answers,
- *   Credits         map and photo credits folded into one line under the map.
+ *   Credits         map and photo credits folded into one line under the map, with the source code link.
  */
 import React, { useEffect, useState } from 'react';
 import Popover from './Popover.jsx';
 import { Btn } from './panels.jsx';
 import { pct, coord, statusCounts, statusParts } from './format.js';
+import { SOURCE_URL, openExternal } from './api.js';
 
 /** Whole minutes since the mission started, ticking every 30 s; frozen at the find. */
 export function useMissionMinutes(startedAt, found) {
@@ -224,16 +225,21 @@ export function MapHelp({ data, layer }) {
 /** One quiet credits line; the full text is always in the page and shows on hover, focus or click. */
 export function Credits({ data }) {
   const [open, setOpen] = useState(false);
-  if (!data.map.basemap && !data.attribution) return null;
   return (
     <div className={`credits${open ? ' open' : ''}`}>
       <button type="button" className="credits-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {data.map.basemap ? 'Map © OpenStreetMap contributors, Protomaps' : 'Credits'}
         {data.attribution ? <span aria-hidden="true"> · photo credits {open ? '▾' : '▸'}</span> : null}
       </button>
+      {' · '}
+      <a className="credits-source" href={SOURCE_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(e, SOURCE_URL)}>
+        Source code (AGPL-3.0)
+      </a>
       <p className="credits-full">
         {data.map.basemap && <>Basemap © OpenStreetMap contributors, Protomaps. </>}
-        {data.attribution}
+        {data.attribution ? <>{data.attribution} </> : null}
+        Sightline for Jira is free software under the GNU AGPL v3 or later. The person detector model is derived from
+        the Sightline detector v2 weights (YOLO11s trained with Ultralytics on HERIDAL, CC BY 3.0), AGPL-3.0.
       </p>
     </div>
   );

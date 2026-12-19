@@ -1,7 +1,8 @@
 # Sightline for Jira: search mission control
 
 Sightline turns a search for a missing person into Jira work. A person detector's results (bundled for
-the training mission, imported from any detector on a real mission) and field reports become issues, every decision is logged on the issue it changed, and a probability map shows where the person
+the training mission; on a real mission imported from any detector, or found by **Analyse a photo**, which
+runs the team's detector in the browser) and field reports become issues, every decision is logged on the issue it changed, and a probability map shows where the person
 most likely is and how thoroughly each sector has been searched. A Rovo agent, the Search Coordinator,
 reads the live mission and proposes where to send teams; in Rovo chat a person approves each write first.
 
@@ -27,8 +28,9 @@ checked by `test/demo-replay.test.js`, which runs the steps against an in-memory
 approximate; a number that can vary is written "e.g."). Wording in quotation marks is what the page shows.
 
 The training mission replays bundled detector results: real aerial test photos (HERIDAL) with the boxes
-a person detector from an earlier project found, on a simulated flight path. Sightline does not run a detector itself; on a
-real mission you import your own detector's results. The training map's starting probability is a
+a person detector from an earlier project found, on a simulated flight path. On a real mission you
+import your own detector's results, or use **Analyse a photo**: it runs that same team's detector in
+your browser on a photo you choose (the photo is not uploaded). The training map's starting probability is a
 scenario assumption made by the scenario author: it falls off with distance from the last known point
 and is raised near a trail corridor and a creek drainage drawn on the map, not taken from lost-person
 statistics.
@@ -106,6 +108,9 @@ statistics.
      from any person detector (or GeoJSON from CalTopo or SARTopo). Each row becomes a detection issue
      to review; bad rows are skipped with a reason. **Try a sample real mission** on the start screen
      does the same with 8 sample detections at a public trailhead.
+   - Optional: **Analyse a photo** (a card under **Review** in **Full console**, or **More**, then
+     **Analyse a photo**): choose an aerial photo, wait for the boxes (about 15 s for a 12 MP photo),
+     pick the hits and a position, and add them as detections to review. Not yet checked live in Jira.
    - **More** then offers **End mission**: it keeps every issue as the record and removes the map, and
      only the person who started the mission can use it.
 
@@ -202,13 +207,14 @@ this app.
 | Agent log | A tab of **Insights** lists every write made through the Search Coordinator agent, newest first: the time, the person who approved it in Rovo (the action runs as them), what it changed and its Jira issue. Empty until the agent has made a write. |
 | Who can go | **Who can go** and the agent's `get-available-searchers` list people the search manager could send, with their open Sightline assignments, from the user's Atlassian teams in the Teamwork Graph or, failing that, Jira's assignable users, and say which. App and bot accounts are left out, and so are team members Jira cannot assign issues to in the project (named in a note; if that check fails, the list is shown unchanged). It never says someone is free or on shift. |
 | Handover, export, import | **Handover** shows what happened in the last 2, 6, 12 or 24 hours. **Export map** gives GeoJSON (sectors with POA, POD and assignment, last known point, detections, reports, find), built in the page. **Import detections** (real missions) takes CSV or JSON from any person detector, or GeoJSON from CalTopo, SARTopo or a GIS tool, up to 50 at a time; bad rows are skipped with a reason. A one-click sample real mission at a public trailhead imports 8 sample detections the same way. |
+| Analyse a photo | Real missions only (the training mission has its own detections). A person chooses an aerial photo; the person detector from the earlier Sightline project (YOLO11s trained on HERIDAL, int8, 10.4 MB, shipped with the app) runs in the browser with onnxruntime-web, in 1024 px tiles: about 15 s for a 12 MP photo on one thread. The photo is not uploaded. The page shows the boxes and a close-up of each hit; the person picks the hits and one position (the photo file's GPS, the last known point, a sector centre or typed coordinates), and **Add N hits to the mission** sends only the file name, photo size, that one position, the scores and the pixel boxes, through the same import as **Import detections**. Every hit becomes a detection that needs a person to review, all at the photo's position, not each person's. No accuracy claim: in a spot check on 6 HERIDAL test photos it boxed all 16 labelled people and drew 9 other boxes. Checked in a local browser harness; not yet checked live in Jira. Reachable from a card under **Review** in **Full console**, from **More**, and from the **Import detections** dialog. |
 | Distance rings | On a real mission the manager can enter the distances within which 25%, 50%, 75% and 95% of subjects of this kind are found, from their own reference. Sightline ships no lost-person statistics. |
 | Pre-flight check | The start screen checks that you can browse, create and transition issues, that the project has a usable issue type and a Done status, and gives one fix for anything missing. |
 | Overdue reminders | An hourly job comments on the assignment of a team out over 3 hours with no result: one comment per assignment in each 3-hour window while the team stays out, none after the find. It also creates the issues of training sweep waves that fell due (every read already counts those waves on the map and in the lists, without writing). |
 | Mission Brief | While the quick start runs, a mission opens on the map large, one plain sentence built from the mission data and one button. Panels unlock as the steps happen, each with a short "New" outline, and the sentence and button follow the step. **Full console** in the header shows every panel (kept per browser); **Guided view** brings the brief back. Hiding or finishing the quick start shows every panel, and a real mission with no photos starts at the assignment step. With reduced motion, panels appear without sliding. |
 | Less text on screen | The status line is one sentence ("15 min in · nobody out · 27% searched · 35 photos to check"); each figure opens its detail in a popover with a button to go there. The map's explanations, marker legend, last known point, area and the probability outside the map share one **?** button in the map header. Hovering a sector gives one line ("B3 · 11% chance · searched 40% · trail and creek run through it"). Map and photo credits fold into one line and show in full on hover, focus or click. A review answer lands on the map: the photo's sector flashes and the change in its chance floats over it. |
 | Replay of this session | A scrubber under the map plays back the probability map as this browser tab saw it (up to 24 snapshots kept in the tab's session storage). It is labelled "Replay of this session" and does not replay the whole mission. |
-| Live page and layout | The page checks the mission every 10 seconds while open and idle, and again as soon as you come back to it (the page gets focus or its tab becomes visible), so a Rovo approval, a board drag or a teammate's review shows up with the map moving and a note. The header has a mission clock and the status sentence; below it **Quick start**, the map, **Needs you now**, **Review**, **Where to search next** (with **What would change the plan**), **Mission record** (Sectors, Detections and reports, Decision log) and **Insights**. In **Full console** while the quick start is unfinished the page stays calm: **Insights**, the extra **Mission record** tabs and the details of a shift plan are folded behind one-line **Show** rows, and the quick start's **Next** button scrolls to the control for the next step and highlights it. Hiding the quick start opens everything. **Focus mode** (on by default while the quick start leads) outlines the panel for the current step and dims the rest; dimmed panels stay clickable. Toggle it with **Show everything** / **Focus** on the quick start strip; the choice is remembered per browser (checked live on the second site, Dec 18). **More** holds Handover, Export map, Import detections, Write after-action report, and Reset or End mission. |
+| Live page and layout | The page checks the mission every 10 seconds while open and idle, and again as soon as you come back to it (the page gets focus or its tab becomes visible), so a Rovo approval, a board drag or a teammate's review shows up with the map moving and a note. The header has a mission clock and the status sentence; below it **Quick start**, the map, **Needs you now**, **Review**, **Where to search next** (with **What would change the plan**), **Mission record** (Sectors, Detections and reports, Decision log) and **Insights**. In **Full console** while the quick start is unfinished the page stays calm: **Insights**, the extra **Mission record** tabs and the details of a shift plan are folded behind one-line **Show** rows, and the quick start's **Next** button scrolls to the control for the next step and highlights it. Hiding the quick start opens everything. **Focus mode** (on by default while the quick start leads) outlines the panel for the current step and dims the rest; dimmed panels stay clickable. Toggle it with **Show everything** / **Focus** on the quick start strip; the choice is remembered per browser (checked live on the second site, Dec 18). **More** holds Handover, Export map, Import detections and Analyse a photo (real missions), Write after-action report, and Reset or End mission. |
 | Accountability | Review and result comments are posted as the person who acted; where Forge cannot act as them, the app posts with their name in the text. The decision log marks entries "(from a field team comment)" or "(through the Rovo agent)", and the report counts actions by channel and names who approved each agent action. |
 | Reusable pieces | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows. Two read actions are offered to Jira Automation (experimental, not checked live; refuses when the rule has no user); see [Using the Search Coordinator from Jira Automation](docs/AGENT_EVAL.md#using-the-search-coordinator-from-jira-automation). |
 
@@ -428,8 +434,13 @@ site admin, and Reset. The unit tests cover their backend logic.
   missing.
 - Sightline has not been used on a real search or in a field trial, and no search practitioner has
   reviewed it yet.
-- Person detection on new photos is not part of this app. The training detections came from the
-  original [Sightline](https://github.com/Drivera0/sightline) project. A real mission works from field
+- The training mission replays detections bundled from the original
+  [Sightline](https://github.com/Drivera0/sightline) project; it does not run the detector. On a real
+  mission, **Analyse a photo** runs that project's detector in the browser, one photo at a time. Its
+  output needs a person to review: it misses people and draws boxes around things that are not people,
+  and it has no accuracy figure here (only a spot check on 6 HERIDAL test photos). Every hit from one
+  photo gets the photo's single position, which can be 100 m or more from the person on a drone photo.
+  It was checked in a local browser harness, not yet live in Jira. A real mission also works from field
   reports, team searches and detections imported from any detector's output.
 - A dismissed photo detection credits nearby cells at a review POD of 0.9, which assumes a careful
   reviewer on a sharp photo. Under trees or in poor light a real review is worth less.
@@ -454,7 +465,13 @@ site admin, and Reset. The unit tests cover their backend logic.
 ## Privacy and security
 
 - The app makes no network requests outside Atlassian. The manifest declares no `permissions.external`
-  addresses; its only outside URL is the issue panel icon on developer.atlassian.com (Atlassian).
+  addresses; its only outside URL is the issue panel icon on developer.atlassian.com (Atlassian). The
+  **Source code (AGPL-3.0)** link in the credits line opens github.com in a new tab only when clicked.
+- **Analyse a photo** reads the chosen photo inside the browser. The model and its runtime are files in
+  the app's own Forge bundle; the photo is not sent anywhere. Only when the person adds hits does the
+  page send the file name, the photo's size in pixels, one position, the scores and the pixel boxes to
+  the app's import, which writes them into detection issues. onnxruntime-web needs the manifest's
+  `permissions.content.scripts: 'unsafe-eval'` to start its WebAssembly runtime in the page.
 - Data stays in the Jira site: issues, comments, issue properties and Forge storage. Plain-words
   comments are sent to Forge LLMs, which the Forge platform runs.
 - Every page, panel, agent and Automation action checks the signed-in user's own Jira permissions
@@ -466,10 +483,19 @@ site admin, and Reset. The unit tests cover their backend logic.
 
 Everything in this repository was written during the submission period, starting Dec 18, 2026, with AI
 coding assistance (Claude Code) directed and reviewed by the author; every commit dates from this build. It builds on
-the separate [Sightline](https://github.com/Drivera0/sightline) project (tag `codegeist-start`) for the
-training data and the basemap images only: no code was copied. See [PROVENANCE.md](PROVENANCE.md) for
+the separate [Sightline](https://github.com/Drivera0/sightline) project (tag `codegeist-start`) for three
+things: the training data, the basemap images, and the person detector weights (release `model-onnx-v2`,
+quantised to int8 for **Analyse a photo**). No code was copied. See [PROVENANCE.md](PROVENANCE.md) for
 exactly what was reused and under which licence. HERIDAL photos: CC BY 3.0. Basemap data:
-© OpenStreetMap contributors, ODbL.
+© OpenStreetMap contributors, ODbL. Detector weights: AGPL-3.0.
+
+## Licence
+
+AGPL-3.0-or-later; see [LICENSE](LICENSE) and [NOTICE](NOTICE). The detector model in
+`ui/public/models/` is derived from AGPL-3.0 weights (YOLO11s trained with Ultralytics), so the app is
+licensed the same way, and the page links to its source from the credits line under the map.
+Source: github.com/Drivera0/sightline-forge. Third-party data keeps its own licence: HERIDAL CC BY 3.0,
+OpenStreetMap data ODbL, basemap style by Protomaps.
 
 ## Development
 

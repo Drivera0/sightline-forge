@@ -1,6 +1,7 @@
 {
   "name": "sightline-for-jira",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "test": "node --no-warnings --test test/*.test.js"
   },

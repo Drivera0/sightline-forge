@@ -25,7 +25,13 @@ photos and plan which areas to search next. It is built and maintained by an ind
 ## Nothing leaves Atlassian
 
 The app makes no network requests to any service outside Atlassian. It has no external backend. Training
-missions use sample photos bundled with the app. Person detection on new photos is not part of this app.
+missions use sample photos bundled with the app.
+
+On a real mission, **Analyse a photo** runs a person detector on a photo the user chooses, inside their
+browser. The model and its runtime come from the app's own Forge bundle, and the photo is not uploaded
+anywhere. Only when the user adds hits does the page send the file name, the photo's size in pixels, one
+position, the detector scores and the pixel boxes to the app, which writes them into detection issues in
+the Jira project. No pixels, crops or other photo metadata are sent.
 
 ## Field comments read by Forge LLMs
 
