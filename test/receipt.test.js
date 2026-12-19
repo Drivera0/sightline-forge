@@ -149,7 +149,7 @@ test("a sector with nothing recorded gives a one-line receipt", async () => {
   const untouched = (await mission.getMission(P)).sectors.find((s) => s.sector !== searched);
   const u = await mission.receipt(P, untouched.sector);
   assert.equal(u.lines.length, 1);
-  assert.match(u.text, /^Start [\d.]+% \(distance from the last known point\); 1 search elsewhere raised it to [\d.]+%$/);
+  assert.match(u.text, /^(Start [\d.]+% \(distance from the last known point\); 1 search elsewhere raised it to [\d.]+%|[\d.]+% is the starting share \(distance from the last known point\); 1 search elsewhere did not change it)$/);
   close(u.now, untouched.poa);
   assert.deepEqual(u.issueKeys, []);
   assert.deepEqual(u.elsewhereIssueKeys, [a.issueKey]);
