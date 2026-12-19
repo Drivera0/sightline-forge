@@ -116,8 +116,9 @@ statistics.
    - **More** then offers **End mission**: it keeps every issue as the record and removes the map, and
      only the person who started the mission can use it.
 
-**Clean up:** open **More** at the top, click **Reset mission**, then **Delete and reset**. Every
-`sightline-training` issue is deleted, with the mission's stored state.
+**Clean up:** open **More** at the top, click **Reset mission**, then **Delete and reset**. The
+issues the training mission created are deleted, with the mission's stored state. Sightline deletes only issues it
+recorded when it created them for this mission; an issue that only carries the label or a copied Sightline property is kept.
 
 ### Also try
 
@@ -182,7 +183,7 @@ this app.
 | What would change the plan | A card under **Where to search next** (and the agent's `stress-test`) tests the plan by rebuilding the map from the mission's own looks, changing one input on a copy and re-planning; only changes to the plan's order are reported. **Fragility**: each recorded team search is retested at the lower cross-check figure when the team gave spacing and sweep width, else at 0.6 × the reported POD ("The plan rests on B2's 70%: if that search was nearer 42%, B2 would be pick 3 instead of A2"), with **Verify this search**. **Cheapest deciding search**: every free sector at 30, 50 and 70% POD, costed as the walk in at 3 km/h plus the hours a team of 4 needs (POD = 1 − e^(−W/S), 20 m sweep width per searcher, 1 km of track per searcher per hour; stated on the card); the cheapest after which, if nobody is found, pick 1 changes. **Questions that change the plan**: a team back with no POD (30% vs 90%), a report not judged, the team count (1 vs 6) and the hours (1 vs 12), kept only when the two ends give different plans, largest swing first. Writes nothing. |
 | Check plan and the plan watcher | The first approved assignment carrying a plan's id (or **Assign all N** on the page) stores the plan. **Check plan** (the agent's `check-plan`) compares it with the best plan now: it holds, a write did not land, or re-plan, with the one write to approve. The hourly job, issue updates and field comments run the same check and post at most one comment on the affected assignment ("... Proposed only; nothing changed."), at most once every 3 hours per assignment and never the same re-plan twice; the watcher never writes to an assignment. |
 | Verification searches | **Verify this search** (the agent's `create-assignment` with `verify`) creates a new assignment for a sector already searched, labelled `sightline-verify` and linked to the earlier assignment. A sector with no recorded search is refused. |
-| Field reports by comment | Forge panels do not show in the Jira mobile app, but comments do. On an assignment issue: "POD 70" (or "searched 70%"), "spacing 20 sweep 25", both together, "clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen"; on other issues the line starts with "sightline" or "#sl". Sightline records it as that person and answers with one comment. Only someone with Create issues and Transition issues can record; comments on an earlier mission's issues are refused; a comment delivered twice is recorded once; comments by apps are ignored; a POD other than 30, 50, 70 or 90 gets help, never a rounded value. |
+| Field reports by comment | Forge panels do not show in the Jira mobile app, but comments do. On an assignment issue: "POD 70" (or "searched 70%"), "spacing 20 sweep 25", both together, "clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen"; on other issues the line starts with "sightline" or "#sl". Sightline records it as that person and answers with one comment. Only someone with Create issues, Edit issues and Transition issues can record; comments on an earlier mission's issues are refused; a comment delivered twice is recorded once; comments by apps are ignored; a POD other than 30, 50, 70 or 90 gets help, never a rounded value. |
 | Field reports in plain words | A comment with no command is read by Claude through the Forge LLMs `llm` module (the app picks the cheapest active Haiku in Forge's model list). Sightline records nothing yet: it replies "Sightline read this as: ... Reply "confirm" to record it". A "confirm" from someone who may change the mission records it through the same code as the commands. A number not written in the comment is dropped. A comment never marks the person found. At most one model call per issue per minute; a reading expires after 6 hours. If the model fails or is out of quota, a comment that reads like a report (a report word and a number) gets one reply saying it could not be read, nothing was recorded, and how to write it as a command; any other comment is left alone. |
 | Probability map | A pre-rendered basemap (training) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, sector lines, detections, reports, the last known point, distance rings, a scale bar and a north arrow. Layers: **Where they may be** and **What was searched**. |
 | Person found and report | **Person found** records who marked it, the sector, the lead, the time from mission start, the teams sent and the effort so far, and ends the search. **Recall N teams** comments on each open assignment and moves it to done without recording a result. **Write after-action report** creates an issue with the outcome, a sector table, leads, the training score, the last 60 log entries with who and when, agent accountability, and the method and its limits. |
@@ -203,9 +204,10 @@ this app.
 | Reusable pieces | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows. Two read actions are offered to Jira Automation (experimental, not checked live; refuses when the rule has no user); see [Using the Search Coordinator from Jira Automation](docs/AGENT_EVAL.md#using-the-search-coordinator-from-jira-automation). |
 
 Every action on the page and the issue panel first checks the signed-in user's permissions in the
-project, as that user: viewing needs Browse projects, changing the mission needs Create issues and Transition issues
-(recording a decision or a search moves an issue between statuses), and resetting a training mission
-also needs Delete issues. Workflow steps (assignee, status changes, links) are
+project, as that user: viewing needs Browse projects, changing the mission needs Create issues, Edit issues and Transition issues
+(a decision changes an issue's labels; recording a decision or a search moves an issue between statuses), giving an
+assignment to someone else also needs Assign issues, and resetting a training mission also needs Delete issues. Jira's
+answer is kept for a minute per person, so a page that polls asks Jira once a minute. Workflow steps (assignee, status changes, links) are
 best effort: where one is not possible, it is skipped and the mission carries on.
 
 ### The Search Coordinator agent
@@ -342,7 +344,8 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   released once, and a site where transitions, assignees and links all fail.
 - **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`, `team-advice`): blank inputs treated as not given, team sizes and hours, every action's
   permission check, refusals, the POD-only wording check across all nineteen agent actions, and the
-  Automation actions with no signed-in user. One test per row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md).
+  Automation actions with no signed-in user. Each row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md)
+  says how it is checked: by unit tests spread across these files (most in `agent-eval`), by a live check, or both.
 - **What would change the plan** (`plan-sensitivity`): fragility, the cheapest search that could change
   the top pick and the questions match the pure functions on the mission's map; `stress-test` and `check-plan` write nothing;
   check-plan's holds, write-missing and re-plan cases; verification searches; the plan watcher comments
@@ -478,7 +481,8 @@ site admin, and Reset. The unit tests cover their backend logic.
 
 ## Built during Codegeist 2026
 
-Everything in this repository was written during the submission period, starting Dec 18, 2026, with AI
+Everything in this repository was written during the submission period (it opened Oct 27; this repo's
+first commit is Dec 18, 2026), with AI
 coding assistance (Claude Code) directed and reviewed by the author; every commit dates from this build. It builds on
 the separate [Sightline](https://github.com/Drivera0/sightline) project (tag `codegeist-start`) for three
 things: the training data, the basemap images, and the person detector weights (release `model-onnx-v2`,
