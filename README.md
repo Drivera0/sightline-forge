@@ -408,9 +408,14 @@ search that could change the top pick and two questions with the app's numbers, 
 Asked to check the plan with none approved, `check-plan` answered the no-plan case ("No approved plan
 is on record…").
 
-**Not yet checked live:** `check-plan`'s holds and re-plan cases (through Rovo or **Check plan** on the
-page), the plan watcher's comment, verification searches (**Verify this search**), the review answer landing
-on the map, the **Replay of this session** scrubber, the status line's popovers, the sector hover line,
+**Checked live on the page, Dec 18, 2026 (clean test site, a sample real mission, app 6.24.0):** after
+**Plan 3 teams** and **Assign all 3**, **Check plan** said "Plan holds: The plan approved at 06:12 UTC holds:
+B2, C2, C3 are still the best sectors for the teams out, a 24% chance of a find (24% when approved)."
+A **Not a person** answer in Review slid the card away, showed "I-01 Not a person → map B3" and loaded the next
+photo.
+
+**Not yet checked live:** `check-plan`'s re-plan case (through Rovo or **Check plan** on the page), the plan
+watcher's comment, verification searches (**Verify this search**), the **Replay of this session** scrubber, the status line's popovers, the sector hover line,
 the
 `POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the keyboard map, the Jira
 Automation actions (experimental), the read-only `rovo:mcp` tools with an outside client, team sizes
