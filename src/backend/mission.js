@@ -1098,7 +1098,7 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
       // Nothing recorded in this sector: one line.
       lines = [
         awayParts.length
-          ? line('summary', `Start ${pct(start)} (${basis}); ${awayWords} elsewhere ${awayVerb} it to ${pct(now)}`, { from: start, to: now, change: now - start })
+          ? line('summary', pct(start) === pct(now) ? `${pct(now)} is the starting share (${basis}); ${awayWords} elsewhere did not change it` : `Start ${pct(start)} (${basis}); ${awayWords} elsewhere ${awayVerb} it to ${pct(now)}`, { from: start, to: now, change: now - start })
           : line('summary', `${pct(now)} is the starting share (${basis}); nothing recorded has changed it`, { from: start, to: now, change: 0 }),
       ];
     } else {
@@ -1113,7 +1113,7 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
         else if (e.kind === 'report') chained('report', () => `${key ? '' : 'A '}report answered Not a person: no change (nobody searched the ground for it)`, 0, key);
         else chained('person', () => `${key ? '' : 'A detection '}answered Person: no change to the number${e.lead ? '; this sector goes first until a team searches it' : ''}`, 0, key);
       }
-      if (awayParts.length) chained('elsewhere', (f, t) => `${awayWords} elsewhere ${awayVerb} it: ${moved(f, t)}`, away.change);
+      if (awayParts.length) chained('elsewhere', (f, t) => (pct(f) === pct(t) ? `${awayWords} elsewhere: no change` : `${awayWords} elsewhere ${awayVerb} it: ${moved(f, t)}`), away.change);
       // A running total: each line starts where the one before ended. It ends at the number now (up to
       // floating-point rounding in the last bits), and the last line ends at exactly that.
       let run = start;

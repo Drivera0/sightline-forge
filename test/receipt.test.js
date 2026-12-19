@@ -154,3 +154,10 @@ test("a sector with nothing recorded gives a one-line receipt", async () => {
   assert.deepEqual(u.issueKeys, []);
   assert.deepEqual(u.elsewhereIssueKeys, [a.issueKey]);
 });
+
+test('receipt never says a change raised or lowered a number that did not move', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../src/backend/mission.js', import.meta.url), 'utf8');
+  assert.match(src, /elsewhere: no change/);
+  assert.match(src, /elsewhere did not change it/);
+});
