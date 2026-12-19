@@ -32,6 +32,7 @@ import {
   planTeams as planSectors,
 } from '../lib/searchmap.js';
 import { compareStrategies } from '../lib/strategy.js';
+import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
@@ -169,9 +170,23 @@ export function issueInMission(mission, prop, rec, issueKey) {
 /** The issue property for a new Sightline issue of this mission. */
 const propFor = (mission, fields) => ({ ...fields, missionId: missionIdOf(mission) });
 
+/**
+ * The coverage cross-check fields of a search result, only when they were recorded: the team's own
+ * POD estimate (podTeam), the POD from track spacing and sweep width (podCoverage) and that effort.
+ * `pod` stays the POD the map credits: the lower of the two when both exist (src/lib/coverage.js).
+ */
+function crossCheckOf(a) {
+  if (!a || a.podCoverage == null) return {};
+  return { podTeam: a.podTeam ?? null, podCoverage: a.podCoverage, effort: a.effort ?? null };
+}
+/** " (Team estimate 70% · coverage says 71.3% (sweep 25 m, spacing 20 m) · map uses 70%)", or "". */
+const podNoteSuffix = (a) => {
+  const n = podNote(a ? { pod: a.pod, ...crossCheckOf(a) } : null);
+  return n ? ` (${n})` : '';
+};
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
-  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
+  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
   return [...(a.earlier ?? []), ...current].filter((x) => x.pod > 0);
 }
 /** Every team sent to a sector, oldest first: who assigned it, when, and through what. */
@@ -309,7 +324,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     ...detections.filter((d) => d.decidedAt).map((d) => ({ at: d.decidedAt, by: d.decidedBy, what: `${d.id} ${d.decision}${channelNote(d.decidedVia)}`, issueKey: d.issueKey })),
     ...Object.entries(assignments).flatMap(([s, a]) => [
       ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : ''}`, issueKey: x.issueKey })),
-      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD, nobody found${channelNote(x.searchedVia)}`, issueKey: x.issueKey })),
+      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}`, issueKey: x.issueKey })),
       ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} recalled after the person was found${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
     ]),
     ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: `After-action report written${channelNote(mission.report.via)}`, issueKey: mission.report.issueKey }] : []),
@@ -466,7 +481,7 @@ export async function getMission(projectKey, { release = true } = {}) {
       sector: sec,
       poa: poa[sec],
       coverage: coverage[sec],
-      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
+      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
     })),
     detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
@@ -535,6 +550,8 @@ export async function getIssueView(projectKey, issueKey) {
       returned: isTeamOut(a) && !!a.returnedAt,
       recalledAt: a.status === 'recalled' ? (a.recalledAt ?? null) : null,
       pod: a.pod ?? null,
+      ...(a.status === 'searched' ? crossCheckOf(a) : {}),
+      podNote: a.status === 'searched' ? podNote({ pod: a.pod, ...crossCheckOf(a) }) : null,
       searchedBy: a.searchedBy ?? null,
       searchedAt: a.searchedAt ?? null,
       coverage: s.coverage[prop.sector],
@@ -587,7 +604,7 @@ export async function situation(projectKey) {
       .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0))
       .slice(0, 5)
       .map((d) => ({ id: d.id, issueKey: d.issueKey, sector: d.sector, confidence: d.confidence })),
-    assignments: Object.entries(s.assignments).map(([sector, a]) => ({ sector, issueKey: a.issueKey, status: a.status, pod: a.pod ?? null })),
+    assignments: Object.entries(s.assignments).map(([sector, a]) => ({ sector, issueKey: a.issueKey, status: a.status, pod: a.pod ?? null, ...(a.status === 'searched' && podNote({ pod: a.pod, ...crossCheckOf(a) }) ? { podCrossCheck: podNote({ pod: a.pod, ...crossCheckOf(a) }) } : {}) })),
     probabilityOutsideMappedArea: pct(s.map.state.outside),
     teamsSent: s.teamsSent,
     searchedSoFarOverallPod: pct(s.overallPod),
@@ -1235,7 +1252,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const earlier = existing
     ? [
         ...(existing.earlier ?? []),
-        { issueKey: existing.issueKey, pod: existing.pod, searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
+        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
       ]
     : [];
   await kvs.set(asgKey(projectKey, sec), {
@@ -1671,8 +1688,18 @@ export async function resolveAssignment(projectKey, ref) {
   return { sector, issueKey: a.issueKey };
 }
 
-export async function completeAssignment(projectKey, issueKey, pod, accountId, via) {
-  if (!POD_CHOICES.includes(pod)) throw new Error(`POD must be one of ${POD_CHOICES.join(', ')}`);
+/**
+ * A team is back and found nobody: record how thoroughly it searched.
+ *
+ * `pod` is the team's own estimate (one of POD_CHOICES), or null when only the effort is given.
+ * `effort` ({ spacingM, sweepWidthM }, metres) adds the coverage cross-check: POD = 1 - e^(-W/S),
+ * continuous and held at the mission's POD ceiling. With both, the map credits the LOWER of the two
+ * (conservative: a sector is never credited with more searching than either figure supports), and
+ * both are kept on the record and shown (src/lib/coverage.js).
+ */
+export async function completeAssignment(projectKey, issueKey, pod, accountId, via, { effort = null } = {}) {
+  const teamGiven = pod != null && pod !== '' && !(effort && !(Number(pod) > 0));
+  if (teamGiven && !POD_CHOICES.includes(pod)) throw new Error(`POD must be one of ${POD_CHOICES.join(', ')}`);
   const prop = await jira.getIssueProperty(issueKey, PROPERTY);
   if (prop?.kind !== 'assignment') throw new Error('This issue is not a Sightline assignment.');
   const key = asgKey(projectKey, prop.sector);
@@ -1682,8 +1709,12 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
   if (!a || a.issueKey !== issueKey) throw new Error('This assignment is not part of the current mission.');
   if (a.status === 'searched') throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
   if (a.status === 'recalled') throw new Error(`The team for sector ${prop.sector} was recalled after the person was found. No search result can be recorded for it.`);
+  const podCap = current ? scenarioOf(current).params.podCap ?? 1 : 1;
+  const check = crossCheckPod({ podTeam: teamGiven ? pod : null, effort, podCap });
+  const cross = check.podCoverage == null ? {} : { podTeam: check.podTeam, podCoverage: check.podCoverage, effort: check.effort };
+  pod = check.pod;
   const at = new Date().toISOString();
-  await kvs.set(key, { ...a, status: 'searched', pod, searchedBy: accountId, searchedAt: at, ...(via ? { searchedVia: via } : {}) });
+  await kvs.set(key, { ...a, status: 'searched', pod, ...cross, searchedBy: accountId, searchedAt: at, ...(via ? { searchedVia: via } : {}) });
   await Promise.all([
     // A result reported by a field team comment gets one answer on the issue: the reply that the
     // comment handler posts (it names the person, the change in chance and the next sector).
@@ -1693,7 +1724,7 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
           jira.adf.p(
             jira.adf.strong('Sightline: '),
             ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-            jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${via === 'rovo' ? ' through the Rovo agent' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
+            jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${podNoteSuffix({ pod, ...cross })}${via === 'rovo' ? ' through the Rovo agent' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
           ),
         ]),
     jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished
@@ -1782,7 +1813,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
         sec,
         pct(poa[sec]),
         pct(coverage[sec]),
-        assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}` : assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
+        assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}${podNoteSuffix(assignments[sec])}` : assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
       ]),
     ),
     ADF.heading(2, 'Confirmed sightings and credible leads'),
@@ -1829,6 +1860,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
     ADF.bullets([
       [jira.adf.text('The map starts from a prior that falls off with distance from the last known point and is updated with Bayes’ rule after every search that finds nobody: flown photo coverage, photo reviews that found no person, and team searches at their reported POD.')],
       [jira.adf.text('POD values are estimates entered by people. The map is only as good as those estimates and the prior.')],
+      [jira.adf.text('Where a team also gave its track spacing and sweep width, coverage POD = 1 - e^(-W/S) (Koopman) is kept next to the team’s estimate, and the map credits the lower of the two so no sector is credited with more searching than either figure supports. The sweep width is the team’s own estimate for the terrain and subject.')],
       [jira.adf.text('Sightline never declares an area empty. A sector searched at high POD can still hold the person.')],
       ...(scn.kind === 'training' ? [[jira.adf.text(scn.attribution)]] : []),
     ]),

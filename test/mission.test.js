@@ -803,9 +803,9 @@ test("the agent records a search result from track spacing and sweep width", asy
   const sec = m.recommendations[0].sector;
   await mission.createAssignment(P, sec, ME);
   const r = await rovo.recordSearchResult({ projectKey: P, sector: sec, spacingM: 20, sweepWidthM: 25 }, { accountId: ME });
-  assert.match(r.fromEffort, /= 71%, recorded as 70%/);
+  assert.match(r.podNote, /coverage says 71.3%/i);
   const after = await mission.getMission(P);
-  assert.equal(after.sectors.find((s) => s.sector === sec).assignment.pod, 0.7);
+  assert.equal(Math.round(after.sectors.find((s) => s.sector === sec).assignment.pod * 1000) / 1000, 0.713);
 });
 
 test("next steps put a team that is back first, flag an overdue team, and end with the next sector", async () => {

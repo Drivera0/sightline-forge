@@ -146,21 +146,25 @@ test("Searched at 65% -> refused, asking which of 30, 50, 70 or 90 is closest; n
   assert.equal(sectorOf(await mission.getMission(P), "B2").assignment.status, "open");
 });
 
-test("Searched with track spacing and sweep width -> POD worked out, rounded down, and shown", async () => {
+test("Searched with track spacing and sweep width -> coverage POD worked out and shown with podNote", async () => {
   const site = fresh();
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   await rovo.createAssignment({ projectKey: P, sector: "B2" }, CTX);
   await rovo.createAssignment({ projectKey: P, sector: "C3" }, CTX);
 
-  // 1 - exp(-25/20) = 71%, recorded as 70% so it does not overstate the search.
+  // 1 - exp(-25/20) = 71.3%, credited as is (continuous, not snapped to a preset).
   const r = await rovo.recordSearchResult({ projectKey: P, sector: "B2", spacingM: 20, sweepWidthM: 25 }, CTX);
-  assert.equal(r.pod, "70%");
-  assert.match(r.fromEffort, /1 - exp\(-W\/S\) = 71%, recorded as 70%/);
-  // Too thin to record: 1 - exp(-20/100) = 18%.
+  assert.equal(r.pod, "71.3%");
+  assert.match(r.podNote, /^Coverage says 71.3% \(sweep 25 m, spacing 20 m\) · map uses 71.3%$/);
+  // Thin effort is credited at what it supports: 1 - exp(-20/100) = 18.1%.
   const thin = await rovo.recordSearchResult({ projectKey: P, sector: "C3", spacingM: 100, sweepWidthM: 20 }, CTX);
-  assert.match(thin.error, /POD of 18%, below the lowest recordable value of 30%/);
-  assert.equal(sectorOf(await mission.getMission(P), "C3").assignment.status, "open");
+  assert.equal(thin.pod, "18.1%");
+  assert.equal(sectorOf(await mission.getMission(P), "C3").assignment.status, "searched");
+  // Half the effort is refused, never guessed.
+  await rovo.createAssignment({ projectKey: P, sector: "C2" }, CTX);
+  const half = await rovo.recordSearchResult({ projectKey: P, sector: "C2", spacingM: 20 }, CTX);
+  assert.match(half.error, /both the track spacing and the sweep width/);
 });
 
 test("What if we search C2 at 70%? -> what-if gives the numbers, says nothing was recorded, and changes nothing", async () => {
@@ -325,11 +329,13 @@ test("after the person is found, brief-team and what-if name no sector, and a se
   void site;
 });
 
-test("a POD and track spacing together are refused instead of one silently winning", async () => {
+test("a POD and track spacing together: both kept, the map uses the lower", async () => {
   install("BTH");
   await mission.startLive("BTH", "user-1", { name: "Test search", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 });
   const m = await mission.getMission("BTH");
   await mission.createAssignment("BTH", m.recommendations[0].sector, "user-1");
   const r = await rovo.recordSearchResult({ projectKey: "BTH", sector: m.recommendations[0].sector, pod: 50, spacingM: 20, sweepWidthM: 25 }, { accountId: "user-1" });
-  assert.match(r.error, /either a POD or the track spacing/);
+  // Team says 50%, coverage says 71.3%: the map credits 50%.
+  assert.equal(r.pod, "50%");
+  assert.match(r.podNote, /^Team estimate 50% · coverage says 71.3% .* · map uses 50%$/);
 });

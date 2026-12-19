@@ -10,7 +10,6 @@
  */
 import * as mission from './backend/mission.js';
 import { checkAccess, isConsentNeeded } from './backend/access.js';
-import { podFromEffort } from './lib/searchmap.js';
 
 // Jira project keys: a capital letter, then capitals, digits or underscores (admins can allow long keys).
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,254}$/;
@@ -104,31 +103,36 @@ export const recordDecision = action(
 /** A team is back: record how thoroughly it searched its sector. Rovo asks the user to approve it. */
 export const recordSearchResult = action(
   async ({ payload, projectKey, accountId }) => {
-    // Either a POD the team estimated, or the effort: track spacing and sweep width in metres.
-    let pod;
+    // The team's POD estimate, the effort (track spacing and sweep width in metres), or both. With
+    // effort the map credits the coverage POD 1 - e^(-W/S), or the lower of the two (src/lib/coverage.js).
+    const given = (v) => v != null && v !== '';
+    let pod = null;
     let effort = null;
-    if (payload.spacingM != null && payload.spacingM !== '' && payload.sweepWidthM != null && payload.sweepWidthM !== '') {
-      if (payload.pod != null && payload.pod !== '') throw new Error('Give either a POD or the track spacing and sweep width, not both. Ask the user which one the team reported.');
-      effort = podFromEffort({ spacingM: parseFloat(payload.spacingM), sweepWidthM: parseFloat(payload.sweepWidthM) });
-      if (!effort.recordAs) throw new Error(`That effort gives a POD of ${Math.round(effort.pod * 100)}%, below the lowest recordable value of 30%. Record 30% only if the team agrees it searched at least that well.`);
-      pod = effort.recordAs;
-    } else {
-      const raw = parseFloat(String(payload.pod ?? '')); // accepts 70, "70%", 0.7
+    if (given(payload.spacingM) || given(payload.sweepWidthM)) {
+      const spacingM = parseFloat(payload.spacingM);
+      const sweepWidthM = parseFloat(payload.sweepWidthM);
+      if (!(spacingM > 0) || !(sweepWidthM > 0)) throw new Error('Give both the track spacing and the sweep width in metres, both positive. Never guess a sweep width; ask the user.');
+      effort = { spacingM, sweepWidthM };
+    }
+    if (given(payload.pod)) {
+      const raw = parseFloat(String(payload.pod)); // accepts 70, "70%", 0.7
       pod = raw > 1 ? Math.round(raw) / 100 : raw;
       if (![0.3, 0.5, 0.7, 0.9].includes(pod)) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
     }
+    if (pod == null && !effort) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
     const before = await mission.getMission(projectKey);
     const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector || payload?.context?.jira?.issueKey);
-    await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'rovo');
+    const view = await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'rovo', effort ? { effort } : {});
     const after = await mission.getMission(projectKey);
     const poaOf = (m, sec) => m?.sectors?.find?.((x) => x.sector === sec)?.poa ?? null;
     const pc = (x) => (x == null ? null : `${Math.round(x * 1000) / 10}%`);
     return {
       recorded: true,
-      ...(effort ? { fromEffort: `Spacing ${payload.spacingM} m and sweep width ${payload.sweepWidthM} m give POD 1 - exp(-W/S) = ${Math.round(effort.pod * 100)}%, recorded as ${Math.round(pod * 100)}% (the nearest value that does not overstate it).` } : {}),
+      // Where the credited POD came from when the effort was given: team estimate, coverage POD, and which the map uses.
+      ...(view?.podNote ? { podNote: view.podNote } : {}),
       issueKey,
       sector,
-      pod: pc(pod),
+      pod: pc(view?.pod ?? pod),
       chanceHereBefore: pc(poaOf(before, sector)),
       chanceHereAfter: pc(poaOf(after, sector)),
       // The next sector with its numbers and reason, so the agent repeats figures instead of making them up.

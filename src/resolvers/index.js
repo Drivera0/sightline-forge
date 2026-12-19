@@ -153,7 +153,11 @@ resolver.define(
   'completeFromPage',
   write(({ payload, context }) => {
     const projectKey = projectOf(context);
-    return mission.completeAssignment(projectKey, issueInProject(payload, projectKey), Number(payload.pod), context.accountId);
+    // Optional effort (track spacing and sweep width, metres) adds the coverage cross-check; with no
+    // team estimate (pod absent) the coverage POD alone is recorded.
+    const effort = payload.spacingM != null && payload.sweepWidthM != null ? { spacingM: Number(payload.spacingM), sweepWidthM: Number(payload.sweepWidthM) } : null;
+    const pod = payload.pod == null ? null : Number(payload.pod);
+    return mission.completeAssignment(projectKey, issueInProject(payload, projectKey), pod, context.accountId, undefined, { effort });
   }),
 );
 

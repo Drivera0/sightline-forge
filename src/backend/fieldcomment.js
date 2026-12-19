@@ -4,6 +4,7 @@
  *
  *   POD 70                       or  searched 70%        the sector was searched at that POD
  *   spacing 20 sweep 25                                  track spacing and sweep width in metres
+ *   POD 70 spacing 20 sweep 25                           both: the map uses the lower of the two
  *   clue 49.3712,-122.9441 glove by the creek            files a clue report at that point
  *   sighting 49.37 -122.94 person in red jacket          files a sighting report
  *   sightline help                                       explains the commands
@@ -14,14 +15,19 @@
  * coordinates for clue and sighting) or is exactly "help", so ordinary notes such as "Searched the
  * creek, nothing" are left alone. Sightline answers with one comment, and records a result only for
  * someone who may change the mission (Create issues and Transition issues in the project).
+ *
+ * A comment with no command on an assignment issue may still be a report in plain words. Sightline
+ * then reads it with Forge LLMs (llm-fieldreport.js), records nothing, and replies with what it read;
+ * "confirm" from someone with permission records it through the same paths as the commands.
  * A sector is never called clear: the reply says how thoroughly it was searched (POD).
  */
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import * as mission from './mission.js';
 import * as jira from './jira.js';
-import { podFromEffort } from '../lib/searchmap.js';
+import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { checkAccessAs } from './access.js';
+import { looksLikeFieldReport, extractFieldReport, hasRecordable, summarize } from './llm-fieldreport.js';
 
 const CHOICES = mission.POD_CHOICES.map((p) => Math.round(p * 100)); // [30, 50, 70, 90]
 const REPLY_MARK = 'Sightline reply';
@@ -30,7 +36,7 @@ const NUM = '(-?\\d+(?:\\.\\d+)?)';
 export const HELP_TEXT =
   `Report from the field with one line, as the first line of a comment on the team's assignment issue: ` +
   `"POD 70" (or "searched 70%") when the team is back and found nobody, with POD one of ${CHOICES.join(', ')}; ` +
-  `"spacing 20 sweep 25" for track spacing and sweep width in metres; ` +
+  `"spacing 20 sweep 25" for track spacing and sweep width in metres (or "POD 70 spacing 20 sweep 25" for both; the map uses the lower); ` +
   `"clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen" to file a report at a point. ` +
   `On any other issue in the project, start the line with "sightline" or "#sl".`;
 
@@ -47,7 +53,7 @@ export function parseFieldComment(text) {
   const lines = String(text ?? '').replace(/\r/g, '').split('\n');
   const first = (lines.find((l) => l.trim() !== '') ?? '').trim();
   if (!first) return null;
-  if (first.toLowerCase().startsWith(REPLY_MARK.toLowerCase())) return null; // the app's own answer
+  if (first.toLowerCase().startsWith(REPLY_MARK.toLowerCase()) || first.toLowerCase().startsWith('sightline read this as')) return null; // the app's own answers
   const pre = /^(?:sightline|#sl)\b[\s:,.-]*/i.exec(first);
   const addressed = !!pre;
   const line = (pre ? first.slice(pre[0].length) : first).trim().replace(/[.!]+$/, '').trim();
@@ -76,11 +82,25 @@ export function parseFieldComment(text) {
   let m;
   if (word === 'help') return help(addressed);
 
+  const EFFORT = `spacing\\s*[:=]?\\s*${NUM}\\s*m?\\s*[,;]?\\s*(?:and\\s+)?sweep(?:\\s*width)?\\s*[:=]?\\s*${NUM}\\s*m?`;
+
   if (word === 'pod' || word === 'searched') {
+    // "POD 70 spacing 20 sweep 25": the team's estimate and the effort, both kept; the map uses the lower.
+    let effort = null;
+    let podPart = lower;
+    const tail = new RegExp(`\\s*[,;]?\\s*(?:and\\s+|with\\s+)?(${EFFORT})$`).exec(lower);
+    if (tail) {
+      const e = new RegExp(`^${EFFORT}$`).exec(tail[1]);
+      if (!(Number(e[1]) > 0) || !(Number(e[2]) > 0)) {
+        return help(addressed, 'Write the effort as "spacing 20 sweep 25": track spacing and sweep width in metres, both positive.');
+      }
+      effort = { spacingM: Number(e[1]), sweepWidthM: Number(e[2]) };
+      podPart = lower.slice(0, tail.index).trim();
+    }
     m =
-      new RegExp(`^pod\\s*[:=]?\\s*${NUM}\\s*%?$`).exec(lower) ??
-      new RegExp(`^searched(?:\\s+at)?\\s*${NUM}\\s*%?(?:\\s*pod)?$`).exec(lower) ??
-      new RegExp(`^searched(?:\\s+at)?\\s+pod\\s*${NUM}\\s*%?$`).exec(lower);
+      new RegExp(`^pod\\s*[:=]?\\s*${NUM}\\s*%?$`).exec(podPart) ??
+      new RegExp(`^searched(?:\\s+at)?\\s*${NUM}\\s*%?(?:\\s*pod)?$`).exec(podPart) ??
+      new RegExp(`^searched(?:\\s+at)?\\s+pod\\s*${NUM}\\s*%?$`).exec(podPart);
     if (!m) return help(addressed, `Write the POD as a number, for example "POD 70". It must be one of ${CHOICES.join(', ')}.`);
     const v = Number(m[1]);
     const percent = v > 0 && v < 1 ? v * 100 : v; // 0.7 means 70%; anything else is a percentage
@@ -88,11 +108,11 @@ export function parseFieldComment(text) {
     if (hit === undefined) {
       return help(addressed, `POD ${m[1]} is not one of the values Sightline records (${CHOICES.join(', ')}). Nothing was recorded. Reply with the closest value the team agrees it reached, or give the track spacing and sweep width.`);
     }
-    return { type: 'pod', pod: hit / 100, addressed };
+    return effort ? { type: 'pod', pod: hit / 100, effort, addressed } : { type: 'pod', pod: hit / 100, addressed };
   }
 
   if (word === 'spacing') {
-    m = new RegExp(`^spacing\\s*[:=]?\\s*${NUM}\\s*m?\\s*[,;]?\\s*(?:and\\s+)?sweep(?:\\s*width)?\\s*[:=]?\\s*${NUM}\\s*m?$`).exec(lower);
+    m = new RegExp(`^${EFFORT}$`).exec(lower);
     if (!m || !(Number(m[1]) > 0) || !(Number(m[2]) > 0)) {
       return help(addressed, 'Write the effort as "spacing 20 sweep 25": track spacing and sweep width in metres, both positive.');
     }
@@ -157,7 +177,6 @@ const nextLine = (m) => {
   const r = m?.recommendations?.[0];
   return r ? ` Next recommended sector: ${r.sector}, ${pc(r.poa)} chance the person is there, searched so far to ${pc(r.coverage)} POD.` : '';
 };
-
 /**
  * Handle one avi:jira:commented:issue event. Returns what was done, for logs and tests:
  * { handled: false, why } when the comment is not for Sightline, else { handled: true, did, ... }.
@@ -172,20 +191,18 @@ export async function handleFieldComment(event) {
 
   let body = comment.body;
   if (body == null && comment.id) body = await fetchBody(issueKey, comment.id);
-  const parsed = parseFieldComment(commentText(body));
-  if (!parsed) return { handled: false, why: 'not a Sightline command' };
+  const text = commentText(body);
+  const parsed = parseFieldComment(text);
+  if (!parsed) return handleFreeText(event, issueKey, comment, accountId, text);
 
   const prop = await jira.getIssueProperty(issueKey, mission.PROPERTY);
   const onAssignment = prop?.kind === 'assignment';
   if (!parsed.addressed && !onAssignment) return { handled: false, why: 'not addressed to Sightline and not on an assignment issue' };
 
   // The same comment delivered twice is handled once.
-  if (comment.id) {
-    if (await kvs.get(seenKey(comment.id))) return { handled: false, why: 'already handled', duplicate: true };
-    await kvs.set(seenKey(comment.id), { at: new Date().toISOString(), issueKey });
-  }
+  if (await alreadySeen(comment.id, issueKey)) return { handled: false, why: 'already handled', duplicate: true };
 
-  const projectKey = event.issue?.fields?.project?.key ?? issueKey.split('-')[0];
+  const projectKey = projectOf(event, issueKey);
   const who = accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('The team')];
 
   if (parsed.type === 'help') {
@@ -193,99 +210,246 @@ export async function handleFieldComment(event) {
     return { handled: true, did: 'help', reason: parsed.reason ?? null };
   }
 
+  const gate = await missionGate(projectKey, issueKey, prop, accountId);
+  if (gate.stop) {
+    await reply(issueKey, jira.adf.text(gate.stop.text));
+    return { handled: true, did: gate.stop.did };
+  }
+  const ctx = { projectKey, issueKey, accountId, who, onAssignment, before: gate.before };
+
+  const out = parsed.type === 'pod' || parsed.type === 'effort' ? await recordSearch(ctx, parsed) : await fileReport(ctx, parsed);
+  await reply(issueKey, ...out.content);
+  return out.result;
+}
+
+const projectOf = (event, issueKey) => event.issue?.fields?.project?.key ?? issueKey.split('-')[0];
+
+/** True if this comment was handled already; otherwise marks it handled. */
+async function alreadySeen(commentId, issueKey) {
+  if (!commentId) return false;
+  if (await kvs.get(seenKey(commentId))) return true;
+  await kvs.set(seenKey(commentId), { at: new Date().toISOString(), issueKey });
+  return false;
+}
+
+/**
+ * The checks every recording comment passes: the author may change the mission, the issue belongs
+ * to the mission running now, and that mission is still searching. Returns { before } or
+ * { stop: { did, text } } with the reply to post.
+ */
+async function missionGate(projectKey, issueKey, prop, accountId) {
   // The trigger runs as the app, which may do more than the person who wrote the comment. Record
   // nothing unless the author may change the mission, as the mission page requires.
   try {
     await checkAccessAs(projectKey, accountId);
   } catch (e) {
     console.warn(`field comment on ${issueKey} not acted on: ${e.message}`);
-    await reply(issueKey, jira.adf.text(`you do not have permission to record results in project ${projectKey}. Nothing was recorded.`));
-    return { handled: true, did: 'no-permission' };
+    return { stop: { did: 'no-permission', text: `you do not have permission to record results in project ${projectKey}. Nothing was recorded.` } };
   }
-
   // A comment on an issue from an earlier mission must not change the mission running now.
-  if (onAssignment || prop?.kind === 'detection' || prop?.kind === 'report') {
+  if (prop?.kind === 'assignment' || prop?.kind === 'detection' || prop?.kind === 'report') {
     const current = await mission.missionRecord(projectKey);
     const rec = current ? await mission.recordForIssue(projectKey, prop) : null;
     if (current && !mission.issueInMission(current, prop, rec, issueKey)) {
-      await reply(issueKey, jira.adf.text('this issue belongs to an earlier Sightline mission in this project, not the one running now. Nothing was recorded.'));
-      return { handled: true, did: 'earlier-mission' };
+      return { stop: { did: 'earlier-mission', text: 'this issue belongs to an earlier Sightline mission in this project, not the one running now. Nothing was recorded.' } };
     }
   }
-
   const before = await mission.getMission(projectKey);
-  if (!before?.started) {
-    await reply(issueKey, jira.adf.text(`no Sightline mission is running in project ${projectKey}. Nothing was recorded.`));
-    return { handled: true, did: 'no-mission' };
-  }
+  if (!before?.started) return { stop: { did: 'no-mission', text: `no Sightline mission is running in project ${projectKey}. Nothing was recorded.` } };
   if (before.found) {
-    await reply(
-      issueKey,
-      jira.adf.text(`the search has ended: the person was marked found in sector ${before.found.sector}. Nothing was recorded from this comment.`),
-    );
-    return { handled: true, did: 'ended' };
+    return { stop: { did: 'ended', text: `the search has ended: the person was marked found in sector ${before.found.sector}. Nothing was recorded from this comment.` } };
   }
+  return { before };
+}
 
-  if (parsed.type === 'pod' || parsed.type === 'effort') {
-    if (!onAssignment) {
-      await reply(issueKey, jira.adf.text(`a search result is recorded on the team's assignment issue ("Search sector ..."), not here. Nothing was recorded. ${HELP_TEXT}`));
-      return { handled: true, did: 'help', reason: 'not an assignment issue' };
-    }
-    let pod = parsed.pod;
-    let effortNote = '';
-    if (parsed.type === 'effort') {
-      const e = podFromEffort({ spacingM: parsed.spacingM, sweepWidthM: parsed.sweepWidthM });
-      if (!e.recordAs) {
-        await reply(
-          issueKey,
-          jira.adf.text(
-            `spacing ${parsed.spacingM} m and sweep width ${parsed.sweepWidthM} m give a POD of ${Math.round(e.pod * 100)}%, below the lowest value Sightline records (30%). Nothing was recorded. Reply "POD 30" only if the team agrees it searched at least that well.`,
-          ),
-        );
-        return { handled: true, did: 'help', reason: 'effort below 30%' };
-      }
-      pod = e.recordAs;
-      effortNote = ` Spacing ${parsed.spacingM} m and sweep width ${parsed.sweepWidthM} m give POD 1 - exp(-W/S) = ${Math.round(e.pod * 100)}%, recorded as ${Math.round(pod * 100)}%, the nearest value that does not overstate it.`;
-    }
-    let sector;
-    try {
-      ({ sector } = await mission.resolveAssignment(projectKey, issueKey));
-      await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'comment');
-    } catch (e) {
-      await reply(issueKey, jira.adf.text(`nothing was recorded: ${e.message}`));
-      return { handled: true, did: 'error', error: e.message };
-    }
-    const after = await mission.getMission(projectKey);
-    const poa = (m) => m?.sectors?.find((x) => x.sector === sector)?.poa;
-    await reply(
-      issueKey,
-      jira.adf.text('recorded sector '),
+/**
+ * Record a team's search result (POD, or track spacing and sweep width) on its assignment.
+ * Returns { content, result }: the reply's ADF content and what was done. `next: false` leaves out
+ * the next-sector line, for a reply that gives it once at the end.
+ */
+async function recordSearch({ projectKey, issueKey, accountId, who, onAssignment, before }, parsed, { next = true } = {}) {
+  const t = jira.adf.text;
+  if (!onAssignment) {
+    return {
+      content: [t(`a search result is recorded on the team's assignment issue ("Search sector ..."), not here. Nothing was recorded. ${HELP_TEXT}`)],
+      result: { handled: true, did: 'help', reason: 'not an assignment issue' },
+    };
+  }
+  // The team's estimate (one of the presets), the effort, or both. With effort the mission credits the
+  // coverage POD 1 - e^(-W/S), or the lower of the two when both are given (src/lib/coverage.js).
+  const teamPod = parsed.type === 'pod' ? parsed.pod : null;
+  const effort = parsed.type === 'effort' ? { spacingM: parsed.spacingM, sweepWidthM: parsed.sweepWidthM } : parsed.effort ?? null;
+  let sector;
+  let view;
+  try {
+    ({ sector } = await mission.resolveAssignment(projectKey, issueKey));
+    view = await mission.completeAssignment(projectKey, issueKey, teamPod, accountId, 'comment', effort ? { effort } : {});
+  } catch (e) {
+    return { content: [t(`nothing was recorded: ${e.message}`)], result: { handled: true, did: 'error', error: e.message } };
+  }
+  const after = await mission.getMission(projectKey);
+  const pod = view?.pod ?? after?.sectors?.find((x) => x.sector === sector)?.assignment?.pod ?? teamPod;
+  const note = view?.podNote ?? (effort ? podNote(crossCheckPod({ podTeam: teamPod, effort })) : null);
+  const effortNote = note ? ` ${note}.` : '';
+  const poa = (m) => m?.sectors?.find((x) => x.sector === sector)?.poa;
+  return {
+    content: [
+      t('recorded sector '),
       jira.adf.strong(sector),
-      jira.adf.text(` as searched at ${pc(pod)} POD from the comment by `),
+      t(` as searched at ${pc(pod)} POD from the comment by `),
       ...who,
-      jira.adf.text(
-        `.${effortNote} Nobody was found there, so the map moves probability to other sectors; the sector is not declared empty. Chance the person is in ${sector}: ${pc(poa(before))} before, ${pc(poa(after))} now.${nextLine(after)}`,
+      t(
+        `.${effortNote} Nobody was found there, so the map moves probability to other sectors; the sector is not declared empty. Chance the person is in ${sector}: ${pc(poa(before))} before, ${pc(poa(after))} now.${next ? nextLine(after) : ''}`,
       ),
-    );
-    return { handled: true, did: 'search', sector, pod, poaBefore: poa(before), poaAfter: poa(after), next: after?.recommendations?.[0]?.sector ?? null };
-  }
+    ],
+    result: { handled: true, did: 'search', sector, pod, poaBefore: poa(before), poaAfter: poa(after), next: after?.recommendations?.[0]?.sector ?? null },
+  };
+}
 
-  // clue or sighting
+/** File a clue or sighting report at a point. Returns { content, result } like recordSearch. */
+async function fileReport({ projectKey, accountId, who }, parsed, { next = true } = {}) {
+  const t = jira.adf.text;
   let filed;
   try {
     filed = await mission.reportSighting(projectKey, accountId, { kind: parsed.type, lat: parsed.lat, lon: parsed.lon, note: parsed.note }, 'comment');
   } catch (e) {
-    await reply(issueKey, jira.adf.text(`nothing was filed: ${e.message}`));
-    return { handled: true, did: 'error', error: e.message };
+    return { content: [t(`nothing was filed: ${e.message}`)], result: { handled: true, did: 'error', error: e.message } };
   }
-  const now = await mission.getMission(projectKey);
-  await reply(
-    issueKey,
-    jira.adf.text(`filed ${parsed.type} report ${filed.id} in sector ${filed.sector} as `),
-    jira.adf.text(filed.issueKey),
-    jira.adf.text(`, reported by `),
-    ...who,
-    jira.adf.text(`. It waits for review: open ${filed.issueKey} to mark it credible, not credible or unsure.${nextLine(now)}`),
-  );
-  return { handled: true, did: 'report', ...filed };
+  const now = next ? await mission.getMission(projectKey) : null;
+  return {
+    content: [
+      t(`filed ${parsed.type} report ${filed.id} in sector ${filed.sector} as `),
+      t(filed.issueKey),
+      t(`, reported by `),
+      ...who,
+      t(`. It waits for review: open ${filed.issueKey} to mark it credible, not credible or unsure.${next ? nextLine(now) : ''}`),
+    ],
+    result: { handled: true, did: 'report', ...filed },
+  };
+}
+
+// ---------- field reports in plain words (Forge LLMs) ----------
+
+/** "confirm", optionally after "sightline" or "#sl", as the whole first line. */
+const CONFIRM = /^(?:(?:sightline|#sl)\b[\s:,.-]*)?confirm(?:ed)?[\s.!]*$/i;
+export const READ_MARK = 'Sightline read this as';
+const proposalKey = (issueKey) => `llmp:${issueKey}`;
+const rateKey = (issueKey) => `llmr:${issueKey}`;
+export const LLM_MIN_INTERVAL_MS = 60 * 1000;
+export const PROPOSAL_TTL_MS = 6 * 60 * 60 * 1000;
+const missionIdOf = (m) => m?.id ?? m?.startedAt ?? null;
+const firstLineOf = (text) => (String(text ?? '').replace(/\r/g, '').split('\n').find((l) => l.trim() !== '') ?? '').trim();
+
+/**
+ * A comment with no command. On an assignment issue of the mission running now it can still be a
+ * field report in plain words, or "confirm" for one Sightline read earlier. Anything else, and any
+ * failure of the model, is left alone as before.
+ */
+async function handleFreeText(event, issueKey, comment, accountId, text) {
+  const ignore = (why = 'not a Sightline command') => ({ handled: false, why });
+  const first = firstLineOf(text);
+  if (first.toLowerCase().startsWith(READ_MARK.toLowerCase())) return ignore();
+  const isConfirm = CONFIRM.test(first);
+  if (!isConfirm && !looksLikeFieldReport(text)) return ignore();
+
+  const prop = await jira.getIssueProperty(issueKey, mission.PROPERTY);
+  if (prop?.kind !== 'assignment') return ignore();
+  const projectKey = projectOf(event, issueKey);
+  return isConfirm ? confirmProposal(projectKey, issueKey, prop, comment, accountId) : proposeFromText(projectKey, issueKey, prop, comment, accountId, text);
+}
+
+/** Read a plain-words comment with the model and ask for confirmation. Writes nothing to the mission. */
+async function proposeFromText(projectKey, issueKey, prop, comment, accountId, text) {
+  const ignore = (why) => ({ handled: false, why });
+  const current = await mission.missionRecord(projectKey);
+  if (!current) return ignore('no mission running');
+  const rec = await mission.recordForIssue(projectKey, prop);
+  if (!mission.issueInMission(current, prop, rec, issueKey)) return ignore('issue from an earlier mission');
+  if (!rec || !mission.isTeamOut(rec) || rec.issueKey !== issueKey) return ignore('assignment not open');
+  if (current.found) return ignore('search ended');
+
+  // At most one model call per issue per minute.
+  const last = await kvs.get(rateKey(issueKey));
+  if (last?.at && Date.now() - Date.parse(last.at) < LLM_MIN_INTERVAL_MS) return ignore('rate limited');
+  try {
+    await checkAccessAs(projectKey, accountId);
+  } catch {
+    return ignore('author may not record results');
+  }
+  if (await alreadySeen(comment.id, issueKey)) return { handled: false, why: 'already handled', duplicate: true };
+  await kvs.set(rateKey(issueKey), { at: new Date().toISOString() });
+
+  const read = await extractFieldReport(text, { label: issueKey });
+  if (!read) return ignore('model not available');
+  const r = read.report;
+  const recordable = hasRecordable(r);
+  if (!recordable && !r.personFound && !r.question) return ignore('nothing to record');
+
+  const t = jira.adf.text;
+  const content = [];
+  if (recordable) {
+    await kvs.set(proposalKey(issueKey), {
+      missionId: missionIdOf(current),
+      issueKey,
+      sector: prop.sector,
+      report: r,
+      readFrom: accountId,
+      commentId: comment.id ?? null,
+      at: new Date().toISOString(),
+    });
+    content.push(t(`${summarize(r, prop.sector)}. Reply "confirm" to record it, or correct it with a command like POD 70.`));
+  } else {
+    content.push(t('nothing Sightline can record yet.'));
+  }
+  if (r.question) content.push(t(` Question: ${r.question}`));
+  if (r.personFound) content.push(t(' If the person was found, use Person found on the Sightline mission page; a comment never marks the person found.'));
+  content.push(t(' Nothing has been recorded.'));
+  await jira.addComment(issueKey, [jira.adf.p(jira.adf.strong(`${READ_MARK}: `), ...content)], { asApp: true });
+  return { handled: true, did: recordable ? 'proposed' : 'asked', report: r, usage: read.usage };
+}
+
+/** "confirm": record the stored reading through the same paths the commands use, then forget it. */
+async function confirmProposal(projectKey, issueKey, prop, comment, accountId) {
+  const proposal = await kvs.get(proposalKey(issueKey));
+  if (!proposal) return { handled: false, why: 'nothing to confirm' };
+  if (await alreadySeen(comment.id, issueKey)) return { handled: false, why: 'already handled', duplicate: true };
+
+  if (!(Date.now() - Date.parse(proposal.at) < PROPOSAL_TTL_MS)) {
+    await kvs.delete(proposalKey(issueKey));
+    await reply(issueKey, jira.adf.text('the reading Sightline proposed has expired. Nothing was recorded. Write the result as a command, for example "POD 70".'));
+    return { handled: true, did: 'expired' };
+  }
+  const current = await mission.missionRecord(projectKey);
+  if (!current || proposal.missionId !== missionIdOf(current)) {
+    await kvs.delete(proposalKey(issueKey));
+    return { handled: false, why: 'proposal from another mission' };
+  }
+
+  const gate = await missionGate(projectKey, issueKey, prop, accountId);
+  if (gate.stop) {
+    await reply(issueKey, jira.adf.text(gate.stop.text));
+    return { handled: true, did: gate.stop.did };
+  }
+  const who = proposal.readFrom ? [jira.adf.mention(proposal.readFrom)] : [jira.adf.text('the team')];
+  const ctx = { projectKey, issueKey, accountId, who, onAssignment: true, before: gate.before };
+  const r = proposal.report;
+  const steps = [];
+  const effort = r.spacingM != null && r.sweepWidthM != null ? { spacingM: r.spacingM, sweepWidthM: r.sweepWidthM } : null;
+  if (r.pod != null) steps.push(['search', { type: 'pod', pod: r.pod / 100, ...(effort ? { effort } : {}) }]);
+  else if (effort) steps.push(['search', { type: 'effort', ...effort }]);
+  for (const x of r.reports) steps.push(['report', { type: x.kind, lat: x.lat, lon: x.lon, note: x.note }]);
+
+  const content = [];
+  const results = [];
+  for (const [kind, parsed] of steps) {
+    const out = kind === 'search' ? await recordSearch(ctx, parsed, { next: false }) : await fileReport(ctx, parsed, { next: false });
+    if (content.length) content.push(jira.adf.text(' Also '));
+    content.push(...out.content);
+    results.push(out.result);
+  }
+  await kvs.delete(proposalKey(issueKey));
+  const after = await mission.getMission(projectKey);
+  content.push(jira.adf.text(` Confirmed by `), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('someone')]), jira.adf.text(`.${nextLine(after)}`));
+  await reply(issueKey, ...content);
+  return { handled: true, did: 'confirmed', results };
 }

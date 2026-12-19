@@ -5,6 +5,7 @@
  */
 import api from "@forge/api";
 import { kvs } from "@forge/kvs";
+import { setChat } from "../../src/backend/llm-fieldreport.js";
 
 const respond = (status, body) => {
   const text = body === undefined ? "" : JSON.stringify(body);
@@ -50,7 +51,22 @@ export function install(projectKey = "SAR") {
     graphCalls: [], // [operationName, variables] of every Teamwork Graph call
     assignableUsers: [], // what /user/assignable/search answers: [{ accountId, displayName, active, accountType }]
     text: (key) => JSON.stringify(site.issues.get(key)),
+    // Forge LLMs: (prompt) => response for chat(), or null to fail as when the usage quota is used up.
+    llm: null,
+    llmCalls: [], // every prompt sent to chat()
   };
+
+  // ---- Forge LLMs ----
+  setChat(async (prompt) => {
+    site.llmCalls.push(prompt);
+    if (!site.llm) {
+      const e = new Error("Usage quota exceeded");
+      e.code = "FORGE_LLMS_USAGE_QUOTA_EXCEEDED";
+      e.status = 429;
+      throw e;
+    }
+    return site.llm(prompt);
+  });
 
   // ---- storage ----
   kvs.get = async (key) => (store.has(key) ? structuredClone(store.get(key)) : undefined);

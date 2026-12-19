@@ -1,8 +1,15 @@
-/** The cards around the map: stats, next move, review, sectors, detections, decision log. */
+/**
+ * The pieces of the mission page: status line, "needs you now", review, where to search next, the
+ * mission record tabs (sectors, detections, decision log), insights tabs, and small primitives (menu,
+ * tabs, disclosure).
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames, call } from './api.js';
-import { pct, pct1, ago, decisionInfo, avatarColor, initials } from './format.js';
+import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts } from './format.js';
 import { Num } from './motion.js';
+import { podFromEffort } from '../../src/lib/searchmap.js';
+
+export const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 
 /** Makes a table row act as a button for keyboard users. */
 const rowKeys = (fn) => ({
@@ -32,7 +39,13 @@ export const IssueLink = ({ k }) =>
         e.stopPropagation();
         openIssue(k);
       }}
-      onKeyDown={(e) => e.key === 'Enter' && openIssue(k)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          openIssue(k);
+        }
+      }}
       tabIndex={0}
       role="link"
     >
@@ -40,75 +53,423 @@ export const IssueLink = ({ k }) =>
     </a>
   ) : null;
 
-/** Four numbers that answer "where do we stand?". */
-export function Stats({ data }) {
-  const count = (d) => data.detections.filter((x) => x.decision === d).length;
-  const searched = data.sectors.filter((s) => s.assignment?.status === 'searched').length;
-  const recalled = data.sectors.filter((s) => s.assignment?.status === 'recalled').length;
-  const out = data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched' && s.assignment.status !== 'recalled').length;
-  // A lead counts until a team has searched its sector after it was confirmed (the server's rule).
-  const leads = data.leads ?? { toVerify: count('confirmed'), searchedSince: 0, unsure: count('unsure') };
+/**
+ * One line under the mission name: what is waiting, teams, leads and search effort. Each count is a
+ * button that takes you to its place. Amber with a "!" only when something waits on the search
+ * manager (a team is back and its result is not recorded); otherwise neutral.
+ */
+export function StatusLine({ data, onJump }) {
+  const c = statusCounts(data);
+  const s = (n, one, many) => (n === 1 ? one : many);
+  const teamsTitle =
+    data.found && c.teamsOut > 0
+      ? 'Still out when the person was found: recall them'
+      : `${c.searchedSectors} of ${c.sectors} sectors searched by a team${c.recalled ? `, ${c.recalled} recalled` : ''}`;
+  const leadsTitle = `${c.unsure} marked unsure${c.leadsSearchedSince > 0 ? `; ${c.leadsSearchedSince} ${s(c.leadsSearchedSince, 'lead', 'leads')} searched since, nobody found` : ''}`;
+  const waiting = c.teamsBack > 0;
   return (
-    <div className="stats">
-      <div className="card stat">
-        <div className="k">Needs review</div>
-        <div className="v">
-          <Num value={count('pending')} /> <small>of {data.detections.length}</small>
-        </div>
-        <div className="d">detections and field reports</div>
-      </div>
-      <div className="card stat">
-        <div className="k">Leads to verify</div>
-        <div className="v">
-          <Num value={leads.toVerify} />
-        </div>
-        <div className="d">
-          {leads.unsure} marked unsure
-          {leads.searchedSince > 0 && (
-            <>
-              <br />
-              {leads.searchedSince} {leads.searchedSince === 1 ? 'lead' : 'leads'} searched since, nobody found
-            </>
-          )}
-        </div>
-      </div>
-      <div className="card stat">
-        <div className="k">Teams</div>
-        <div className="v">
-          {out} <small>out</small>
-        </div>
-        <div className="d">
-          {data.found && out > 0
-            ? 'still out when the person was found: recall them'
-            : `${searched} of ${data.sectors.length} sectors searched by a team${recalled ? `, ${recalled} recalled` : ''}`}
-        </div>
-      </div>
-      <div className="card stat">
-        <div className="k">Search effort so far</div>
-        <div className="v">
-          <Num value={data.overallPod} format={pct} ms={1100} />
-        </div>
-        <div className="meter" title="Chance the searching so far would have found the person">
-          <i style={{ width: `${Math.min(100, data.overallPod * 100)}%` }} />
-        </div>
-        <div className="d">chance the person would have been found by now, if the starting map is right</div>
-      </div>
+    <div className="status-line" role="group" aria-label="Mission status">
+      <button type="button" className="st" onClick={() => onJump('review')} title={`${c.toReview} of ${c.detections} detections and field reports need a decision`}>
+        <b>
+          <Num value={c.toReview} />
+        </b>{' '}
+        to review
+      </button>
+      <span className="sep" aria-hidden="true">·</span>
+      <button type="button" className={`st${waiting ? ' warn' : ''}`} onClick={() => onJump(waiting ? 'needs' : 'teams')} title={teamsTitle}>
+        {waiting && (
+          <span className="bang" aria-hidden="true">
+            !
+          </span>
+        )}
+        <b>{c.teamsOut}</b> {s(c.teamsOut, 'team', 'teams')} out
+        {c.teamsBack > 0 && ` (${c.teamsBack} back, result needed)`}
+      </button>
+      <span className="sep" aria-hidden="true">·</span>
+      <button type="button" className="st" onClick={() => onJump('leads')} title={leadsTitle}>
+        <b>
+          <Num value={c.leadsToVerify} />
+        </b>{' '}
+        {s(c.leadsToVerify, 'lead', 'leads')} to verify
+      </button>
+      <span className="sep" aria-hidden="true">·</span>
+      <button type="button" className="st" onClick={() => onJump('searched')} title="Search effort so far: the chance the person would have been found by now, if the starting map is right. Shows the What was searched layer.">
+        Searched so far{' '}
+        <b>
+          <Num value={c.overallPod} format={pct} ms={1100} />
+        </b>
+        <span className="mini-meter" aria-hidden="true">
+          <i style={{ width: `${Math.min(100, c.overallPod * 100)}%` }} />
+        </span>
+      </button>
     </div>
   );
 }
 
+/**
+ * A menu button: aria-haspopup, arrow keys move, Home and End jump, Esc closes and gives focus back to
+ * the button, a click outside closes. Items: { label, onSelect, disabled, title, danger } or { sep }.
+ */
+export function Menu({ id, label, open, setOpen, items, busy }) {
+  const btn = useRef(null);
+  const list = useRef(null);
+  const enabled = () => [...(list.current?.querySelectorAll('[role="menuitem"]:not(:disabled)') ?? [])];
+  useEffect(() => {
+    if (!open) return undefined;
+    enabled()[0]?.focus();
+    const onDoc = (e) => {
+      if (!list.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    btn.current?.focus();
+  };
+  const onKey = (e) => {
+    const els = enabled();
+    const i = els.indexOf(document.activeElement);
+    const go = (j) => {
+      e.preventDefault();
+      els[(j + els.length) % els.length]?.focus();
+    };
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(els.length - 1);
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Tab') setOpen(false);
+  };
+  return (
+    <div className="menu-wrap">
+      <button
+        ref={btn}
+        type="button"
+        className="btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        {busy && <span className="spin" aria-hidden="true" />}
+        {label}
+        <span className="caret" aria-hidden="true">
+          ▾
+        </span>
+      </button>
+      {open && (
+        <ul id={id} role="menu" aria-label={label} className="menu" ref={list} onKeyDown={onKey}>
+          {items.map((it, i) =>
+            it.sep ? (
+              <li key={`sep-${i}`} role="separator" className="menu-sep" />
+            ) : (
+              <li key={it.label} role="none">
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  disabled={it.disabled}
+                  className={it.danger ? 'danger' : undefined}
+                  title={it.title}
+                  onClick={() => {
+                    close();
+                    it.onSelect();
+                  }}
+                >
+                  {it.label}
+                </button>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Tabs in the segmented style: role=tablist, arrow keys move and select, Home and End jump. */
+export function Tabs({ id, label, tabs, value, onChange }) {
+  const onKey = (e) => {
+    const i = tabs.findIndex((t) => t.key === value);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const t = tabs[(to + tabs.length) % tabs.length];
+    onChange(t.key);
+    document.getElementById(`${id}-tab-${t.key}`)?.focus();
+  };
+  return (
+    <div className="seg" role="tablist" aria-label={label} onKeyDown={onKey}>
+      {tabs.map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          role="tab"
+          id={`${id}-tab-${t.key}`}
+          aria-selected={value === t.key}
+          aria-controls={`${id}-panel-${t.key}`}
+          tabIndex={value === t.key ? 0 : -1}
+          onClick={() => onChange(t.key)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const TabPanel = ({ id, k, value, children }) => (
+  <div role="tabpanel" id={`${id}-panel-${k}`} aria-labelledby={`${id}-tab-${k}`} hidden={value !== k} className="tabpanel">
+    {children}
+  </div>
+);
+
+/** A row that opens and closes the content under it. */
+export function Disclosure({ id, label, open, onToggle, children }) {
+  return (
+    <div className="disclosure">
+      <button type="button" className="disclosure-btn" aria-expanded={open} aria-controls={id} onClick={onToggle}>
+        <span>{label}</span>
+        <span className="chev" aria-hidden="true">
+          ▸
+        </span>
+      </button>
+      {open && (
+        <div id={id} className="disclosure-body">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One sentence in view; the method behind it on request. */
+export function HowWorked({ lead, children }) {
+  return (
+    <div className="how">
+      <p className="hint">{lead}</p>
+      <details>
+        <summary>How this is worked out</summary>
+        <p className="hint">{children}</p>
+      </details>
+    </div>
+  );
+}
+
+/** A card, or just its body when it sits inside a tab panel (`bare`). */
+function Frame({ bare, title, sub, tools, className = '', bodyClass = 'body', children, ...rest }) {
+  if (bare) {
+    return (
+      <div className={`frame ${className}`}>
+        {(sub || tools) && (
+          <div className="frame-tools">
+            {sub && <span className="muted">{sub}</span>}
+            <span className="spacer" />
+            {tools}
+          </div>
+        )}
+        <div className={bodyClass}>{children}</div>
+      </div>
+    );
+  }
+  return (
+    <section className={`card ${className}`} {...rest}>
+      <header>
+        <h2>{title}</h2>
+        {sub && <span className="muted">{sub}</span>}
+        {tools && (
+          <>
+            <span className="spacer" />
+            {tools}
+          </>
+        )}
+      </header>
+      <div className={bodyClass}>{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Coverage cross-check: track spacing and sweep width give POD = 1 - e^(-W/S) (Koopman). Record it on
+ * its own, or click the team's estimate as well: the map then uses the lower of the two and both are
+ * kept on the record.
+ */
+function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
+  if (!effort)
+    return (
+      <Btn kind="ghost" onClick={() => setEffort({ s: '', w: '' })} title="Work out POD from track spacing and sweep width, and cross-check the team's estimate">
+        From spacing…
+      </Btn>
+    );
+  return (
+    <div className="effort">
+      <label>
+        Track spacing <input type="number" min="1" value={effort.s} onChange={(e) => setEffort({ ...effort, s: e.target.value })} aria-label="Track spacing in metres" /> m
+      </label>
+      <label>
+        Sweep width <input type="number" min="1" value={effort.w} onChange={(e) => setEffort({ ...effort, w: e.target.value })} aria-label="Sweep width in metres" /> m
+      </label>
+      {check && (
+        <span className="effort-out">
+          Coverage {Math.round(check.coverage * 100) / 100} → POD {pct(check.pod)}{' '}
+          <Btn disabled={disabled} onClick={onRecord}>
+            Record {pct(check.pod)}
+          </Btn>
+          <span className="hint">Or click the team's own estimate: the map uses the lower of the two and keeps both.</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Record a returned team's result: the 30/50/70/90 buttons and the spacing cross-check. Used in the
+ * sector inspector and in "Needs you now". `onRecord(sector, pod | null, effort | null)`.
+ */
+export function PodRecorder({ s, busy, free, onRecord, prompt }) {
+  const [effort, setEffort] = useState(null);
+  let check = null; // the typed effort, when both numbers are valid
+  try {
+    if (effort?.s && effort?.w) check = { spacingM: Number(effort.s), sweepWidthM: Number(effort.w), ...podFromEffort({ spacingM: effort.s, sweepWidthM: effort.w }) };
+  } catch {
+    check = null;
+  }
+  const eff = check ? { spacingM: check.spacingM, sweepWidthM: check.sweepWidthM } : null;
+  return (
+    <div className="podrow">
+      <span>{prompt ?? (s.assignment.returned ? 'Marked done in Jira. How thoroughly did they search:' : 'Team back? How thoroughly did they search:')}</span>
+      {POD_CHOICES.map((pod) => (
+        <Btn
+          key={pod}
+          busy={busy === `pod-${s.sector}`}
+          disabled={!free}
+          onClick={() => onRecord(s, pod, eff)}
+          title={check ? `Team estimate ${pct(pod)}; with the coverage figure the map uses ${pct(Math.min(pod, check.pod))}, the lower of the two` : `Record that ${s.sector} was searched at ${pct(pod)} POD`}
+        >
+          {pct(pod)}
+        </Btn>
+      ))}
+      <EffortPod effort={effort} setEffort={setEffort} check={check} onRecord={() => onRecord(s, null, eff)} disabled={!free} />
+    </div>
+  );
+}
+
+/**
+ * "Needs you now": up to three things to act on, from needsNow() in format.js, each with the control
+ * that does it. The full to-do list (with overdue teams, from the server) is one click away.
+ */
+export function NeedsNow({ data, items, busy, free, onRecord, onReview, onAssign, onSelect, onFullList }) {
+  const bySector = Object.fromEntries(data.sectors.map((s) => [s.sector, s]));
+  return (
+    <section className="card needs" id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
+      <header>
+        <h2 id="needs-h">Needs you now</h2>
+        <span className="spacer" />
+        <Btn kind="ghost" busy={busy === 'todo'} disabled={!free} onClick={onFullList} title="Everything that needs doing, most urgent first, including teams out longer than expected">
+          Full to-do list
+        </Btn>
+      </header>
+      <div className="body">
+        {items.length === 0 ? (
+          <div className="empty">Nothing is waiting on you right now. New detections, reports and returning teams show here.</div>
+        ) : (
+          <ol className="needs-list">
+            {items.map((it) => (
+              <li key={it.key} className={`needs-item${it.kind === 'result' ? ' warn' : ''}`}>
+                {it.kind === 'result' && (
+                  <>
+                    <div className="needs-line">
+                      <span className="bang" aria-hidden="true">
+                        !
+                      </span>
+                      <span>
+                        Team for <b>{it.sector}</b> is back <IssueLink k={it.issueKey} />. Record how thoroughly they searched.
+                      </span>
+                    </div>
+                    <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="POD:" />
+                  </>
+                )}
+                {it.kind === 'lead' && (
+                  <div className="needs-line">
+                    <span className="grow">
+                      Sector <b>{it.sector}</b> holds a confirmed lead and no team is heading there ({pct(it.poa)} chance here).
+                    </span>
+                    <Btn busy={busy === `assign-${it.sector}`} disabled={!free} onClick={() => onAssign(it.sector)}>
+                      Assign
+                    </Btn>
+                  </div>
+                )}
+                {it.kind === 'review' && (
+                  <div className="needs-line">
+                    <span className="grow">
+                      <b>{it.count}</b> {it.count === 1 ? 'detection or report waits' : 'detections and reports wait'} for review.
+                    </span>
+                    <Btn onClick={onReview}>Review</Btn>
+                  </div>
+                )}
+                {it.kind === 'assign' && (
+                  <div className="needs-line">
+                    <span className="grow">
+                      Next sector to search:{' '}
+                      <button type="button" className="linklike" onClick={() => onSelect(it.sector)} title={`Show ${it.sector} on the map`}>
+                        <b>{it.sector}</b>
+                      </button>{' '}
+                      ({pct(it.poa)} chance here, {pct(it.pos)} a team finds them).
+                    </span>
+                    <Btn busy={busy === `assign-${it.sector}`} disabled={!free} onClick={() => onAssign(it.sector)}>
+                      Assign
+                    </Btn>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </section>
+  );
+}
+
 /** The top recommendation, with the numbers behind it, and two alternatives. */
-export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan }) {
+export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, callout, who, ask }) {
   const [top, ...rest] = data.recommendations;
   const [teams, setTeams] = useState(3);
+  const [planOpen, setPlanOpen] = useState(false);
+  useEffect(() => {
+    if (plan) setPlanOpen(true);
+  }, [plan]);
   if (data.found) return null;
+  // Shown for a few seconds after a team's result is recorded: what that search did to the map.
+  const note = callout ? (
+    <div className="callout" role="status" key={callout.id}>
+      Nobody found in <b>{callout.sector}</b> at {pct(callout.pod)}: {callout.sector} now <b>{pct(callout.poa)}</b>
+      {callout.next ? (
+        <>
+          , next best <b>{callout.next}</b>
+        </>
+      ) : null}
+      .
+    </div>
+  ) : null;
   if (!top) {
     return (
       <section className="card">
         <header>
           <h2>Where to search next</h2>
         </header>
+        {note}
         <div className="body empty">Every sector has a team out. Record their results to get the next recommendation.</div>
+        {who && <div className="body folds">{who}</div>}
       </section>
     );
   }
@@ -119,6 +480,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         <span className="spacer" />
         {top.confirmedSighting && <span className="badge lead">Confirmed lead here</span>}
       </header>
+      {note}
       <div className="body move swap-in" key={top.sector} onMouseEnter={() => onHover(top.sector)} onMouseLeave={() => onHover(null)}>
         <div className="lead-line">
           <span className="big">Sector {top.sector}</span>
@@ -162,9 +524,12 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </Btn>
           </div>
         ))}
+        <div className="folds">
+        {who}
+        <Disclosure id="plan-teams" label="Plan several teams" open={planOpen} onToggle={() => setPlanOpen((o) => !o)}>
         <div className="plan">
           <div className="plan-head">
-            <b>Several teams ready?</b>
+            <span className="hint">How many teams are ready?</span>
             <div className="seg" role="group" aria-label="Number of teams">
               {[2, 3, 4].map((n) => (
                 <button key={n} aria-pressed={teams === n} onClick={() => setTeams(n)}>
@@ -208,13 +573,22 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
           )}
         </div>
         <p className="note-line">Or ask the Search Coordinator agent in Rovo chat: “I have three teams. Where should they go?”</p>
+        </Disclosure>
+        </div>
+        {ask}
       </div>
     </section>
   );
 }
 
 /** One detection or report at a time, with the decision buttons. P / N / U answer, J / K move. */
-export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp, onFound }) {
+export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp, onFound, score, onScore }) {
+  // Training: the score so far as a chip that jumps to Insights.
+  const scoreChip = score ? (
+    <button type="button" className="chip" onClick={onScore} title="Your review against the dataset labels. Opens the training score under Insights.">
+      Score {score.decided ? `${score.correct}/${score.decided}` : '–'}
+    </button>
+  ) : null;
   const [img, setImg] = useState(null);
   useEffect(() => {
     let live = true;
@@ -227,9 +601,11 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
 
   if (!current) {
     return (
-      <section className="card">
+      <section className="card" id="review-card" tabIndex={-1}>
         <header>
           <h2>Review</h2>
+          <span className="spacer" />
+          {scoreChip}
         </header>
         <div className="body empty">
           {data.detections.length ? 'Every detection and report has a decision. Click a marker on the map to change one.' : data.kind === 'training' ? 'Nothing to review yet. Detections and field reports will show here.' : 'Nothing to review yet. Field reports will show here: use “Report a sighting or clue”.'}
@@ -245,11 +621,12 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
     ['unsure', 'Unsure', 'U', 'maybe'],
   ];
   return (
-    <section className="card">
+    <section className="card" id="review-card" tabIndex={-1}>
       <header>
         <h2>Review</h2>
         <span className="muted">{position ? `${position} of ${total} waiting` : 'already decided'}</span>
         <span className="spacer" />
+        {scoreChip}
         <button className="chip" onClick={onHelp} aria-label="Keyboard shortcuts">
           Shortcuts ?
         </button>
@@ -321,16 +698,11 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
 }
 
 /** Sectors ranked by how useful a search would be, with bars for POA and cumulative POD. */
-export function Sectors({ data, selected, onSelect, onHover }) {
+export function Sectors({ data, selected, onSelect, onHover, bare }) {
   const rows = [...data.sectors].sort((a, b) => b.poa - a.poa);
   const max = Math.max(...rows.map((r) => r.poa), 0.0001);
   return (
-    <section className="card">
-      <header>
-        <h2>Sectors</h2>
-        <span className="muted">most likely first</span>
-      </header>
-      <div className="body scroll">
+    <Frame bare={bare} title="Sectors" sub="most likely first" bodyClass="body scroll">
         <table className="table">
           <thead>
             <tr>
@@ -380,8 +752,7 @@ export function Sectors({ data, selected, onSelect, onHover }) {
             ))}
           </tbody>
         </table>
-      </div>
-    </section>
+    </Frame>
   );
 }
 
@@ -394,7 +765,7 @@ const FILTERS = [
 ];
 
 /** Training only: the review so far against the dataset labels, next to the published human baseline. */
-export function Scorecard({ score, onSelect }) {
+export function Scorecard({ score, onSelect, bare }) {
   const bar = (label, value, base) => (
     <div className="score-bar">
       <div className="score-row">
@@ -408,12 +779,7 @@ export function Scorecard({ score, onSelect }) {
     </div>
   );
   return (
-    <section className="card">
-      <header>
-        <h2>Training score</h2>
-        <span className="muted">your review against the dataset labels</span>
-      </header>
-      <div className="body">
+    <Frame bare={bare} title="Training score" sub="your review against the dataset labels">
         {score.decided === 0 ? (
           <div className="empty">Decide on a few photos. Each answer is checked against the HERIDAL labels once you have made it, never before.</div>
         ) : (
@@ -435,9 +801,9 @@ export function Scorecard({ score, onSelect }) {
             </div>
             {bar('Precision: confirmed that were people', score.precision, score.baseline.precision)}
             {bar('Recall: flagged people you confirmed', score.recall, score.baseline.recall)}
-            <p className="hint">
-              The tick on each bar is a published human reference: an average person searching whole photos by eye, about {score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021). You review only the detector's candidates, so this is a guide, not a like-for-like test. Recall here counts only people the detector flagged for review; people it never flagged are not in this score{score.detectorRecall ? ` (on the HERIDAL test set the detector found about ${Math.round(score.detectorRecall * 100)}% of labelled people, measured on the public HERIDAL copy, whose split has been reported to leak; treat it as an upper bound)` : ''}.
-            </p>
+            <HowWorked lead={`The tick on each bar is a published human reference: an average person searching whole photos by eye, about ${score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021).`}>
+              You review only the detector's candidates, so this is a guide, not a like-for-like test. Recall here counts only people the detector flagged for review; people it never flagged are not in this score{score.detectorRecall ? ` (on the HERIDAL test set the detector found about ${Math.round(score.detectorRecall * 100)}% of labelled people, measured on the public HERIDAL copy, whose split has been reported to leak; treat it as an upper bound)` : ''}.
+            </HowWorked>
             {score.mistakes.length > 0 && (
               <div className="score-miss">
                 <span>Look again:</span>
@@ -450,31 +816,30 @@ export function Scorecard({ score, onSelect }) {
             )}
           </>
         )}
-      </div>
-    </section>
+    </Frame>
   );
 }
 
-export function Detections({ data, selectedId, onSelect }) {
-  const [filter, setFilter] = useState('all');
+/** `filter`/`setFilter` are optional: pass them to let the status line pick a filter. */
+export function Detections({ data, selectedId, onSelect, bare, filter: given, setFilter: setGiven }) {
+  const [own, setOwn] = useState('all');
+  const filter = given ?? own;
+  const setFilter = setGiven ?? setOwn;
   const rows = data.detections
     .filter((d) => filter === 'all' || d.decision === filter)
     .sort((a, b) => (b.confidence ?? (b.source === 'report' ? 1.01 : -1)) - (a.confidence ?? (a.source === 'report' ? 1.01 : -1)));
+  const chips = (
+    <div className="chips" role="group" aria-label="Filter by decision">
+      {FILTERS.map(([k, label]) => (
+        <button key={k} className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+          {label}
+          {k !== 'all' ? ` ${data.detections.filter((d) => d.decision === k).length}` : ''}
+        </button>
+      ))}
+    </div>
+  );
   return (
-    <section className="card">
-      <header>
-        <h2>Detections and reports</h2>
-        <span className="spacer" />
-        <div className="chips">
-          {FILTERS.map(([k, label]) => (
-            <button key={k} className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-              {label}
-              {k !== 'all' ? ` ${data.detections.filter((d) => d.decision === k).length}` : ''}
-            </button>
-          ))}
-        </div>
-      </header>
-      <div className="body scroll">
+    <Frame bare={bare} title="Detections and reports" tools={chips} bodyClass="body scroll">
         {rows.length === 0 ? (
           <div className="empty">{data.detections.length ? 'None with this decision.' : 'None yet.'}</div>
         ) : (
@@ -513,24 +878,18 @@ export function Detections({ data, selectedId, onSelect }) {
             </tbody>
           </table>
         )}
-      </div>
-    </section>
+    </Frame>
   );
 }
 
-export function Timeline({ events }) {
+export function Timeline({ events, bare }) {
   const [names, setNames] = useState({});
   const ids = [...new Set(events.map((e) => e.by).filter(Boolean))].join(',');
   useEffect(() => {
     if (ids) userNames(ids.split(',')).then(setNames);
   }, [ids]);
   return (
-    <section className="card">
-      <header>
-        <h2>Decision log</h2>
-        <span className="muted">who decided what, and when</span>
-      </header>
-      <div className="body scroll">
+    <Frame bare={bare} title="Decision log" sub="who decided what, and when" bodyClass="body scroll">
         {events.length === 0 ? (
           <div className="empty">No decisions yet.</div>
         ) : (
@@ -555,8 +914,7 @@ export function Timeline({ events }) {
             })}
           </ul>
         )}
-      </div>
-    </section>
+    </Frame>
   );
 }
 
@@ -581,12 +939,13 @@ const writeHidden = () => {
 /**
  * Quick start: seven steps that tick themselves from the mission, with the next one highlighted and
  * a line saying where to click. The Rovo step is a tip: it ticks when the Search Coordinator agent was
- * asked (the backend records data.agentAskedAt) or when the To do button (the same list) was used, and it
+ * asked (the backend records data.agentAskedAt) or when the Full to-do list (the same list) was opened, and it
  * is never what holds up the guide. Planning ticks from data.plannedAt, so it survives a reload. Once the
  * person is found and the after-action report exists, the guide stays away even if a tip was skipped.
  */
 export function Goals({ data, wroteReport, planned, askedTodo }) {
   const [hidden, setHidden] = useState(readHidden);
+  const [open, setOpen] = useState(false);
   const training = data.kind === 'training';
   const steps = [
     {
@@ -602,17 +961,17 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
     {
       label: 'Record a search result (POD)',
       done: data.sectors.some((s) => s.assignment?.status === 'searched'),
-      hint: 'Click a sector with a team out, on the map or in Sectors, then pick how thoroughly it was searched.',
+      hint: 'Use Needs you now when a team is back, or click a sector with a team out on the map, then pick how thoroughly it was searched.',
     },
-    { label: 'Plan several teams', done: !!(planned || data.plannedAt), hint: 'Under Several teams ready?, pick 2 to 4 and click Plan.' },
+    { label: 'Plan several teams', done: !!(planned || data.plannedAt), hint: 'In Where to search next, open Plan several teams, pick 2 to 4 and click Plan.' },
     {
       label: 'Ask Rovo “What needs doing now?”',
       done: !!(askedTodo || data.agentAskedAt),
       tip: true,
-      hint: 'Open Rovo chat, pick the Search Coordinator agent and ask. This ticks once the agent has been asked, or when you use the To do button, which shows the same list.',
+      hint: 'Open Rovo chat, pick the Search Coordinator agent and ask. This ticks once the agent has been asked, or when you open the Full to-do list under Needs you now, which shows the same list.',
     },
     { label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
-    { label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report.' },
+    { label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Open More at the top and click Write after-action report.' },
   ];
   // The tip step only leads while nothing after it is done, so skipping it never stalls the guide.
   const next = steps.findIndex((s, i) => !s.done && !(s.tip && steps.slice(i + 1).some((x) => x.done)));
@@ -624,36 +983,46 @@ export function Goals({ data, wroteReport, planned, askedTodo }) {
     setHidden(true);
   };
   return (
-    <section className="card quickstart" aria-labelledby="qs-title">
-      <header>
+    <section className="qs-strip" aria-labelledby="qs-title">
+      <div className="qs-line">
         <h2 id="qs-title">Quick start</h2>
-        <span className="muted">
-          {doneCount} of {steps.length} done
+        <span className="qs-count" title={`${doneCount} of ${steps.length} done`}>
+          {doneCount}/{steps.length}
         </span>
         <span className="qs-meter" aria-hidden="true">
           <i style={{ width: `${(doneCount / steps.length) * 100}%` }} />
         </span>
+        <span className="qs-next" aria-live="polite" title={steps[next].hint}>
+          <b>Next:</b> {steps[next].label}
+        </span>
         <span className="spacer" />
+        <button className="qs-hide" aria-expanded={open} aria-controls="qs-body" onClick={() => setOpen((o) => !o)}>
+          {open ? "Hide steps" : "Show steps"}
+        </button>
         <button className="qs-hide" onClick={hide} aria-label="Hide the quick start guide" title="Hide the quick start guide">
           Hide
         </button>
-      </header>
-      <ol className="qs-steps">
-        {steps.map((s, i) => (
-          <li key={s.label} className={`qs-step${s.done ? ' done' : i === next ? ' next' : ''}${s.tip ? ' qs-tip' : ''}`} aria-current={i === next ? 'step' : undefined}>
-            <span className="qs-mark" aria-hidden="true">
-              {s.done ? '✓' : i + 1}
-            </span>
-            <span className="qs-label">
-              {s.label}
-              {s.done && <span className="sr"> (done)</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
-      <p className="qs-hint" aria-live="polite">
-        <b>Next:</b> {steps[next].hint}
-      </p>
+      </div>
+      {open && (
+        <div id="qs-body">
+          <ol className="qs-steps">
+            {steps.map((s, i) => (
+              <li key={s.label} className={`qs-step${s.done ? " done" : i === next ? " next" : ""}${s.tip ? " qs-tip" : ""}`} aria-current={i === next ? "step" : undefined}>
+                <span className="qs-mark" aria-hidden="true">
+                  {s.done ? "\u2713" : i + 1}
+                </span>
+                <span className="qs-label">
+                  {s.label}
+                  {s.done && <span className="sr"> (done)</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="qs-hint">
+            <b>Next:</b> {steps[next].hint}
+          </p>
+        </div>
+      )}
     </section>
   );
 }
@@ -717,8 +1086,7 @@ export function Dialog({ title, children, onClose }) {
 
 /** Shown once someone marks the person found: the outcome and how the search went. */
 export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRecall }) {
-  const mins = Math.max(0, Math.round(found.minutesFromStart ?? 0));
-  const took = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+  const took = duration(found.minutesFromStart);
   return (
     <section className="found" role="status">
       <div className="mark" aria-hidden="true">
@@ -780,7 +1148,7 @@ const STRATEGY_LINES = [
  * sending teams, computed on this mission's starting map. Fetches its own data, so the page needs
  * only <StrategyCard />. Pass `data` to skip the fetch.
  */
-export function StrategyCard({ data: given }) {
+export function StrategyCard({ data: given, bare }) {
   const [data, setData] = useState(given ?? null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -798,20 +1166,11 @@ export function StrategyCard({ data: given }) {
     };
   }, [given]);
 
-  const head = (
-    <header>
-      <h2>Does re-ranking help?</h2>
-      <span className="muted">chance found as teams go out</span>
-    </header>
-  );
   if (error || !data || data.started === false || !data.curves) {
     return (
-      <section className="card strategy">
-        {head}
-        <div className="body">
+      <Frame bare={bare} title="Does re-ranking help?" sub="chance found as teams go out" className="strategy">
           <div className="empty">{error ? `Could not run the comparison: ${error}` : data ? 'Start a mission to compare search plans.' : 'Running the comparison…'}</div>
-        </div>
-      </section>
+      </Frame>
     );
   }
 
@@ -832,9 +1191,7 @@ export function StrategyCard({ data: given }) {
   const outside = Math.max(0, 1 - (data.ceiling ?? yMax));
 
   return (
-    <section className="card strategy">
-      {head}
-      <div className="body">
+    <Frame bare={bare} title="Does re-ranking help?" sub="chance found as teams go out" className="strategy">
         <svg className="strategy-chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Chance found after each team. Teams to reach 50%: ${STRATEGY_LINES.map((s) => `${s.label} ${halfText(s.key)}`).join(', ')}.`}>
           {[0, 0.3, 0.6, 0.9].map((v) => (
             <g key={v}>
@@ -869,11 +1226,10 @@ export function StrategyCard({ data: given }) {
           ))}
           <div className="strategy-cap">teams to reach 50%</div>
         </div>
-        <p className="hint">
-          With equal sectors and one POD, ranking by the updated map is textbook search theory; the gain comes from keeping the map updated after every search, which Sightline does for you. This is a simulation on this mission's starting map, not field evidence
+        <HowWorked lead="This is a simulation on this mission's starting map, not field evidence.">
+          With equal sectors and one POD, ranking by the updated map is textbook search theory; the gain comes from keeping the map updated after every search, which Sightline does for you. It is a simulation on this mission's starting map, not field evidence
           {outside > 0.001 ? `, and the ${Math.round(outside * 100)}% chance the person is outside the map caps every line` : ''}.
-        </p>
-      </div>
-    </section>
+        </HowWorked>
+    </Frame>
   );
 }

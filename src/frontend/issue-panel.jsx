@@ -16,12 +16,36 @@ import ForgeReconciler, {
   Text,
   User,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, rovo } from '@forge/bridge';
+
+// The rovo:agent module in manifest.yml.
+const AGENT = { key: 'search-coordinator', name: 'Search Coordinator' };
+
+/** Opens the Search Coordinator in Rovo chat with a prompt. Renders nothing where Rovo is off. */
+const AskCoordinator = ({ label, prompt }) => {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let live = true;
+    Promise.resolve()
+      .then(() => rovo.isEnabled())
+      .then((on) => live && setEnabled(on === true))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!enabled) return null;
+  return (
+    <Button appearance="subtle" onClick={() => rovo.open({ type: 'forge', agentKey: AGENT.key, agentName: AGENT.name, prompt }).catch(() => {})}>
+      {label}
+    </Button>
+  );
+};
 
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const DECISION = {
   pending: { text: 'Needs review', appearance: 'moved' },
-  confirmed: { text: 'Person', appearance: 'removed' },
+  confirmed: { text: 'Person', appearance: 'success' },
   dismissed: { text: 'Not a person', appearance: 'default' },
   unsure: { text: 'Unsure', appearance: 'inprogress' },
 };
@@ -142,6 +166,10 @@ const Detection = ({ view, busy, act }) => {
           : `Person flags the sector for a ground team and puts it first in the recommendations. Not a person counts the area around it as reviewed at ${pct(view.reviewPod)} POD. Unsure keeps it held: no search credit until someone decides. Every decision is logged as a comment.`}
       </Text>
       {view.simulatedPath && view.attribution && <Text>Training mission: {view.attribution}</Text>}
+      <AskCoordinator
+        label="Ask the Coordinator about this detection"
+        prompt={`Tell me about ${report ? 'report' : 'detection'} ${view.id} in sector ${view.sector}: how it changes where we search next, and what happens to the map if I mark it ${report ? 'not credible' : 'not a person'}.`}
+      />
     </Stack>
   );
 };
@@ -157,6 +185,10 @@ const Assignment = ({ view, busy, act }) => (
     <Text>
       Now: {pct(view.poa)} chance the person is in {view.sector}; searched so far to {pct(view.coverage)} POD.
     </Text>
+    {view.status === 'searched' && view.podNote && <Text>{view.podNote}</Text>}
+    {view.status !== 'searched' && view.status !== 'recalled' && (
+      <AskCoordinator label="Brief this team" prompt={`Brief the team for sector ${view.sector}.`} />
+    )}
     {view.returned && (
       <SectionMessage appearance="warning" title="The team is back. Record their result.">
         <Text>This assignment was moved to done in Jira, but the map has not changed yet: it needs to know how thoroughly the team searched.</Text>

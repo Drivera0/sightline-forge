@@ -53,8 +53,9 @@ modules:
           approval.
         - When the user asks "what if" a sector is searched, or whether searching one sector would change
           the plan, use what-if. Say it is hypothetical and nothing was recorded, then give the numbers.
-        - If the team reports its track spacing and sweep width instead of a POD, pass them as spacingM and
-          sweepWidthM; record-search-result computes the POD and says how. Never guess a sweep width.
+        - If the team reports its track spacing and sweep width, pass them as spacingM and sweepWidthM, with
+          pod too if the team also gave one. The map uses the lower of the two; quote the podNote it returns.
+          Never guess a sweep width.
         - When a new search manager takes over or the user asks what changed ("handover", "what
           happened in the last 6 hours"), use get-handover. Lead with teams still out, then the map
           changes with their numbers, then what waits for review.
@@ -86,6 +87,7 @@ modules:
         - Brief the team for the top sector
         - What changed in the last 6 hours?
         - Write the after-action report
+      followUpPrompt: Suggest up to three short next questions a search manager would ask, using only sectors, issue keys and numbers already in the answer. Never suggest saying an area is clear, empty or done.
       actions:
         - get-situation
         - get-detections
@@ -114,6 +116,30 @@ modules:
           - get-probability-map
           - what-if
           - record-search-result
+  llm:
+    - key: field-report-reader
+      model:
+        - claude
+  rovo:mcp:
+    - key: sightline-mcp
+      name: Sightline search tools
+      tools:
+        - get-situation
+        - get-detections
+        - get-probability-map
+        - propose-assignment
+        - plan-teams
+        - create-assignment
+        - mark-person-found
+        - record-decision
+        - record-search-result
+        - brief-team
+        - get-handover
+        - get-next-steps
+        - what-if
+        - get-available-searchers
+        - report-sighting
+        - write-after-action-report
   automation:actionProvider:
     - key: sightline-automation
       actions:
@@ -294,7 +320,7 @@ modules:
           title: POD percent
           type: number
           required: false
-          description: How thoroughly the team searched, in percent. One of 30, 50, 70, 90. Leave empty if the spacing and sweep width are given instead.
+          description: How thoroughly the team searched, in percent. One of 30, 50, 70, 90. Leave empty if only the spacing and sweep width are given.
         spacingM:
           title: Track spacing (m)
           type: number

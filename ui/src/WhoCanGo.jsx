@@ -5,13 +5,13 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { call } from './api.js';
-import { Btn } from './panels.jsx';
+import { Btn, Disclosure } from './panels.jsx';
 
 /**
  * assignmentsKey changes whenever the mission's assignments change (opened, searched, closed), so the
  * open-assignment counts reload by themselves instead of waiting for Refresh.
  */
-export default function WhoCanGo({ assignmentsKey = '' }) {
+function useWhoCanGo(assignmentsKey) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -46,18 +46,57 @@ export default function WhoCanGo({ assignmentsKey = '' }) {
     };
   }, [load, assignmentsKey]);
 
-  const fromGraph = data?.source === 'teamwork-graph';
+  return { data, error, loading, load };
+}
+
+const Source = ({ data }) =>
+  data ? <span className={`badge ${data.source === 'teamwork-graph' ? 'accent' : ''}`}>{data.source === 'teamwork-graph' ? 'from Teamwork Graph' : 'from Jira'}</span> : null;
+
+/** The card on its own. */
+export default function WhoCanGo({ assignmentsKey = '' }) {
+  const w = useWhoCanGo(assignmentsKey);
   return (
     <section className="card who-can-go" aria-labelledby="who-can-go-h">
       <header>
         <h2 id="who-can-go-h">Who can go</h2>
-        {data && <span className={`badge ${fromGraph ? 'accent' : ''}`}>{fromGraph ? 'from Teamwork Graph' : 'from Jira'}</span>}
+        <Source data={w.data} />
         <span className="spacer" />
-        <Btn kind="ghost" busy={loading} onClick={() => load()} aria-label="Refresh who can go">
+        <Btn kind="ghost" busy={w.loading} onClick={() => w.load()} aria-label="Refresh who can go">
           Refresh
         </Btn>
       </header>
       <div className="body">
+        <WhoCanGoBody {...w} />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Folded into Where to search next: "N people with no open assignments ▸", opening to the same list.
+ */
+export function WhoCanGoFold({ assignmentsKey = '' }) {
+  const w = useWhoCanGo(assignmentsKey);
+  const [open, setOpen] = useState(false);
+  const free = w.data ? w.data.people.filter((p) => p.openAssignments === 0).length : null;
+  const label = w.error ? 'Who can go (could not load)' : free == null ? 'Who can go' : `${free} ${free === 1 ? 'person' : 'people'} with no open assignments`;
+  return (
+    <Disclosure id="who-can-go" label={label} open={open} onToggle={() => setOpen((o) => !o)}>
+      <div className="who-can-go-tools">
+        <Source data={w.data} />
+        <span className="spacer" />
+        <Btn kind="ghost" busy={w.loading} onClick={() => w.load()} aria-label="Refresh who can go">
+          Refresh
+        </Btn>
+      </div>
+      <WhoCanGoBody {...w} />
+    </Disclosure>
+  );
+}
+
+function WhoCanGoBody({ data, error }) {
+  return (
+    <>
         {error && <div className="empty">Could not load people: {error}</div>}
         {!error && !data && <div className="empty">Looking up people…</div>}
         {data && data.people.length > 0 && (
@@ -80,7 +119,6 @@ export default function WhoCanGo({ assignmentsKey = '' }) {
             ))}
           </ul>
         )}
-      </div>
-    </section>
+    </>
   );
 }

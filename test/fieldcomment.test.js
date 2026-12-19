@@ -98,14 +98,33 @@ test("POD 70 on an assignment issue records the search and posts one reply namin
   assert.equal(site.issues.get(issueKey).status, "done");
 });
 
-test("effort on an assignment issue records the POD it supports, not more", async () => {
+test("effort on an assignment issue records the coverage POD it supports, with the cross-check in the reply", async () => {
   const site = fresh();
   const { P, sector, issueKey } = await teamOut(site);
-  // 1 - exp(-25/20) = 71% -> recorded as 70%
+  // 1 - exp(-25/20) = 71.3%, credited as is
   const r = await handleFieldComment(commentEvent(issueKey, "spacing 20 sweep 25"));
-  assert.equal(r.pod, 0.7);
-  assert.equal(site.store.get(`m:${P}:asg:${sector}`).pod, 0.7);
-  assert.ok(replies(site, issueKey)[0].includes("recorded as 70%"));
+  assert.equal(Math.round(r.pod * 1000) / 1000, 0.713);
+  assert.equal(Math.round(site.store.get(`m:${P}:asg:${sector}`).pod * 1000) / 1000, 0.713);
+  const rep = replies(site, issueKey);
+  assert.equal(rep.length, 1);
+  assert.ok(rep[0].includes("Coverage says 71.3% (sweep 25 m, spacing 20 m)"), rep[0]);
+});
+
+test("POD and effort in one comment: both kept, the map uses the lower, one reply", async () => {
+  assert.deepEqual(parseFieldComment("POD 90 spacing 20 sweep 25"), { type: "pod", pod: 0.9, effort: { spacingM: 20, sweepWidthM: 25 }, addressed: false });
+  assert.deepEqual(parseFieldComment("searched 50%, spacing 20m sweep width 25m"), { type: "pod", pod: 0.5, effort: { spacingM: 20, sweepWidthM: 25 }, addressed: false });
+  assert.equal(parseFieldComment("POD 65 spacing 20 sweep 25").type, "help");
+  assert.equal(parseFieldComment("POD 70 spacing 0 sweep 25").type, "help");
+  const site = fresh();
+  const { P, sector, issueKey } = await teamOut(site);
+  const r = await handleFieldComment(commentEvent(issueKey, "POD 90 spacing 20 sweep 25"));
+  assert.equal(r.did, "search");
+  const a = site.store.get(`m:${P}:asg:${sector}`);
+  assert.equal(a.podTeam, 0.9);
+  assert.equal(Math.round(a.pod * 1000) / 1000, 0.713);
+  const rep = replies(site, issueKey);
+  assert.equal(rep.length, 1);
+  assert.ok(rep[0].includes("Team estimate 90%"), rep[0]);
 });
 
 test("POD 65 gets a help reply and records nothing", async () => {

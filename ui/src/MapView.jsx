@@ -10,7 +10,7 @@
  * returns the clicked coordinates instead (used by the report form).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR } from './format.js';
+import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords } from './format.js';
 import { animate } from './motion.js';
 import seymourLight from './assets/seymour-light.png';
 import seymourDark from './assets/seymour-dark.png';
@@ -184,6 +184,36 @@ export default function MapView({
     onSelectSector(sectorAt(n, fx, fy));
   };
 
+  // Keyboard: the sectors are one roving-tabindex group. Tab reaches one sector (the selected one,
+  // else the recommended one); arrow keys move in the grid, Home and End jump, Enter or Space selects.
+  const labels = data.sectors.map((s) => s.sector);
+  const [focusSec, setFocusSec] = useState(null);
+  const tabSec = (focusSec && sectors[focusSec] && focusSec) || (selectedSector && sectors[selectedSector] && selectedSector) || (bestSector && sectors[bestSector] && bestSector) || labels[0];
+  const hitRefs = useRef({});
+  const onSectorKey = (e, sec) => {
+    const i = labels.indexOf(sec);
+    const r = Math.floor(i / n);
+    const c = i % n;
+    const to = {
+      ArrowRight: c < n - 1 ? i + 1 : i,
+      ArrowLeft: c > 0 ? i - 1 : i,
+      ArrowDown: r < n - 1 ? i + n : i,
+      ArrowUp: r > 0 ? i - n : i,
+      Home: 0,
+      End: labels.length - 1,
+    }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      setFocusSec(labels[to]);
+      hitRefs.current[labels[to]]?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!picking) onSelectSector(sec);
+    }
+  };
+  const sectorLabel = (s) => `Sector ${s.sector}: ${pct(s.poa)} chance here, searched ${pct(s.coverage)}, ${teamWords(s.assignment)}${bestSector === s.sector ? ', recommended next' : ''}`;
+
   const [lx, ly] = toXY(grid, data.lkp.lat, data.lkp.lon);
   const lines = Array.from({ length: n + 1 }, (_, k) => (k / n) * 1000);
   const hovered = tip?.kind === 'sector' ? tip.sector : hoverSector;
@@ -204,7 +234,7 @@ export default function MapView({
       onMouseLeave={() => setTip(null)}
       onClick={onClick}
       role="group"
-      aria-label="Search probability map. Click a sector for its numbers and actions."
+      aria-label="Search probability map. Click a sector, or Tab to the sectors and use the arrow keys, for its numbers and actions."
     >
       {src ? <img className="base" src={src} alt="" draggable="false" /> : <div className="plain" />}
       <canvas ref={canvasRef} aria-hidden="true" />
@@ -222,7 +252,21 @@ export default function MapView({
             .join(' ');
           return (
             <g key={s.sector}>
-              <rect className={cls} x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />
+              <rect
+                ref={(el) => (hitRefs.current[s.sector] = el)}
+                className={cls}
+                x={b.x * 1000 + 2}
+                y={b.y * 1000 + 2}
+                width={b.w * 1000 - 4}
+                height={b.w * 1000 - 4}
+                rx="6"
+                role="button"
+                tabIndex={tabSec === s.sector ? 0 : -1}
+                aria-label={sectorLabel(s)}
+                aria-pressed={selectedSector === s.sector}
+                onKeyDown={(e) => onSectorKey(e, s.sector)}
+                onFocus={() => setFocusSec(s.sector)}
+              />
               {flash?.sector === s.sector && <rect key={`f-${flash.id}`} className="flash" x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />}
               {planRank[s.sector] && (
                 <g className="plan-mark" style={{ animationDelay: `${(planRank[s.sector] - 1) * 160}ms` }}>

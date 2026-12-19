@@ -12,6 +12,12 @@ export const pct1 = (x) => `${Math.round(x * 1000) / 10}%`;
 
 export const coord =(v) => v.toFixed(5);
 
+/** Whole minutes as "2 h 30 min" or "45 min", the wording of the found banner. */
+export const duration = (minutes) => {
+  const mins = Math.max(0, Math.round(minutes ?? 0));
+  return mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+};
+
 export function ago(iso, now = Date.now()) {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
   if (s < 45) return 'just now';
@@ -63,3 +69,58 @@ export const initials = (name) =>
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('') || '?';
+
+/** A team is out when it has an assignment that is neither searched nor recalled. */
+export const teamOut = (a) => !!a && a.status !== 'searched' && a.status !== 'recalled';
+
+/**
+ * The numbers in the header status line, from the mission payload. Nothing new is worked out: each
+ * count is the same rule the old stat cards used.
+ */
+export function statusCounts(data) {
+  const count = (d) => data.detections.filter((x) => x.decision === d).length;
+  const out = data.sectors.filter((s) => teamOut(s.assignment));
+  const leads = data.leads ?? { toVerify: count('confirmed'), searchedSince: 0, unsure: count('unsure') };
+  return {
+    toReview: count('pending'),
+    detections: data.detections.length,
+    teamsOut: out.length,
+    teamsBack: out.filter((s) => s.assignment.returned).length,
+    searchedSectors: data.sectors.filter((s) => s.assignment?.status === 'searched').length,
+    recalled: data.sectors.filter((s) => s.assignment?.status === 'recalled').length,
+    sectors: data.sectors.length,
+    leadsToVerify: leads.toVerify,
+    leadsSearchedSince: leads.searchedSince,
+    unsure: leads.unsure,
+    overallPod: data.overallPod ?? 0,
+  };
+}
+
+/**
+ * "Needs you now": up to `max` things to act on, most urgent first, from the mission payload alone
+ * (the same order as the backend's nextSteps): teams back waiting for their result, sectors with a
+ * confirmed lead and no team, items waiting for review, then the next sector to search. Overdue teams
+ * need the assignment times, which the payload does not carry; the full to-do list has them.
+ */
+export function needsNow(data, max = 3) {
+  if (!data?.started || data.found) return [];
+  const items = [];
+  for (const s of data.sectors) {
+    if (teamOut(s.assignment) && s.assignment.returned) items.push({ kind: 'result', key: `result-${s.sector}`, sector: s.sector, issueKey: s.assignment.issueKey });
+  }
+  const recs = data.recommendations ?? [];
+  for (const r of recs) if (r.confirmedSighting) items.push({ kind: 'lead', key: `lead-${r.sector}`, sector: r.sector, poa: r.poa });
+  const waiting = (data.queueIds ?? []).length;
+  if (waiting) items.push({ kind: 'review', key: 'review', count: waiting, firstId: data.queueIds[0] });
+  const top = recs[0];
+  if (top && !top.confirmedSighting) items.push({ kind: 'assign', key: `assign-${top.sector}`, sector: top.sector, poa: top.poa, pos: top.pos });
+  return items.slice(0, max);
+}
+
+/** Words for a sector's team, as the map labels say it. */
+export function teamWords(a, pctFn = pct) {
+  if (!a) return 'no team yet';
+  if (a.status === 'searched') return `searched ${pctFn(a.pod)}`;
+  if (a.status === 'recalled') return 'recalled';
+  return a.returned ? 'team back, result needed' : 'team out';
+}

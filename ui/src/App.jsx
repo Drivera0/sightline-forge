@@ -4,17 +4,46 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, seedCrop, crop } from './api.js';
-import { pct, coord, ago } from './format.js';
+import { pct, coord, ago, duration, needsNow } from './format.js';
 import { missionGeoJSON } from './geojson.js';
-import { podFromEffort } from '../../src/lib/searchmap.js';
+import { podNote } from '../../src/lib/coverage.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
-import { Btn, Stats, NextMove, Review, Sectors, Detections, Timeline, Goals, Toasts, Dialog, IssueLink, FoundBanner, Scorecard, StrategyCard } from './panels.jsx';
+import {
+  Btn,
+  StatusLine,
+  NeedsNow,
+  PodRecorder,
+  Menu,
+  Tabs,
+  TabPanel,
+  NextMove,
+  Review,
+  Sectors,
+  Detections,
+  Timeline,
+  Goals,
+  Toasts,
+  Dialog,
+  IssueLink,
+  FoundBanner,
+  Scorecard,
+  StrategyCard,
+} from './panels.jsx';
 import GeoJsonImport from './GeoJsonImport.jsx';
-import WhoCanGo from './WhoCanGo.jsx';
+import { WhoCanGoFold } from './WhoCanGo.jsx';
+import AskCoordinator from './AskCoordinator.jsx';
+import { reducedMotion } from './motion.js';
 
-const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 let toastId = 0;
+
+/** Scroll a part of the page into view and give it the keyboard. */
+const jumpTo = (id) => {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  el.focus({ preventScroll: true });
+};
 
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
@@ -49,6 +78,11 @@ export default function App() {
   const [handover, setHandover] = useState(null);
   const [todo, setTodo] = useState(null); // next-steps list // { hours, data } shift handover // GeoJSON text of the mission for a map tool // { text, result }
   const [foundDlg, setFoundDlg] = useState(null); // open "person found" form: { choice, sector, note }
+  const [callout, setCallout] = useState(null); // { id, sector, pod, poa, next }: a team result just recorded
+  const [moreOpen, setMoreOpen] = useState(false); // the More menu in the top bar
+  const [insightsTab, setInsightsTab] = useState(null); // 'score' | 'strategy'; null = the default for the mission
+  const [recordTab, setRecordTab] = useState('sectors'); // Mission record: 'sectors' | 'detections' | 'log'
+  const [detFilter, setDetFilter] = useState('all'); // filter in Mission record > Detections and reports
   const releasing = useRef(false);
   const prev = useRef(null);
   const seq = useRef(0);
@@ -78,6 +112,17 @@ export default function App() {
           setFlash({ sector: moved.sector, id });
           setTimeout(() => setFlash((f) => (f?.id === id ? null : f)), 1800);
           toast(`Map updated: chance the person is in ${moved.sector} went from ${pct(moved.from)} to ${pct(moved.to)}.`);
+        }
+      }
+      // A team's result was just recorded (here, in Rovo or by a field comment): say for a few
+      // seconds, next to the recommendation, what that search did to the map.
+      if (fresh?.started && prev.current?.started && !fresh.found) {
+        const was = Object.fromEntries(prev.current.sectors.map((s) => [s.sector, s.assignment]));
+        const done = fresh.sectors.find((s) => s.assignment?.status === 'searched' && (was[s.sector]?.status !== 'searched' || was[s.sector]?.issueKey !== s.assignment.issueKey));
+        if (done) {
+          const id = Date.now();
+          setCallout({ id, sector: done.sector, pod: done.assignment.pod, poa: done.poa, next: fresh.recommendations?.[0]?.sector ?? null });
+          setTimeout(() => setCallout((c) => (c?.id === id ? null : c)), 6000);
         }
       }
       prev.current = fresh;
@@ -242,7 +287,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || todo || confirmEnd || help), found: !!data?.found };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || todo || confirmEnd || help || moreOpen), found: !!data?.found };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -270,11 +315,29 @@ export default function App() {
       toast(`Team assigned to sector ${a.sector}. Record how thoroughly they searched when they are back:`, { issueKey: a.issueKey });
     }, false);
 
-  const recordPod = (s, pod) =>
+  /**
+   * Record a returned team's result. `pod` is the team's estimate (or null for effort only); `eff`
+   * ({ spacingM, sweepWidthM }) adds the coverage cross-check, and the map then uses the lower POD.
+   */
+  const recordPod = (s, pod, eff = null) =>
     run(`pod-${s.sector}`, async () => {
       setPlan(null);
-      await call('completeFromPage', { issueKey: s.assignment.issueKey, pod });
+      await call('completeFromPage', { issueKey: s.assignment.issueKey, ...(pod != null ? { pod } : {}), ...(eff ?? {}) });
     });
+
+  /** The full to-do list from the server (it also flags teams out longer than expected). */
+  const openTodo = async () => {
+    const t = await run('todo', () => call('nextSteps', {}), false);
+    if (t?.steps) {
+      setTodo(t);
+      setTried((x) => ({ ...x, todo: true }));
+    }
+  };
+
+  const openHandover = async () => {
+    const h = await run('handover', () => call('handover', { since: 12 }), false);
+    if (h?.since) setHandover({ hours: 12, data: h });
+  };
 
   const makePlan = async (teams) => {
     setBusy('plan');
@@ -359,20 +422,44 @@ export default function App() {
   const dismiss = (id) => setToasts((t) => t.filter((x) => x.id !== id));
 
   if (!data && !loadError) {
+    // Shaped like the page that is coming: header, status line, quick start, then map and rail.
     return (
-      <div className="page">
-        <div className="skeleton" style={{ height: 44 }} />
-        <div className="skeleton" style={{ height: 420 }} />
+      <div className="page" aria-busy="true" aria-label="Loading the mission">
+        <div className="sk-top">
+          <div className="skeleton" style={{ width: 30, height: 30 }} />
+          <div className="sk-lines">
+            <div className="skeleton" style={{ width: 260, height: 20 }} />
+            <div className="skeleton" style={{ width: 420, height: 14 }} />
+          </div>
+          <span className="spacer" />
+          <div className="skeleton" style={{ width: 300, height: 32 }} />
+        </div>
+        <div className="skeleton" style={{ height: 36 }} />
+        <div className="cols main">
+          <div className="skeleton sk-map" />
+          <div className="stack">
+            <div className="skeleton" style={{ height: 130 }} />
+            <div className="skeleton" style={{ height: 220 }} />
+            <div className="skeleton" style={{ height: 160 }} />
+          </div>
+        </div>
       </div>
     );
   }
   if (!data) {
     return (
       <div className="page">
-        <Toasts items={[{ id: 0, text: `Could not load the mission: ${loadError}`, error: true }]} dismiss={() => refresh()} />
-        <div>
-          <Btn onClick={() => refresh()}>Try again</Btn>
-        </div>
+        <section className="card load-error" role="alert">
+          <div className="body">
+            <h2>Couldn’t load the mission</h2>
+            <p className="hint">{loadError}</p>
+            <div>
+              <Btn kind="primary" onClick={() => refresh()}>
+                Try again
+              </Btn>
+            </div>
+          </div>
+        </section>
       </div>
     );
   }
@@ -409,90 +496,78 @@ export default function App() {
   const best = found ? null : data.recommendations[0]?.sector ?? null;
   const leads = detections.filter((d) => d.decision === 'confirmed');
 
+  const teamsOutCount = data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched' && s.assignment.status !== 'recalled').length;
+  const queue = needsNow(data);
+  const score = training && data.scorecard ? data.scorecard : null;
+  const insights = insightsTab ?? (score ? 'score' : 'strategy');
+  const busyMenu = ['handover', 'aar', 'reset'].includes(busy);
+
+  /** Where each count in the status line takes you. */
+  const onJump = (what) => {
+    if (what === 'review') return jumpTo('review-card');
+    if (what === 'needs') return jumpTo('needs-now');
+    if (what === 'teams') {
+      setRecordTab('sectors');
+      return setTimeout(() => jumpTo('mission-record'), 0);
+    }
+    if (what === 'leads') {
+      setRecordTab('detections');
+      setDetFilter('confirmed');
+      return setTimeout(() => jumpTo('mission-record'), 0);
+    }
+    if (what === 'searched') {
+      setLayer('searched');
+      return jumpTo('map-card');
+    }
+  };
+
+  const moreItems = [
+    { label: 'Handover', onSelect: openHandover, disabled: !free, title: 'What changed in the last hours, for the next search manager' },
+    { label: 'Export map', onSelect: () => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1)), title: 'Sectors, POA, POD, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool' },
+    ...(!found && !training ? [{ label: 'Import detections', onSelect: () => setImportDlg({ text: '', result: null }), title: "Add detections from any detector's output" }] : []),
+    ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
+    { sep: true },
+    { label: training ? 'Reset mission' : 'End mission', onSelect: () => setConfirmEnd(true), disabled: !free, danger: true, title: sweeping ? 'Stops the drone sweep and resets' : undefined },
+  ];
+
   return (
     <div className="page">
-      <div className="topbar">
+      <header className="topbar">
         <div className="brand">
           <Logo />
-          <div>
-            <h1>{data.name}</h1>
-            <div className="meta">
-              <span className={`badge ${training ? 'unsure' : 'ok'}`}>{training ? 'Training mission' : 'Real mission'}</span>
-              <span>
-                Last known point <b className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</b>
-              </span>
-              <span>
-                <b>{data.areaKm2.toFixed(2)} km²</b> in {data.sectors.length} sectors
-              </span>
-              <MissionClock startedAt={data.startedAt} stoppedAt={found?.at} />
+          <div className="brand-text">
+            <div className="title-row">
+              <h1>{data.name}</h1>
+              {training && (
+                <span className="badge unsure" title="Training mission: real aerial test photos on a simulated flight path. No real person is missing.">
+                  TRAINING
+                </span>
+              )}
+              <MissionClock startedAt={data.startedAt} found={found} />
             </div>
+            <StatusLine data={data} onJump={onJump} />
           </div>
         </div>
         <span className="spacer" />
-        {/* One group, so the buttons wrap together; the primary action sits last, on the right. */}
+        {/* Three controls: report (secondary), More, and the outcome on the right. */}
         <div className="actions">
-          <Btn kind="ghost" busy={busy === 'reset'} disabled={!free} onClick={() => setConfirmEnd(true)} title={sweeping ? 'Stops the drone sweep and resets' : undefined}>
-            {training ? 'Reset mission' : 'End mission'}
-          </Btn>
-          <Btn
-            busy={busy === 'todo'}
-            disabled={!free}
-            title="What needs doing now, most urgent first"
-            onClick={async () => {
-              const t = await run('todo', () => call('nextSteps', {}), false);
-              if (t?.steps) {
-                setTodo(t);
-                setTried((x) => ({ ...x, todo: true }));
-              }
-            }}
-          >
-            To do
-          </Btn>
-          <Btn
-            busy={busy === 'handover'}
-            disabled={!free}
-            title="What changed in the last hours, for the next search manager"
-            onClick={async () => {
-              const h = await run('handover', () => call('handover', { since: 12 }), false);
-              if (h?.since) setHandover({ hours: 12, data: h });
-            }}
-          >
-            Handover
-          </Btn>
-          <Btn onClick={() => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1))} title="Sectors, POA, POD, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool">
-            Export map
-          </Btn>
-          {!found && !training && (
-            <Btn onClick={() => setImportDlg({ text: '', result: null })} title="Add detections from any detector's output">
-              Import detections
+          {!found && (
+            <Btn aria-pressed={!!report} onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>
+              {report ? 'Cancel report' : 'Report a sighting or clue'}
             </Btn>
           )}
+          <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
           {!found && (
-            <>
-              <Btn busy={busy === 'aar'} disabled={!free} onClick={writeReport}>
-                Write after-action report
-              </Btn>
-              <Btn onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>{report ? 'Cancel report' : 'Report a sighting or clue'}</Btn>
-              <Btn kind="success" busy={busy === 'found'} disabled={!free} onClick={openFound}>
-                Person found
-              </Btn>
-            </>
+            <Btn kind="success" busy={busy === 'found'} disabled={!free} onClick={openFound}>
+              Person found
+            </Btn>
           )}
         </div>
-      </div>
+      </header>
 
       <Toasts items={toasts} dismiss={dismiss} />
 
-      {found && (
-        <FoundBanner
-          found={found}
-          report={data.report}
-          busy={busy}
-          onReport={writeReport}
-          teamsOut={data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched' && s.assignment.status !== 'recalled').length}
-          onRecall={recallTeams}
-        />
-      )}
+      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount} onRecall={recallTeams} />}
       {sweeping && !found && sweepStalled && (
         <div className="sweep" role="alert">
           <div className="grow">
@@ -503,10 +578,10 @@ export default function App() {
       )}
       {sweeping && !found && !sweepStalled && (
         <div className="sweep" role="status">
-          <span className="spin" aria-hidden="true" />
+          <span className="live-dot" aria-hidden="true" />
           <div className="grow">
             <b>Drone sweep in progress.</b> Wave {data.wavesReleased} of {data.totalWaves} flown, {detections.length} detections so far. Each one is created as a Jira issue.
-            <div className="meter accent">
+            <div className="meter">
               <i style={{ width: `${(data.wavesReleased / data.totalWaves) * 100}%` }} />
             </div>
           </div>
@@ -514,12 +589,10 @@ export default function App() {
       )}
       <Goals data={data} wroteReport={wroteReport} planned={tried.plan} askedTodo={tried.todo} />
 
-      <Stats data={data} />
-
-      <div className="cols">
-        <section className="card">
+      <div className="cols main">
+        <section className="card" id="map-card" tabIndex={-1} aria-labelledby="map-h">
           <header>
-            <h2>Search map</h2>
+            <h2 id="map-h">Search map</h2>
             <span className="spacer" />
             <div className="seg" role="group" aria-label="Map layer">
               <button aria-pressed={layer === 'probability'} onClick={() => setLayer('probability')}>
@@ -568,6 +641,14 @@ export default function App() {
               ))}
               <span>◆ field report</span>
             </div>
+            <div className="map-meta">
+              <span>
+                Last known point <b className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</b>
+              </span>
+              <span>
+                <b>{data.areaKm2.toFixed(2)} km²</b> in {data.sectors.length} sectors
+              </span>
+            </div>
             {sel ? (
               <div className="inspect">
                 <div className="tag">{sel.sector}</div>
@@ -584,7 +665,7 @@ export default function App() {
                 </div>
                 <div className="act">
                   {found ? null : !sel.assignment || sel.assignment.status === 'searched' ? (
-                    <Btn kind="primary" busy={busy === `assign-${sel.sector}`} disabled={!free} onClick={() => assign(sel.sector)}>
+                    <Btn busy={busy === `assign-${sel.sector}`} disabled={!free} onClick={() => assign(sel.sector)}>
                       {sel.assignment ? 'Search again' : 'Assign a team'}
                     </Btn>
                   ) : (
@@ -630,42 +711,40 @@ export default function App() {
                       <p>{briefing.text}</p>
                     )}
                     <div>
-                      {briefing.text && <Btn
-                        kind="ghost"
-                        onClick={() =>
-                          navigator.clipboard?.writeText(briefing.text).then(
-                            () => toast('Briefing copied.'),
-                            () => toast('Copy is blocked here. Select the text and copy it.'),
-                          )
-                        }
-                      >
-                        Copy
-                      </Btn>}
+                      {briefing.text && (
+                        <Btn
+                          kind="ghost"
+                          onClick={() =>
+                            navigator.clipboard?.writeText(briefing.text).then(
+                              () => toast('Briefing copied.'),
+                              () => toast('Copy is blocked here. Select the text and copy it.'),
+                            )
+                          }
+                        >
+                          Copy
+                        </Btn>
+                      )}
                       <Btn kind="ghost" onClick={() => setBriefing(null)}>
                         Close
                       </Btn>
                     </div>
                   </div>
                 )}
-                {!found && sel.assignment && sel.assignment.status !== 'searched' ? (
-                  <div className="podrow">
-                    <span>{sel.assignment.returned ? 'Marked done in Jira. How thoroughly did they search:' : 'Team back? How thoroughly did they search:'}</span>
-                    {POD_CHOICES.map((pod) => (
-                      <Btn key={pod} busy={busy === `pod-${sel.sector}`} disabled={!free} onClick={() => recordPod(sel, pod)}>
-                        {pct(pod)}
-                      </Btn>
-                    ))}
-                    <EffortPod onRecord={(pod) => recordPod(sel, pod)} disabled={!free} />
-                  </div>
+                {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
+                  <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} />
                 ) : (
                   <div className="hint">
-                    {sel.assignment ? `Last team searched at ${pct(sel.assignment.pod)} POD. A sector can always be searched again.` : 'No team has searched this sector yet.'}
+                    {sel.assignment?.status === 'searched'
+                      ? `Last team searched at ${pct(sel.assignment.pod)} POD${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}. A sector can always be searched again.`
+                      : sel.assignment?.status === 'recalled'
+                        ? 'The last team was recalled before a result was recorded. A sector can always be searched again.'
+                        : 'No team has searched this sector yet.'}
                   </div>
                 )}
               </div>
             ) : (
               <p className="hint" style={{ marginTop: 10 }}>
-                Click a sector for its numbers and to assign a team. Click a marker to review it. {pct(data.outside)} of the probability is outside this map
+                Click a sector, or Tab to the map and use the arrow keys, for its numbers and to assign a team. Click a marker to review it. {pct(data.outside)} of the probability is outside this map
                 {data.outside > 0.2 ? ', which is high: consider a wider search area.' : '.'}
               </p>
             )}
@@ -673,7 +752,7 @@ export default function App() {
           </div>
         </section>
 
-        <div className="stack">
+        <div className="stack rail">
           {report && (
             <section className="card">
               <header>
@@ -714,25 +793,116 @@ export default function App() {
               </div>
             </section>
           )}
-          <Review data={data} current={current} position={position} total={queueIds.length} deciding={deciding} onDecide={decide} onStep={step} onHelp={() => setHelp(true)} onFound={data.found ? null : openFound} />
-          <NextMove data={data} busy={busy} free={free} onAssign={assign} onHover={setHoverSector} onSelect={setSelSector} plan={plan} onPlan={makePlan} onAssignPlan={assignPlan} onClearPlan={() => setPlan(null)} />
-          <WhoCanGo
-            assignmentsKey={`${data.teamsSent ?? ''}|${data.sectors
-              .filter((s) => s.assignment)
-              .map((s) => `${s.assignment.issueKey}:${s.assignment.status}`)
-              .sort()
-              .join(',')}`}
+          {!found && (
+            <NeedsNow
+              data={data}
+              items={queue}
+              busy={busy}
+              free={free}
+              onRecord={recordPod}
+              onReview={() => jumpTo('review-card')}
+              onAssign={assign}
+              onSelect={setSelSector}
+              onFullList={openTodo}
+            />
+          )}
+          <Review
+            data={data}
+            current={current}
+            position={position}
+            total={queueIds.length}
+            deciding={deciding}
+            onDecide={decide}
+            onStep={step}
+            onHelp={() => setHelp(true)}
+            onFound={data.found ? null : openFound}
+            score={score}
+            onScore={() => {
+              setInsightsTab('score');
+              setTimeout(() => jumpTo('insights'), 0);
+            }}
           />
-          {data.scorecard && <Scorecard score={data.scorecard} onSelect={setSelId} />}
-          <StrategyCard />
+          <NextMove
+            callout={callout}
+            data={data}
+            busy={busy}
+            free={free}
+            onAssign={assign}
+            onHover={setHoverSector}
+            onSelect={setSelSector}
+            plan={plan}
+            onPlan={makePlan}
+            onAssignPlan={assignPlan}
+            onClearPlan={() => setPlan(null)}
+            who={
+              <WhoCanGoFold
+                assignmentsKey={`${data.teamsSent ?? ''}|${data.sectors
+                  .filter((s) => s.assignment)
+                  .map((s) => `${s.assignment.issueKey}:${s.assignment.status}`)
+                  .sort()
+                  .join(',')}`}
+              />
+            }
+            ask={
+              <div className="ask-row">
+                <AskCoordinator prompt="What needs doing now?" kind="ghost" onOpened={() => setTried((x) => ({ ...x, todo: true }))}>
+                  Ask the Coordinator: what needs doing now?
+                </AskCoordinator>
+              </div>
+            }
+          />
         </div>
       </div>
 
-      <div className="cols">
-        <Sectors data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />
-        <Timeline events={data.events} />
+      <div className="cols below">
+        <section className="card" id="mission-record" tabIndex={-1} aria-labelledby="record-h">
+          <header>
+            <h2 id="record-h">Mission record</h2>
+            <span className="spacer" />
+            <Tabs
+              id="record"
+              label="Mission record"
+              value={recordTab}
+              onChange={setRecordTab}
+              tabs={[
+                { key: 'sectors', label: 'Sectors' },
+                { key: 'detections', label: `Detections and reports ${detections.length}` },
+                { key: 'log', label: 'Decision log' },
+              ]}
+            />
+          </header>
+          <TabPanel id="record" k="sectors" value={recordTab}>
+            <Sectors bare data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />
+          </TabPanel>
+          <TabPanel id="record" k="detections" value={recordTab}>
+            <Detections bare data={data} selectedId={current?.id} onSelect={setSelId} filter={detFilter} setFilter={setDetFilter} />
+          </TabPanel>
+          <TabPanel id="record" k="log" value={recordTab}>
+            <Timeline bare events={data.events} />
+          </TabPanel>
+        </section>
+        <section className="card" id="insights" tabIndex={-1} aria-labelledby="insights-h">
+          <header>
+            <h2 id="insights-h">Insights</h2>
+            <span className="spacer" />
+            <Tabs
+              id="insights"
+              label="Insights"
+              value={insights}
+              onChange={setInsightsTab}
+              tabs={[...(score ? [{ key: 'score', label: 'Training score' }] : []), { key: 'strategy', label: 'Does re-ranking help?' }]}
+            />
+          </header>
+          {score && (
+            <TabPanel id="insights" k="score" value={insights}>
+              <Scorecard bare score={score} onSelect={setSelId} />
+            </TabPanel>
+          )}
+          <TabPanel id="insights" k="strategy" value={insights}>
+            <StrategyCard bare />
+          </TabPanel>
+        </section>
       </div>
-      <Detections data={data} selectedId={current?.id} onSelect={setSelId} />
 
       <div className="footer-row">
         <span>Sightline reports how thoroughly each sector was searched (POD). It never declares an area empty.</span>
@@ -1003,66 +1173,32 @@ export default function App() {
   );
 }
 
-/** Time since the mission started, ticking each second; frozen at the moment the person was found. */
-function MissionClock({ startedAt, stoppedAt }) {
+/**
+ * How long the search has run, in the header: "Mission running 3 h 12 min", frozen at the find as
+ * "Found after 2 h 30 min" (the same minutes as the found banner). Sightline stores when the mission
+ * started, not when the person was last seen, so it says "mission running" rather than "missing for".
+ * Ticks every 30 seconds; not announced to screen readers on each tick.
+ */
+function MissionClock({ startedAt, found }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (stoppedAt) return undefined;
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    if (found) return undefined;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
-  }, [stoppedAt]);
+  }, [found]);
   if (!startedAt) return null;
-  const end = stoppedAt ? Date.parse(stoppedAt) : now;
-  const s = Math.max(0, Math.floor((end - Date.parse(startedAt)) / 1000));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const two = (v) => String(v).padStart(2, '0');
+  const minutes = found
+    ? found.minutesFromStart ?? (Date.parse(found.at) - Date.parse(startedAt)) / 60000
+    : Math.floor(Math.max(0, now - Date.parse(startedAt)) / 60000);
   return (
-    <span className={`clock${stoppedAt ? ' stopped' : ''}`} title={stoppedAt ? 'Time from mission start until the person was found' : 'Time since the mission started'}>
+    <span
+      className={`clock${found ? ' stopped' : ''}`}
+      aria-live="off"
+      title={found ? 'Time from mission start until the person was found' : `Time since the mission started (${new Date(startedAt).toLocaleString()})`}
+    >
       <i aria-hidden="true" />
-      <b className="mono">{h ? `${h}:${two(m)}:${two(s % 60)}` : `${two(m)}:${two(s % 60)}`}</b> {stoppedAt ? 'to find' : 'elapsed'}
+      {found ? 'Found after' : 'Mission running'} <b className="mono">{duration(minutes)}</b>
     </span>
-  );
-}
-
-/** POD from effort: track spacing and sweep width, Koopman's 1 - exp(-W/S), rounded down to a recordable value. */
-function EffortPod({ onRecord, disabled }) {
-  const [open, setOpen] = useState(false);
-  const [s, setS] = useState('');
-  const [w, setW] = useState('');
-  if (!open)
-    return (
-      <Btn kind="ghost" onClick={() => setOpen(true)} title="Work out POD from track spacing and sweep width">
-        From spacing…
-      </Btn>
-    );
-  let r = null;
-  try {
-    if (s && w) r = podFromEffort({ spacingM: s, sweepWidthM: w });
-  } catch {
-    r = null;
-  }
-  return (
-    <div className="effort">
-      <label>
-        Track spacing <input type="number" min="1" value={s} onChange={(e) => setS(e.target.value)} aria-label="Track spacing in metres" /> m
-      </label>
-      <label>
-        Sweep width <input type="number" min="1" value={w} onChange={(e) => setW(e.target.value)} aria-label="Sweep width in metres" /> m
-      </label>
-      {r && (
-        <span>
-          POD ≈ {pct(r.pod)}
-          {r.recordAs ? (
-            <>
-              {' '}
-              → <Btn disabled={disabled} onClick={() => onRecord(r.recordAs)}>Record {pct(r.recordAs)}</Btn>
-            </>
-          ) : (
-            ' (below 30%)'
-          )}
-        </span>
-      )}
-    </div>
   );
 }
