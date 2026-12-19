@@ -95,7 +95,7 @@ export default function TrackPod({ s, grid, free, busy, onRecord }) {
       )}
       {error && <span className="trackpod-error">{error}</span>}
       <span className="hint">
-        Credit goes cell by cell along the path walked (each cell: 1 − e<sup>−coverage</sup>), so ground the team did not reach keeps its chance. The file is read here and kept with the mission; nothing leaves Atlassian.
+        Credit goes cell by cell along the path walked (each cell: 1 − e<sup>−coverage</sup>), so ground the team did not reach keeps its chance. The file is read here and kept with the mission; it is not sent outside Atlassian.
       </span>
     </div>
   );

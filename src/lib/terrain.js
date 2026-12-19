@@ -1,0 +1,170 @@
+/**
+ * Terrain under a real mission's map: hillshade and elevation contours, from the public Terrain Tiles
+ * on AWS Open Data (Terrarium PNG encoding, the same tiles Mapzen published). The browser fetches only
+ * the few public tiles that cover the map square; nothing about the mission is sent with them, though
+ * the tile addresses do show which few-kilometre area is being viewed.
+ *
+ * Pure functions, no browser or Forge imports, so they are unit tested. The page (ui/src/terrain.js)
+ * fetches and decodes the tiles and hands their pixels to `sampleDem`.
+ *
+ * Elevation data: the tiles combine SRTM, USGS 3DEP/NED, GMTED, ETOPO1 and other sources; about 30 m
+ * resolution in most of the world, finer where national lidar exists. See TERRAIN_CREDIT.
+ */
+import { isoLines, joinLines, roundCorners } from './contours.js';
+
+export const TERRAIN_HOST = 'https://elevation-tiles-prod.s3.amazonaws.com';
+export const tileUrl = (z, x, y) => `${TERRAIN_HOST}/terrarium/${z}/${x}/${y}.png`;
+export const TERRAIN_CREDIT = 'Terrain: Terrain Tiles on AWS Open Data (Mapzen; SRTM, USGS 3DEP and others)';
+export const TILE = 256;
+const M_PER_DEG_LAT = 111320;
+const EARTH_M_PER_PX_Z0 = 156543.03392; // Web Mercator metres per pixel at the equator, zoom 0
+const MAX_ZOOM = 14; // the data is about 30 m in most places; zoom 14 is about 6-9 m a pixel
+const MAX_TILES = 9;
+
+/** Web Mercator tile coordinates (fractional) of a point at zoom z. */
+export function tileXY(lat, lon, z) {
+  const n = 2 ** z;
+  const x = ((lon + 180) / 360) * n;
+  const r = (lat * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+  return [x, y];
+}
+
+/** The map square's corners: north-west and south-east, from the grid. */
+export function squareBounds(grid) {
+  const sideM = grid.cellM * grid.cols;
+  const kx = M_PER_DEG_LAT * Math.cos((grid.originNW.lat * Math.PI) / 180);
+  return { n: grid.originNW.lat, w: grid.originNW.lon, s: grid.originNW.lat - (grid.cellM * grid.rows) / M_PER_DEG_LAT, e: grid.originNW.lon + sideM / kx, sideM };
+}
+
+/**
+ * The zoom whose pixels are about `size` across the map square (finer is wasted, coarser blurs), held
+ * at most MAX_ZOOM and lowered until the square needs at most MAX_TILES tiles.
+ */
+export function pickZoom(grid, size = 256) {
+  const b = squareBounds(grid);
+  const lat = (b.n + b.s) / 2;
+  let z = Math.min(MAX_ZOOM, Math.max(1, Math.ceil(Math.log2((EARTH_M_PER_PX_Z0 * Math.cos((lat * Math.PI) / 180)) / (b.sideM / size)))));
+  while (z > 1 && tilesFor(grid, z).length > MAX_TILES) z--;
+  return z;
+}
+
+/** The tiles at zoom z that cover the map square, north-west first. */
+export function tilesFor(grid, z) {
+  const b = squareBounds(grid);
+  const [x0, y0] = tileXY(b.n, b.w, z);
+  const [x1, y1] = tileXY(b.s, b.e, z);
+  const out = [];
+  for (let y = Math.floor(y0); y <= Math.floor(y1); y++) for (let x = Math.floor(x0); x <= Math.floor(x1); x++) out.push({ z, x, y });
+  return out;
+}
+
+/** Terrarium encoding: metres = R * 256 + G + B / 256 - 32768. */
+export const terrarium = (r, g, b) => r * 256 + g + b / 256 - 32768;
+
+/**
+ * Elevation in metres on a size x size raster over the map square (samples at pixel centres, rows
+ * north to south), bilinear between tile pixels. `tiles` maps "z/x/y" to RGBA pixels (TILE x TILE x 4);
+ * a sample whose tile is missing is NaN. Returns { dem, size, min, max, cellM }.
+ */
+export function sampleDem(grid, z, tiles, size = 256) {
+  const b = squareBounds(grid);
+  const dem = new Float32Array(size * size);
+  const at = (tx, ty) => {
+    // tx, ty: global pixel coordinates at zoom z
+    const kx = Math.floor(tx / TILE);
+    const ky = Math.floor(ty / TILE);
+    const px = tiles.get(`${z}/${kx}/${ky}`);
+    if (!px) return NaN;
+    const o = ((ty - ky * TILE) * TILE + (tx - kx * TILE)) * 4;
+    return terrarium(px[o], px[o + 1], px[o + 2]);
+  };
+  let min = Infinity;
+  let max = -Infinity;
+  for (let j = 0; j < size; j++) {
+    const lat = b.n - ((j + 0.5) / size) * (b.n - b.s);
+    for (let i = 0; i < size; i++) {
+      const lon = b.w + ((i + 0.5) / size) * (b.e - b.w);
+      const [fx, fy] = tileXY(lat, lon, z);
+      // Pixel centres sit at +0.5: interpolate between the four nearest.
+      const gx = fx * TILE - 0.5;
+      const gy = fy * TILE - 0.5;
+      const x0 = Math.floor(gx);
+      const y0 = Math.floor(gy);
+      const ux = gx - x0;
+      const uy = gy - y0;
+      const v = (at(x0, y0) * (1 - ux) + at(x0 + 1, y0) * ux) * (1 - uy) + (at(x0, y0 + 1) * (1 - ux) + at(x0 + 1, y0 + 1) * ux) * uy;
+      dem[j * size + i] = v;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  }
+  return { dem, size, min, max, cellM: b.sideM / size };
+}
+
+/**
+ * Hillshade (Horn's method): light from the north-west, 45 degrees up, as most topographic maps do.
+ * Returns 0 (facing away) .. 1 (facing the light) per sample; flat ground is about 0.71. Edge samples
+ * reuse their neighbour; NaN where the elevation is missing.
+ */
+export function hillshade(dem, size, cellM, { azimuthDeg = 315, altitudeDeg = 45, exaggeration = 1 } = {}) {
+  const out = new Float32Array(size * size);
+  const zen = ((90 - altitudeDeg) * Math.PI) / 180;
+  // Azimuth measured clockwise from north; in image space x runs east and y runs south.
+  const az = ((360 - azimuthDeg + 90) * Math.PI) / 180;
+  const e = (x, y) => dem[Math.min(size - 1, Math.max(0, y)) * size + Math.min(size - 1, Math.max(0, x))];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const a = e(x - 1, y - 1), b = e(x, y - 1), c = e(x + 1, y - 1);
+      const d = e(x - 1, y), f = e(x + 1, y);
+      const g = e(x - 1, y + 1), h = e(x, y + 1), i = e(x + 1, y + 1);
+      const dzdx = ((c + 2 * f + i) - (a + 2 * d + g)) / (8 * cellM);
+      const dzdy = ((g + 2 * h + i) - (a + 2 * b + c)) / (8 * cellM); // positive when the ground falls to the north
+      const slope = Math.atan(exaggeration * Math.hypot(dzdx, dzdy));
+      const aspect = Math.atan2(dzdy, -dzdx);
+      const v = Math.cos(zen) * Math.cos(slope) + Math.sin(zen) * Math.sin(slope) * Math.cos(az - aspect);
+      out[y * size + x] = Number.isNaN(v) ? NaN : Math.max(0, v);
+    }
+  }
+  return out;
+}
+
+/** A round contour interval giving about 6-14 lines across this relief. */
+export function contourInterval(min, max) {
+  const relief = max - min;
+  if (!(relief > 0)) return null;
+  for (const step of [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500]) if (relief / step <= 14) return step;
+  return 1000;
+}
+
+/**
+ * Elevation contour lines: one entry per level, { level, index, lines }, lines as polylines in map
+ * fractions (0..1 from the north-west corner), open at the map edge. Every fifth level is an index
+ * contour (drawn heavier and labelled), as on topographic maps. Lines shorter than 2% of the map are dropped.
+ */
+export function elevationContours({ dem, size, min, max }) {
+  const step = contourInterval(min, max);
+  if (!step) return { step: null, levels: [] };
+  const levels = [];
+  for (let level = Math.ceil(min / step) * step; level <= max; level += step) {
+    const lines = joinLines(isoLines(dem, size, size, level, { open: true }))
+      .filter((l) => pathLength(l) >= 0.02)
+      .map((l) => roundCorners(l, 1));
+    if (lines.length) levels.push({ level, index: Math.round(level / step) % 5 === 0, lines });
+  }
+  return { step, levels };
+}
+
+export function pathLength(line) {
+  let s = 0;
+  for (let k = 1; k < line.length; k++) s += Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]);
+  return s;
+}
+
+/** Elevation in metres at map fractions (fx, fy), nearest sample; null where unknown. */
+export function elevationAt({ dem, size }, fx, fy) {
+  const i = Math.min(size - 1, Math.max(0, Math.floor(fx * size)));
+  const j = Math.min(size - 1, Math.max(0, Math.floor(fy * size)));
+  const v = dem[j * size + i];
+  return Number.isNaN(v) ? null : v;
+}

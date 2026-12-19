@@ -646,6 +646,14 @@ permissions:
   content:
     scripts:
       - 'unsafe-eval'
+  # Terrain under a real mission's map: the page fetches the few public elevation tiles (Terrain Tiles
+  # on AWS Open Data) that cover the map square. Plain GET requests for public images; no Jira data,
+  # names or notes are sent. See PRIVACY.md.
+  external:
+    fetch:
+      client:
+        - address: 'https://elevation-tiles-prod.s3.amazonaws.com'
+          inScopeEUD: false
 app:
   rovo:
     tag: sightln

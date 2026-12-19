@@ -260,10 +260,13 @@ test("Insights > Does re-ranking help? on the training mission: 11 / 13 / 14 tea
   assert.ok(!CLEAR.test(r.note));
 });
 
-test("demo replay, shot 10: a Rovo agent with nineteen actions and no requests outside Atlassian", () => {
+test("demo replay, shot 10: a Rovo agent with nineteen actions; the only outside address is the public terrain tiles", () => {
   const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
   const agentActions = [.../\n      actions:\n((?:        - [\w-]+\n)+)/.exec(text)[1].matchAll(/- ([\w-]+)/g)];
   assert.equal(agentActions.length, 19);
   for (const mod of ["jira:projectPage:", "jira:issuePanel:", "rovo:agent:", "trigger:", "scheduledTrigger:"]) assert.ok(text.includes(`\n  ${mod}\n`), mod);
-  assert.ok(!/\n\s+external:/.test(text), "no external addresses declared");
+  // One outside address: public elevation tiles, fetched by the page, carrying no end-user data.
+  const addresses = [...text.matchAll(/- address: ['"]?([^'"\n]+)/g)].map((m) => m[1]);
+  assert.deepEqual(addresses, ["https://elevation-tiles-prod.s3.amazonaws.com"]);
+  assert.ok(!/\n\s+backend:/.test(text.split("external:")[1] ?? ""), "the backend fetches nothing outside Atlassian");
 });

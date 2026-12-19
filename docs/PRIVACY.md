@@ -1,6 +1,6 @@
 # Sightline for Jira: Privacy Policy
 
-Last updated: December 18, 2026
+Last updated: December 19, 2026
 
 Sightline for Jira ("the app") is a Forge app for Jira that helps a search team triage detections from aerial
 photos and plan which areas to search next. It is built and maintained by an independent developer (GitHub:
@@ -22,10 +22,17 @@ photos and plan which areas to search next. It is built and maintained by an ind
   it is shown; it is not stored.
 - The app does not copy Atlassian account IDs, names or email addresses to any system outside Atlassian.
 
-## Nothing leaves Atlassian
+## What leaves Atlassian: public terrain tiles only
 
-The app makes no network requests to any service outside Atlassian. It has no external backend. Training
-missions use sample photos bundled with the app.
+The app has no external backend, and no Jira data, account IDs, names, notes, photos or tracks are sent to
+any service outside Atlassian. Training missions use a map and sample photos bundled with the app.
+
+On a real mission, the page draws the terrain (hillshade and contour lines) under the search map. To do that
+your browser downloads the few public elevation images that cover the map square from Terrain Tiles on AWS
+Open Data (`elevation-tiles-prod.s3.amazonaws.com`, run by Amazon Web Services). These are plain requests
+for public files: nothing is sent with them, but the addresses of the files requested show which area of a
+few kilometres the map covers, and Amazon receives your browser's IP address as with any web request. The
+manifest declares this one address. If it cannot be reached, the map shows a plain grid instead.
 
 On a real mission, **Analyse a photo** runs a person detector on a photo the user chooses, inside their
 browser. The model and its runtime come from the app's own Forge bundle, and the photo is not uploaded

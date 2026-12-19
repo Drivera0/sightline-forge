@@ -4506,3 +4506,46 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 .contour-key { display: inline-flex; align-items: center; gap: 5px; margin-left: 14px; }
 .contour-key i { display: inline-block; width: 18px; border-top: 2px solid var(--text); }
 .contour-key i.dashed { border-top-style: dashed; margin-left: 6px; }
+
+/* Terrain under a real mission's map: hillshade as shadow and light over the plain background, and
+   contour lines in the brown of printed topographic maps, every fifth line heavier and labelled. */
+.map-wrap .plain.faint {
+  opacity: 0.08;
+}
+.map-wrap canvas.terrain-shade {
+  image-rendering: auto;
+}
+.map-wrap svg.topo {
+  pointer-events: none;
+}
+.map-wrap svg.topo path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.map-wrap svg.topo .topo-line {
+  stroke: rgba(138, 92, 46, 0.32);
+  stroke-width: 0.8px;
+}
+.map-wrap svg.topo .topo-index {
+  stroke: rgba(138, 92, 46, 0.55);
+  stroke-width: 1.4px;
+}
+.map-wrap svg.topo text.topo-label {
+  font-size: 15px;
+  font-weight: 600;
+  fill: rgba(120, 78, 36, 0.85);
+  stroke: var(--map-halo);
+  stroke-width: 4px;
+  paint-order: stroke;
+}
+html[data-color-mode='dark'] .map-wrap svg.topo .topo-line {
+  stroke: rgba(214, 178, 132, 0.2);
+}
+html[data-color-mode='dark'] .map-wrap svg.topo .topo-index {
+  stroke: rgba(214, 178, 132, 0.38);
+}
+html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
+  fill: rgba(222, 190, 148, 0.8);
+}

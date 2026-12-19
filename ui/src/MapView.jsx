@@ -13,6 +13,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords, segmentShapes, segmentAt, shortName } from './format.js';
 import { animate } from './motion.js';
 import { upsample, shareLevel, isoLines, joinLines, blur, ringArea, roundCorners } from '../../src/lib/contours.js';
+import { elevationAt, pathLength } from '../../src/lib/terrain.js';
+import { useTerrain, paintShade } from './terrain.js';
 
 /** Pixels per cell on the heat canvas: the cell grid is resampled smoothly to about 320 px a side. */
 const scaleFor = (grid) => Math.max(2, Math.min(10, Math.round(320 / Math.max(grid.cols, grid.rows))));
@@ -121,6 +123,38 @@ export default function MapView({
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
   const mode = useColorMode();
   const canvasRef = useRef(null);
+  // Real missions (no bundled basemap): hillshade and contour lines from public elevation tiles.
+  const terrain = useTerrain(grid, !basemap);
+  const shadeRef = useRef(null);
+  useEffect(() => {
+    const cv = shadeRef.current;
+    if (!cv || !terrain) return;
+    cv.width = terrain.size;
+    cv.height = terrain.size;
+    const ctx = cv.getContext('2d');
+    const img = ctx.createImageData(terrain.size, terrain.size);
+    paintShade(img, terrain.shade, mode);
+    ctx.putImageData(img, 0, 0);
+  }, [terrain, mode]);
+  // One label per index contour, at the middle of its longest line, kept off the map edge.
+  const topoLabels = useMemo(() => {
+    if (!terrain) return [];
+    const out = [];
+    for (const lv of terrain.contours.levels) {
+      if (!lv.index) continue;
+      const line = [...lv.lines].sort((a, b) => pathLength(b) - pathLength(a))[0];
+      const inside = line.filter(([x, y]) => x > 0.08 && x < 0.92 && y > 0.08 && y < 0.92);
+      if (inside.length < 3) continue;
+      const k = Math.floor(inside.length / 2);
+      const [x, y] = inside[k];
+      const [x2, y2] = inside[Math.min(inside.length - 1, k + 1)];
+      let deg = (Math.atan2(y2 - y, x2 - x) * 180) / Math.PI;
+      if (deg > 90) deg -= 180;
+      if (deg < -90) deg += 180;
+      out.push({ level: lv.level, x: x * 1000, y: y * 1000, deg });
+    }
+    return out;
+  }, [terrain]);
   const wrapRef = useRef(null);
   const [tip, setTip] = useState(null);
   const sectors = useMemo(() => Object.fromEntries(data.sectors.map((s) => [s.sector, s])), [data.sectors]);
@@ -232,9 +266,11 @@ export default function MapView({
   const onMove = (e) => {
     const [fx, fy, r] = fractions(e);
     if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return setTip(null);
-    const left = Math.min(e.clientX - r.left + 14, r.width - 200);
+    // Past the middle, the line sits to the left of the pointer, so it is never cut off at the edge.
+    const flip = fx > 0.5;
+    const left = flip ? e.clientX - r.left - 14 : Math.min(e.clientX - r.left + 14, r.width - 200);
     const top = Math.min(e.clientY - r.top + 14, r.height - 110);
-    setTip({ kind: 'sector', sector: hitAt(fx, fy), ...toLatLon(grid, fx, fy), left, top });
+    setTip({ kind: 'sector', sector: hitAt(fx, fy), ...toLatLon(grid, fx, fy), fx, fy, flip, left, top });
   };
   const onClick = (e) => {
     const [fx, fy] = fractions(e);
@@ -301,7 +337,20 @@ export default function MapView({
       role="group"
       aria-label="Search probability map. Click a sector, or Tab to the sectors and use the arrow keys, for its numbers and actions."
     >
-      {src ? <img className="base" src={src} alt="" draggable="false" /> : <div className="plain" />}
+      {src ? <img className="base" src={src} alt="" draggable="false" /> : <div className={terrain ? 'plain faint' : 'plain'} />}
+      {!src && terrain && <canvas ref={shadeRef} className="terrain-shade" aria-hidden="true" />}
+      {!src && terrain && (
+        <svg className="topo" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+          {terrain.contours.levels.map((lv) =>
+            lv.lines.map((l, k) => <path key={`${lv.level}-${k}`} className={lv.index ? 'topo-index' : 'topo-line'} d={'M' + l.map(([x, y]) => `${(x * 1000).toFixed(1)},${(y * 1000).toFixed(1)}`).join('L')} />),
+          )}
+          {topoLabels.map((t) => (
+            <text key={t.level} className="topo-label" x={t.x} y={t.y} transform={`rotate(${t.deg.toFixed(1)} ${t.x.toFixed(1)} ${t.y.toFixed(1)})`} textAnchor="middle" dominantBaseline="middle">
+              {Math.round(t.level)}
+            </text>
+          ))}
+        </svg>
+      )}
       <canvas ref={canvasRef} aria-hidden="true" />
       <svg viewBox="0 0 1000 1000" preserveAspectRatio="none">
         {lines.map((v) => (
@@ -629,9 +678,10 @@ export default function MapView({
       {picking && <div className="pick-banner">Click the map where it was seen or found</div>}
       {tip?.kind === 'sector' && sectors[tip.sector] && !picking && (
         // One plain line: "B3 · 11% chance · searched 40% · trail runs through it".
-        <div className="tip tip-line" style={{ left: tip.left, top: tip.top }} role="tooltip">
+        <div className="tip tip-line" style={{ left: tip.left, top: tip.top, transform: tip.flip ? 'translateX(-100%)' : undefined }} role="tooltip">
           <b>{tip.sector}</b> · {pct(sectors[tip.sector].poa)} chance · {sectors[tip.sector].coverage > 0 ? `searched ${pct(sectors[tip.sector].coverage)}` : 'not searched yet'}
           {features[tip.sector] ? ` · ${features[tip.sector]}` : ''}
+          {terrain && elevationAt(terrain, tip.fx, tip.fy) != null ? ` · elevation ${Math.round(elevationAt(terrain, tip.fx, tip.fy))} m` : ''}
           {sectors[tip.sector].assignment ? teamOutWords(sectors[tip.sector].assignment) : ''}
         </div>
       )}

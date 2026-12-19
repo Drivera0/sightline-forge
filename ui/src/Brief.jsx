@@ -5,6 +5,7 @@
  *   MapHelp         one "?" in the map header holding the legend and the "Why…?" answers,
  *   Credits         map and photo credits folded into one line under the map, with the source code link.
  */
+import { TERRAIN_CREDIT } from '../../src/lib/terrain.js';
 import React, { useEffect, useState } from 'react';
 import Popover from './Popover.jsx';
 import { Btn } from './panels.jsx';
@@ -244,7 +245,7 @@ export function Credits({ data }) {
   return (
     <div className={`credits${open ? ' open' : ''}`}>
       <button type="button" className="credits-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {data.map.basemap ? 'Map © OpenStreetMap contributors, Protomaps' : 'Credits'}
+        {data.map.basemap ? 'Map © OpenStreetMap contributors, Protomaps' : 'Terrain: AWS Terrain Tiles (Mapzen)'}
         {data.attribution ? <span aria-hidden="true"> · photo credits {open ? '▾' : '▸'}</span> : null}
       </button>
       {' · '}
@@ -253,6 +254,7 @@ export function Credits({ data }) {
       </a>
       <p className="credits-full">
         {data.map.basemap && <>Basemap © OpenStreetMap contributors, Protomaps. </>}
+        {!data.map.basemap && <>{TERRAIN_CREDIT}; the page fetches only the public tiles covering this map. </>}
         {data.attribution ? <>{data.attribution} </> : null}
         Sightline for Jira is free software under the GNU AGPL v3 or later. The person detector model is derived from
         the Sightline detector v2 weights (YOLO11s trained with Ultralytics on HERIDAL, CC BY 3.0), AGPL-3.0. The sample photo in Analyse a photo is HERIDAL

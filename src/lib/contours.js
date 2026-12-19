@@ -136,21 +136,26 @@ export function shareLevel(p, share) {
  * The line where a W x H field (samples at pixel centres) crosses level t, by marching squares with
  * linear interpolation along each square's edges. Returns line pieces [[x1, y1, x2, y2], ...] in
  * fractions of the map (0..1 from the north-west corner). The field is treated as 0 outside the map,
- * so a region touching the edge is closed along it.
+ * so a region touching the edge is closed along it. With `open`, only squares inside the map are
+ * traced, so lines end at the edge (elevation contours); squares with a missing (NaN) corner are skipped.
  */
-export function isoLines(field, W, H, t) {
+export function isoLines(field, W, H, t, { open = false } = {}) {
   const v = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : field[y * W + x]);
   const out = [];
   // Square corners at sample (x, y) .. (x+1, y+1); position of sample x is (x + 0.5) / W.
   const px = (x) => (x + 0.5) / W;
   const py = (y) => (y + 0.5) / H;
   const lerp = (a, b) => (a === b ? 0.5 : (t - a) / (b - a));
-  for (let y = -1; y < H; y++) {
-    for (let x = -1; x < W; x++) {
+  const from = open ? 0 : -1;
+  const lastY = open ? H - 1 : H;
+  const lastX = open ? W - 1 : W;
+  for (let y = from; y < lastY; y++) {
+    for (let x = from; x < lastX; x++) {
       const a = v(x, y); // top left
       const b = v(x + 1, y); // top right
       const c = v(x + 1, y + 1); // bottom right
       const d = v(x, y + 1); // bottom left
+      if (Number.isNaN(a + b + c + d)) continue;
       const k = (a >= t ? 8 : 0) | (b >= t ? 4 : 0) | (c >= t ? 2 : 0) | (d >= t ? 1 : 0);
       if (k === 0 || k === 15) continue;
       const top = () => [px(x) + lerp(a, b) / W, py(y)];

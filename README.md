@@ -514,9 +514,13 @@ site admin, and Reset. The unit tests cover their backend logic.
 
 ## Privacy and security
 
-- The app makes no network requests outside Atlassian. The manifest declares no `permissions.external`
-  addresses; its only outside URL is the issue panel icon on developer.atlassian.com (Atlassian). The
-  **Source code (AGPL-3.0)** link in the credits line opens github.com in a new tab only when clicked.
+- No Jira data leaves Atlassian. The one outside address the manifest declares
+  (`permissions.external.fetch.client`, marked `inScopeEUD: false`) is the public Terrain Tiles bucket on
+  AWS Open Data: on a real mission the page downloads the few elevation images covering the map square to
+  draw hillshade and contour lines. Nothing is sent with those requests, though the tile addresses show
+  which few-kilometre area the map covers. Training missions fetch nothing. The other outside URLs are the
+  issue panel icon on developer.atlassian.com (Atlassian) and the **Source code (AGPL-3.0)** link, which
+  opens github.com in a new tab only when clicked.
 - **Analyse a photo** reads the chosen photo inside the browser. The model and its runtime are files in
   the app's own Forge bundle; the photo is not sent anywhere. Only when the person adds hits does the
   page send the file name, the photo's size in pixels, one position, the scores and the pixel boxes to
