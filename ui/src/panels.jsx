@@ -1484,7 +1484,7 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
  * The quick start strip: progress, and the one next step as a button that scrolls to its control and
  * highlights it for a moment (`onGo(step.go)`). The full list is one click away.
  */
-export function Goals({ qs, onHide, onGo }) {
+export function Goals({ qs, onHide, onGo, focus, onFocus }) {
   const [open, setOpen] = useState(false);
   if (!qs.active) return null;
   const { steps, next, doneCount } = qs;
@@ -1506,6 +1506,20 @@ export function Goals({ qs, onHide, onGo }) {
           {step.hint}
         </span>
         <span className="spacer" />
+        {onFocus && (
+          <button
+            type="button"
+            className="qs-hide qs-focus"
+            onClick={onFocus}
+            title={
+              focus
+                ? 'Focus is on: the panel for this step is outlined and the rest are dimmed (still clickable). Show every panel at full strength.'
+                : 'Outline the panel for this step and dim the rest. Dimmed panels stay clickable.'
+            }
+          >
+            {focus ? 'Show everything' : 'Focus'}
+          </button>
+        )}
         <button type="button" className="qs-hide" aria-expanded={open} aria-controls="qs-body" onClick={() => setOpen((o) => !o)}>
           {open ? 'Hide steps' : 'All steps'}
         </button>

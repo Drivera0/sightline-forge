@@ -4,7 +4,7 @@
  * the left, the map with the timeline under it in the centre, what needs a decision on the right.
  * Narrower: the map, then the decision rail, then the full record, stacked.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { call, seedCrop, crop } from './api.js';
 import { pct, coord, ago, duration, needsNow, mapMovedText } from './format.js';
 import { missionGeoJSON } from './geojson.js';
@@ -44,6 +44,7 @@ import GeoJsonImport from './GeoJsonImport.jsx';
 import { WhoCanGoFold, useWhoCanGo } from './WhoCanGo.jsx';
 import AskCoordinator from './AskCoordinator.jsx';
 import { reducedMotion } from './motion.js';
+import { applyFocus, focusLabel, readFocusOn, writeFocusOn, readLoopShown, writeLoopShown } from './focus.js';
 
 let toastId = 0;
 
@@ -143,6 +144,8 @@ export default function App() {
   const [detFilter, setDetFilter] = useState('all'); // filter in Mission record > Detections and reports
   // While the quick start leads, secondary panels start folded so the first screen stays calm.
   const [qsHidden, setQsHidden] = useState(readQuickStartHidden);
+  // Focus mode: while the quick start leads, dim the panels the current step does not need (focus.js).
+  const [focusOn, setFocusOn] = useState(readFocusOn);
   const [recordAll, setRecordAll] = useState(false); // Mission record: show every tab while the quick start leads
   const [insightsOpen, setInsightsOpen] = useState(false); // Insights unfolded while the quick start leads
   const [openPlan, setOpenPlan] = useState(0); // bumped to open Plan several teams from the quick start
@@ -401,6 +404,38 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Focus mode. The render below fills focusNow (the step to focus, or null) after the early returns, so
+  // these hooks stay above them; every render starts from null so a page without the console has no marks.
+  const focusNow = useRef(null);
+  focusNow.current = null;
+  const revealed = useRef(new Set()); // panels the user opened by clicking or tabbing into them, for this step
+  const focusGo = useRef(null);
+  const qsWas = useRef(null);
+  useLayoutEffect(() => {
+    const f = focusNow.current;
+    const go = f?.go ?? null;
+    if (go !== focusGo.current) revealed.current = new Set();
+    focusGo.current = go;
+    applyFocus(go, f?.label, revealed.current);
+  });
+  useEffect(() => {
+    const now = focusNow.current?.qs ?? null;
+    const was = qsWas.current;
+    qsWas.current = now;
+    // The quick start just finished here: Focus mode has nothing left to point at, so say so once.
+    if (was?.active && now && !now.active && now.finished && !readLoopShown()) {
+      writeLoopShown();
+      toast("You've seen the core loop: review, assign, record a search result, plan, mark found, report. Focus mode is off and every panel is open.");
+    }
+  });
+  /** A click or Tab into a dimmed panel reveals it (the click itself still does its job). */
+  const onReveal = (e) => {
+    const el = e.target?.closest?.('[data-focus="dim"]');
+    if (!el) return;
+    if (el.id) revealed.current.add(el.id);
+    el.removeAttribute('data-focus');
+  };
+
   const assign = (sector) =>
     run(`assign-${sector}`, async () => {
       setPlan(null);
@@ -619,6 +654,8 @@ export default function App() {
   const insights = insightsTab ?? (score ? 'score' : 'strategy');
   const busyMenu = ['handover', 'aar', 'reset'].includes(busy);
   const qs = quickStart(data, { wroteReport, planned: tried.plan, askedTodo: tried.todo, hidden: qsHidden });
+  const focusing = qs.active && focusOn;
+  focusNow.current = { go: focusing ? qs.steps[qs.next].go : null, label: focusing ? focusLabel(qs) : null, qs };
   const calm = qs.active; // fold Insights, the extra Mission record tabs and the shift plan details
   const showInsights = !calm || insightsOpen || insightsTab !== null;
   // Console layout: the record sits under the map as a compact log strip, every tab shown, log first.
@@ -1054,7 +1091,7 @@ export default function App() {
         );
 
   return (
-    <div className={`page${wide ? ' wide' : ''}`} ref={setRootEl}>
+    <div className={`page${wide ? ' wide' : ''}${focusing ? ' focusing' : ''}`} ref={setRootEl} onClickCapture={onReveal} onFocusCapture={onReveal}>
       <header className="topbar">
         <div className="brand">
           <Logo />
@@ -1112,6 +1149,11 @@ export default function App() {
       <Goals
         qs={qs}
         onGo={goTo}
+        focus={focusOn}
+        onFocus={() => {
+          writeFocusOn(!focusOn);
+          setFocusOn(!focusOn);
+        }}
         onHide={() => {
           writeQuickStartHidden();
           setQsHidden(true);

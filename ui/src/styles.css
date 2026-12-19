@@ -3592,3 +3592,70 @@ html[data-color-mode='dark'] .menu button.danger {
 .legend .scenario-key.drainage {
   border-top: 2.5px dashed #1d6fd6;
 }
+
+/* ---------- Focus mode (focus.js): the quick start step's panel outlined and labelled, the rest dimmed ----------
+   Dimmed panels keep working: no pointer-events or inert, a hover lifts them and a click or Tab reveals them.
+   Colours are the ADS discovery tokens (the onboarding colour), so they follow Jira's light and dark themes. */
+:root {
+  --guide: var(--ds-border-discovery, #8270db);
+  --guide-bg: var(--ds-background-discovery-bold, #6e5dc6);
+  --guide-on: var(--ds-text-inverse, #ffffff);
+}
+html[data-color-mode='dark'] {
+  --guide: var(--ds-border-discovery, #9f8fef);
+  --guide-bg: var(--ds-background-discovery-bold, #8f7ee7);
+  --guide-on: var(--ds-text-inverse, #1d2125);
+}
+.page [data-focus='dim'] {
+  opacity: 0.5;
+  transition: opacity 0.2s ease;
+}
+html[data-color-mode='dark'] .page [data-focus='dim'] {
+  opacity: 0.6;
+}
+.page [data-focus='dim']:hover,
+.page [data-focus='dim']:focus-within {
+  opacity: 0.85;
+}
+.page [data-focus='on'] {
+  position: relative;
+  border-color: var(--guide);
+  box-shadow: 0 0 0 1px var(--guide), 0 0 0 5px color-mix(in srgb, var(--guide) 18%, transparent);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.page [data-focus='on']::before {
+  content: attr(data-focus-label);
+  position: absolute;
+  top: -10px;
+  left: 12px;
+  z-index: 3;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--guide-bg);
+  color: var(--guide-on);
+  font-size: 11.5px;
+  line-height: 18px;
+  font-weight: var(--w-semibold);
+  pointer-events: none;
+}
+.qs-focus {
+  color: var(--text-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .page [data-focus='dim'],
+  .page [data-focus='on'] {
+    transition: none;
+  }
+}
+@media print {
+  .page [data-focus='dim'] {
+    opacity: 1;
+  }
+  .page [data-focus='on']::before {
+    content: none;
+  }
+}
