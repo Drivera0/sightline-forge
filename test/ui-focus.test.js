@@ -35,7 +35,12 @@ test("a panel the user revealed is not dimmed again", () => {
 test("the report step dims the panels and outlines the found banner when it is there", () => {
   const p = focusPlan("report", (sel) => sel === ".page > section.found" || wide.has(sel));
   assert.equal(p.primary, ".page > section.found");
-  assert.equal(p.dim.length, FOCUS_PANELS.length);
+  assert.equal(p.dim.length, FOCUS_PANELS.length - 1);
+  assert.ok(!p.dim.includes("map-card"), "the map is never dimmed");
+});
+
+test("no step ever dims the map", () => {
+  for (const go of [...Object.keys(FOCUS_ZONES), "ask"]) assert.ok(!focusPlan(go, on(wide)).dim.includes("map-card"), go);
 });
 
 test("the label names the step and its place in the guide", () => {

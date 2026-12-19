@@ -25,6 +25,9 @@ export const FOCUS_ZONES = {
   report: ['.page > section.found'],
 };
 
+/** The map is the main picture of the page: it stays at full strength in every step. */
+export const NEVER_DIM = 'map-card';
+
 /**
  * What Focus mode does for one step: `primary` (the panel to outline, or null), `keep` (panels left
  * as they are) and `dim` (the rest). `present(sel)` says whether a panel is on the page; `revealed`
@@ -34,7 +37,7 @@ export function focusPlan(go, present, revealed = new Set()) {
   const zone = (FOCUS_ZONES[go] ?? []).filter(present);
   const primary = zone[0] ?? null;
   const keep = new Set(zone.slice(1));
-  const dim = FOCUS_PANELS.filter((id) => present(id) && !zone.includes(id) && !revealed.has(id));
+  const dim = FOCUS_PANELS.filter((id) => id !== NEVER_DIM && present(id) && !zone.includes(id) && !revealed.has(id));
   return { primary, keep: [...keep], dim };
 }
 

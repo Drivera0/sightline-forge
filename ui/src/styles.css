@@ -814,7 +814,6 @@ html[data-color-mode='dark'] .map-wrap canvas {
   height: 100%;
   object-fit: cover;
   display: block;
-  animation: fade 0.2s;
 }
 .photo-credit {
   position: absolute;
@@ -1251,9 +1250,10 @@ html[data-color-mode='dark'] .hero .art img {
   cursor: pointer;
   padding: 0 2px;
 }
+/* Movement only, never a fade: when a Jira iframe throttles animations a card can sit on the first
+   frame for a long time, and an opacity-0 first frame left whole cards (the map among them) black. */
 @keyframes rise {
   from {
-    opacity: 0;
     transform: translateY(8px);
   }
 }
@@ -1684,7 +1684,6 @@ abbr[title] {
 }
 @keyframes slide-in {
   from {
-    opacity: 0;
     transform: translateX(14px);
   }
 }
@@ -1694,7 +1693,6 @@ abbr[title] {
 }
 @keyframes swap-in {
   from {
-    opacity: 0;
     transform: translateY(4px);
   }
 }
@@ -3625,21 +3623,18 @@ html[data-color-mode='dark'] {
   --guide-bg: var(--ds-background-discovery-bold, #8f7ee7);
   --guide-on: var(--ds-text-inverse, #1d2125);
 }
-/* Dimmed panels stay readable: a light fade plus less colour, so the highlighted panel still leads.
-   Dark mode fades less, since a dark card over the dark page nearly vanished at 0.6. */
+/* Dimmed panels stay readable: one static fade, nothing else. No filter (a filter on a card that holds
+   the map canvas rendered near-black in Jira dark mode), no overlay and no transition into the dimmed
+   state, so no intermediate frame is ever darker than the end state. Hover or focus restores it. */
 .page [data-focus='dim'] {
-  opacity: 0.65;
-  filter: saturate(0.6);
-  transition: opacity 0.2s ease, filter 0.2s ease;
+  opacity: 0.75;
 }
 html[data-color-mode='dark'] .page [data-focus='dim'] {
-  opacity: 0.78;
-  filter: saturate(0.55) brightness(0.92);
+  opacity: 0.8;
 }
 .page [data-focus='dim']:hover,
 .page [data-focus='dim']:focus-within {
-  opacity: 0.95;
-  filter: none;
+  opacity: 1;
 }
 .page [data-focus='on'] {
   position: relative;
@@ -3670,7 +3665,6 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   color: var(--text-2);
 }
 @media (prefers-reduced-motion: reduce) {
-  .page [data-focus='dim'],
   .page [data-focus='on'] {
     transition: none;
   }
@@ -3817,7 +3811,6 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 }
 @keyframes unlocked-in {
   from {
-    opacity: 0;
     transform: translateY(10px) scale(0.98);
   }
 }

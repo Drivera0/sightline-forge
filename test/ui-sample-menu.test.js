@@ -48,9 +48,16 @@ test("the More menu and dialogs never start invisible (a paused animation must n
   assert.doesNotMatch(rule(".scrim"), /animation:/);
 });
 
+test("cards settle in by movement only: the rise animation never fades from opacity 0", () => {
+  assert.doesNotMatch(keyframes("rise"), /opacity/);
+});
+
 test("Focus mode dims panels lightly enough to read, in both themes", () => {
   const light = Number(rule(".page [data-focus='dim']").match(/opacity:\s*([\d.]+)/)[1]);
   const dark = Number(rule("html[data-color-mode='dark'] .page [data-focus='dim']").match(/opacity:\s*([\d.]+)/)[1]);
   assert.ok(light >= 0.6 && light < 1, `light ${light}`);
-  assert.ok(dark >= 0.7 && dark < 1, `dark ${dark}`);
+  assert.ok(dark >= 0.75 && dark < 1, `dark ${dark}`);
+  for (const sel of [".page [data-focus='dim']", "html[data-color-mode='dark'] .page [data-focus='dim']"]) {
+    assert.doesNotMatch(rule(sel), /filter|transition|animation/, `${sel} is a static opacity only`);
+  }
 });
