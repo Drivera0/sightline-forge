@@ -74,7 +74,8 @@ Do these before step 5 (Person found ends the search), or after a reset and a fr
 numbers depend on what you did before, so none is given.
 
 - **Plan several teams.** In **Where to search next**, open **Plan several teams**, keep **3**, click
-  **Plan 3 teams**, then **Assign all 3**. Each pick assumes the teams before it find nobody; sectors
+  **Plan 3 teams**, then **Assign all 3**. Each pick assumes the teams before it find nobody, and shows
+  the chance the person is there now and the chance they are there if earlier teams find nobody; sectors
   with a team out are skipped. In Rovo, "I have three teams, where should they go?" gives the same
   plan; Rovo asks for approval before it creates the assignments.
 - **Who can go.** Open **Who can go** in **Where to search next**, or ask the agent "Who can go?". The
@@ -135,7 +136,7 @@ this app.
 | Field reports | Sightings and clues become issues, placed by clicking the map or typing coordinates. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
 | Assignments | "Search sector B2" is a Jira task assigned to its creator, moved to in progress, and linked to the undecided detections and reports in its sector (up to 10). Its description is a team briefing in the fields of an ICS 204 assignment list. Recording the team's POD (30, 50, 70 or 90%) updates the map and moves the issue to done. If someone drags it to Done in Jira, Sightline comments, marks the team as back and asks for the POD; the map waits for the POD. A sector can be searched again. |
 | POD from effort | **From spacing…** takes track spacing and an effective sweep width in metres and gives coverage POD = 1 − e^(−W/S) (Koopman's random-search formula), held at the 95% cap: 20 m spacing with a 25 m sweep width is 71.3%. With a team estimate as well, the map uses the lower and both are kept: "Team estimate 70% · coverage says 71.3% (sweep 25 m, spacing 20 m) · map uses 70%". The sweep width is the team's estimate; Sightline never guesses it. |
-| Recommendations and plans | **Where to search next** ranks sectors by probability of success (POS = POA × team POD, team POD 60%) and shows the top sector with two alternatives. Confirmed people and credible leads come first until a team has searched there. **Plan N teams** (2 to 4) picks the best sector, assumes that team finds nobody, re-ranks and picks again; **Assign all N** creates the assignments. |
+| Recommendations and plans | **Where to search next** ranks sectors by probability of success (POS = POA × team POD, team POD 60%) and shows the top sector with two alternatives. Confirmed people and credible leads come first until a team has searched there. **Plan N teams** (2 to 4) picks the best sector, assumes that team finds nobody, re-ranks and picks again; each pick shows its chance here now and its chance here if earlier teams find nobody. **Assign all N** creates the assignments. |
 | Field reports by comment | Forge panels do not show in the Jira mobile app, but comments do. On an assignment issue: "POD 70" (or "searched 70%"), "spacing 20 sweep 25", both together, "clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen"; on other issues the line starts with "sightline" or "#sl". Sightline records it as that person and answers with one comment. Only someone with Create issues and Transition issues can record; comments on an earlier mission's issues are refused; a comment delivered twice is recorded once; comments by apps are ignored; a POD other than 30, 50, 70 or 90 gets help, never a rounded value. |
 | Field reports in plain words | A comment with no command is read by Claude through the Forge LLMs `llm` module (the app picks the cheapest active Haiku in Forge's model list). Sightline records nothing yet: it replies "Sightline read this as: ... Reply "confirm" to record it". A "confirm" from someone who may change the mission records it through the same code as the commands. A number not written in the comment is dropped. A comment never marks the person found. At most one model call per issue per minute; a reading expires after 6 hours. If the model fails or is out of quota, a comment that reads like a report (a report word and a number) gets one reply saying it could not be read, nothing was recorded, and how to write it as a command; any other comment is left alone. |
 | Probability map | A pre-rendered basemap (training) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, sector lines, detections, reports, the last known point, distance rings, a scale bar and a north arrow. Layers: **Where they may be** and **What was searched**. |
@@ -170,7 +171,7 @@ on the Sightline page. Every action is also run by the permission and wording ch
 | `get-detections` | Detections and field reports, filterable by decision, with confidence, sector, location, and distance and direction from the last known point. Can put first the pending photos whose Not a person call would lower their sector's chance the most. | Read | None | **Review** card and **Detections and reports** table | `impact` |
 | `get-probability-map` | Every sector's POA and cumulative POD, most likely first, with any open assignment and the probability outside the map. | Read | None | **Search map** and **Sectors** table | `agent-eval` |
 | `propose-assignment` | The best next sector for a team of a given POD (default 60%), with the reason in numbers and two alternatives. | Read | None | **Where to search next** | `agent-eval`, `mission` |
-| `plan-teams` | Where to send 1 to 6 teams at once: each sector's POA, POD so far, that team's chance of a find and the plan's running total. Creates nothing. | Read | None. The prompt tells the agent to offer the assignments and create them only if the user agrees. | **Plan N teams** (2 to 4) | `agent-eval`, `mission`, `plan`, `demo-replay` |
+| `plan-teams` | Where to send 1 to 6 teams at once: for each pick, the chance here now, the chance here if earlier teams find nobody, POD so far, that team's chance of a find and the plan's running total. Creates nothing. | Read | None. The prompt tells the agent to offer the assignments and create them only if the user agrees. | **Plan N teams** (2 to 4) | `agent-eval`, `mission`, `plan`, `demo-replay` |
 | `plan-shift` | Plans the next shift in one read, composing the other reads: the three pending detections or reports whose decision would move the map most, where to send 1 to 6 teams (default 3) with a radio briefing for each sector, teams back and needing a POD, and a numbered list of the writes to approve (`create-assignment` with its sector, never a decision). Writes nothing. | Read | None. The prompt tells the agent to present the plan, then ask before each listed write and run them one at a time. | **Plan the shift** in **Plan several teams**, with **Assign all N** | `plan-shift`, `agent-eval` |
 | `create-assignment` | Creates the assignment issue for one sector, assigned to the user or to a person named from `get-available-searchers`. For another person the agent passes the name with the account id, so Rovo's approval card shows the assignee's name as well as the account id (Rovo sets the order of the inputs on the card); a name that does not match that account in Jira is refused. | Write (`CREATE`) | Rovo approval card | **Assign a team** (sector panel), **Assign a team to** (top sector), **Assign all N** | `agent-eval`, `mission`, `accountability` |
 | `mark-person-found` | Records that the person was found, from a detection, a report or a sector. Ends the search and comments on the detection's issue. | Write (`UPDATE`) | Rovo approval card. The prompt tells the agent to ask where first if the user did not say. | **Person found**, then **Mark person found** | `agent-eval`, `mission`, `accountability` |
@@ -330,8 +331,9 @@ client. The unit tests cover their backend logic.
 - A dismissed photo detection credits nearby cells at a review POD of 0.9, which assumes a careful
   reviewer on a sharp photo. Under trees or in poor light a real review is worth less.
 - The training drone sweep's POD (0.864 × coverage) is optimistic; see the search model.
-- POD values are estimates entered by people. The starting map is a simple distance falloff, not a
-  lost-person-behaviour model by subject category. Recommendations assume a team POD of 60%.
+- POD values are estimates entered by people. The map is a fixed square grid (40 × 40 cells in 16 equal
+  sectors) with a starting map that falls off with distance, not terrain-bounded search segments or
+  lost-person-behaviour statistics by subject category. Recommendations assume a team POD of 60%.
 - Plain-words field reports depend on Forge LLMs. A model can misread a comment, which is why nothing
   is recorded until a person replies "confirm".
 - One mission per project at a time. Once the person is marked found, the search cannot be reopened.
@@ -349,7 +351,8 @@ client. The unit tests cover their backend logic.
 
 ## Built during Codegeist 2026
 
-Everything in this repository was written during the submission period, starting Dec 18, 2026. It builds on
+Everything in this repository was written during the submission period, starting Dec 18, 2026, with AI
+coding assistance (Claude Code) directed and reviewed by the author; every commit dates from this build. It builds on
 the separate [Sightline](https://github.com/Drivera0/sightline) project (tag `codegeist-start`) for the
 training data and the basemap images only: no code was copied. See [PROVENANCE.md](PROVENANCE.md) for
 exactly what was reused and under which licence. HERIDAL photos: CC BY 3.0. Basemap data:
