@@ -1570,8 +1570,10 @@ function lastSeenWords(mission, now = Date.now()) {
   const tenths = mission.geo?.walk?.tenths;
   let reach = '';
   if (Array.isArray(tenths) && tenths.length) {
-    const inside = tenths.filter((t) => t != null && t >= 0 && t / 10 <= min).length;
-    const pct = Math.round((inside / tenths.length) * 100);
+    // Of the ground that can be walked to at all (cells with no route are left out of both counts).
+    const known = tenths.filter((t) => t != null && t >= 0);
+    const inside = known.filter((t) => t / 10 <= min).length;
+    const pct = known.length ? Math.round((inside / known.length) * 100) : 0;
     reach =
       pct >= 100
         ? ' On foot over this terrain, all of the map is within reach in that time.'
@@ -1767,9 +1769,12 @@ export async function sectorMiddle(projectKey, sectorText) {
 }
 
 /** At most 80 characters, cut at a word and marked when cut. */
-function shortTitle(s) {
-  if (s.length <= 80) return s;
-  const cut = s.slice(0, 79);
+function shortTitle(text) {
+  // One line (a Jira title takes no line breaks), cut by whole characters so an emoji is never split.
+  const chars = Array.from(String(text).replace(/\s+/g, ' ').trim());
+  const s = chars.join('');
+  if (chars.length <= 80) return s;
+  const cut = chars.slice(0, 79).join('');
   const at = cut.lastIndexOf(' ');
   return `${(at > 40 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, '')}…`;
 }

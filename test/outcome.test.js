@@ -131,3 +131,16 @@ test("topOrderChance: each search goes where it adds the most, and it is never b
   }
   assert.equal(topOrderChance(prior, [], [0.5]), 0);
 });
+
+test("the high yardstick is never below the teams' own score (weak search first, strong search second)", async () => {
+  const { searchOutcome, topOrderChance } = await import("../src/lib/outcome.js");
+  const sectorPrior = { A1: 0.5, A2: 0.4 };
+  const labels = ["A1", "A2"];
+  // Order of the PODs does not matter: the strongest goes to the best sector.
+  assert.ok(Math.abs(topOrderChance(sectorPrior, labels, [0.3, 0.9], 0.95) - (0.45 + 0.12)) < 1e-9);
+  assert.equal(topOrderChance(sectorPrior, labels, [0.3, 0.9], 0.95), topOrderChance(sectorPrior, labels, [0.9, 0.3], 0.95));
+  const prior = Float64Array.from([0.5, 0.4]);
+  const o = searchOutcome({ prior, sectorPrior, labels, podCap: 0.95, searches: [{ sector: "A2", pod: 0.3, cells: [[1, 0.3]] }, { sector: "A1", pod: 0.9, cells: [[0, 0.9]] }] });
+  assert.ok(o.topChance >= o.teamChance - 1e-12, `${o.topChance} < ${o.teamChance}`);
+  assert.ok(o.topChance >= o.gridChance - 1e-12);
+});

@@ -974,7 +974,8 @@ export default function App() {
                   {(() => {
                     const ago = reach.minutes >= 60 ? `${Math.floor(reach.minutes / 60)} h ${reach.minutes % 60} min` : `${reach.minutes} min`;
                     if (reach.drawn) return `furthest on foot since last seen ${ago} ago (${Math.round(reach.share * 100)}% of the map)`;
-                    return reach.share >= 0.995 ? `all of the map is within a walk since last seen ${ago} ago` : `last seen ${ago} ago: still close to the last known point on foot`;
+                    if (reach.share >= 0.995) return `all of the map is within a walk since last seen ${ago} ago`;
+                    return reach.share <= 0.05 ? `last seen ${ago} ago: still close to the last known point on foot` : `${Math.round(reach.share * 100)}% of the map is within a walk since last seen ${ago} ago`;
                   })()}
                 </span>
               )}

@@ -209,3 +209,24 @@ test("the decision log records each change of the starting map, with who made it
   assert.ok(what.includes("Starting map set back to straight-line distance"));
   assert.ok((await mission.getMission("TL1")).events.filter((e) => /Starting map/.test(e.what)).every((e) => e.by === "u1"));
 });
+
+test("walkReach counts only ground that can be walked to, so small unreachable patches never hold the share down", async () => {
+  const { walkReach } = await import("../src/lib/terrain.js");
+  const size = 64;
+  const minutes = new Float64Array(size * size);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) minutes[j * size + i] = i % 9 === 0 && j % 9 === 0 ? Infinity : Math.hypot(i - 32, j - 32);
+  const r = walkReach({ minutes }, size, 10000);
+  assert.equal(r.share, 1);
+  assert.equal(r.lines.length, 0);
+});
+
+test("a sighting title is one line and never splits an emoji", async () => {
+  const site = install("TT1");
+  await mission.startLive("TT1", "u1", { name: "Overdue hiker", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 });
+  const note = "Glove\nfound by the creek " + "🧤".repeat(90);
+  const r = await mission.reportSighting("TT1", "u1", { kind: "clue", lat: 49.37, lon: -122.945, note });
+  const title = site.issues.get(r.issueKey).summary;
+  assert.doesNotMatch(title, /\n/);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(title.replace(/…$/, "")), "no lone surrogate before the ellipsis");
+  assert.ok(title.isWellFormed ? title.isWellFormed() : true);
+});

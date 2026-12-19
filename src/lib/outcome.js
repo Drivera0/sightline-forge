@@ -38,7 +38,8 @@ export function topOrderChance(sectorPrior, labels, pods, podCap = 1) {
   if (!labels.length) return 0;
   const missed = Object.fromEntries(labels.map((l) => [l, 1]));
   const after = (l, pod) => Math.max(1 - podCap, missed[l] * (1 - pod));
-  for (const pod of pods) {
+  // The most thorough searches are handed out first, so a weak search is never spent on the best sector.
+  for (const pod of [...pods].sort((a, b) => b - a)) {
     let best = labels[0];
     let gain = -1;
     for (const l of labels) {
@@ -72,7 +73,8 @@ export function searchOutcome({ prior, sectorPrior, labels, searches, podCap = 1
     teamChance,
     gridChance,
     // The same searches sent, one at a time, to the sector where each adds the most chance.
-    topChance: topOrderChance(sectorPrior, labels, searches.map((x) => x.pod), podCap),
+    // Never below what the teams scored: a track that crosses sectors can beat whole-sector searches.
+    topChance: Math.max(teamChance, topOrderChance(sectorPrior, labels, searches.map((x) => x.pod), podCap)),
     // The sectors map order would have sent those teams to, for the words on the page.
     gridSectors: searches.map((_, k) => labels[k % labels.length]),
   };

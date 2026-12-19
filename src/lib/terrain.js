@@ -344,9 +344,15 @@ export function walkOutlines(terrain, fx, fy) {
  */
 export function walkReach({ minutes }, size, limit) {
   if (!(limit > 0)) return { share: 0, lines: [] };
+  // The share is of the ground that can be walked to at all: cliffs and gaps in the elevation data are
+  // not "further away", so they must not keep the share below 100% for ever.
   let inside = 0;
-  for (let k = 0; k < minutes.length; k++) if (minutes[k] <= limit) inside++;
-  const share = inside / minutes.length;
+  let reachable = 0;
+  for (let k = 0; k < minutes.length; k++) {
+    if (Number.isFinite(minutes[k])) reachable++;
+    if (minutes[k] <= limit) inside++;
+  }
+  const share = reachable ? inside / reachable : 0;
   if (share >= 0.995 || share <= 0.005) return { share, lines: [] };
   const field = blur(Float64Array.from(minutes, (v) => Math.min(v, limit * 2)), size, size);
   const lines = joinLines(isoLines(field, size, size, limit, { open: true }))
