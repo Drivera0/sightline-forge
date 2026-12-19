@@ -41,3 +41,8 @@ test("method notes sit behind a link, not in the card by default", () => {
   assert.match(src["PlanInsights.jsx"], /<Popover label="How this is costed"[\s\S]*?\{cheap\.assumptions\}/);
   assert.doesNotMatch(src["panels.jsx"], /\{r\.reason && <div className="note-line">\{r\.reason\}<\/div>\}/, "plan picks are one line each");
 });
+
+test("a tied top pick says so on the card, not only behind 'Why this sector?'", () => {
+  const src = readFileSync(new URL("../ui/src/panels.jsx", import.meta.url), "utf8");
+  assert.match(src, /Equal first with \{top\.tiedSectors/);
+});

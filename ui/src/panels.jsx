@@ -582,6 +582,11 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </div>
           </div>
         </div>
+        {!top.confirmedSighting && top.tiedSectors?.length > 1 && (
+          <p className="hint tie-line">
+            Equal first with {top.tiedSectors.filter((x) => x !== top.sector).join(', ')}: any of them is as good a first search.
+          </p>
+        )}
         <div className="act-line">
           {/* One blue primary per card: while a plan is on show its Assign all is the primary, and in the
               guided view the Mission Brief's button is the one next step, so this one is secondary. */}
