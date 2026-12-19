@@ -1,0 +1,65 @@
+/*
+ * The loading state in index.html, shown from the first byte until React mounts and replaces it
+ * (a cold Forge start can take many seconds). A separate file, not an inline <style>: Custom UI's
+ * content security policy allows stylesheets from the app itself only.
+ * Jira's theme is not known yet, so colours follow the system scheme and work on either.
+ */
+.boot {
+  box-sizing: border-box;
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  font: 14px/20px ui-sans-serif, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  color: #505f79;
+}
+.boot svg {
+  display: block;
+  animation: boot-pulse 1.6s ease-in-out infinite;
+}
+.boot .mark-bg {
+  fill: #c9460b;
+}
+.boot .mark-fg {
+  stroke: #ffffff;
+  fill: none;
+}
+.boot .mark-dot {
+  fill: #ffffff;
+}
+.boot p {
+  margin: 0;
+}
+@media (prefers-color-scheme: dark) {
+  .boot {
+    color: #9fadbc;
+  }
+  .boot .mark-bg {
+    fill: #ff8b3d;
+  }
+  .boot .mark-fg {
+    stroke: #1b1206;
+  }
+  .boot .mark-dot {
+    fill: #1b1206;
+  }
+}
+html[data-color-mode='dark'] .boot {
+  color: #9fadbc;
+}
+html[data-color-mode='light'] .boot {
+  color: #505f79;
+}
+@keyframes boot-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .boot svg {
+    animation: none;
+  }
+}

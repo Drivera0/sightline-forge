@@ -1,7 +1,7 @@
 /** The mission page's status line and "Needs you now" queue, worked out from the getMission payload. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { statusCounts, needsNow, teamWords } from "../ui/src/format.js";
+import { statusCounts, needsNow, teamWords, mapMovedText } from "../ui/src/format.js";
 
 const sector = (s, poa, assignment = null) => ({ sector: s, poa, coverage: 0, assignment });
 const det = (id, decision) => ({ id, decision, source: "drone" });
@@ -60,4 +60,11 @@ test("team words never call a sector clear or empty", () => {
   const words = [null, { status: "open" }, { status: "open", returned: true }, { status: "searched", pod: 0.5 }, { status: "recalled" }].map((a) => teamWords(a));
   assert.deepEqual(words, ["no team yet", "team out", "team back, result needed", "searched 50%", "recalled"]);
   for (const w of words) assert.doesNotMatch(w, /clear|empty/i);
+});
+
+test("the map-moved toast never says a value went from 7.7% to 7.7%", () => {
+  assert.equal(mapMovedText("C3", 0.0771, 0.0768), "Map barely changed: C3 stays at 7.7%.");
+  assert.equal(mapMovedText("C3", 0.077, 0.041), "Map updated: chance the person is in C3 went from 7.7% to 4.1%.");
+  assert.equal(mapMovedText("B2", 0.231, 0.228), "Map barely changed: B2 stays at 23%.");
+  assert.doesNotMatch(mapMovedText("A1", 0.5, 0.1), /clear/i);
 });

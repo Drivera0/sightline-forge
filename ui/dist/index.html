@@ -4,10 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sightline mission control</title>
-    <script type="module" crossorigin src="./assets/index-C6NlZbvf.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BZs8alcH.css">
+    <link rel="stylesheet" href="./boot.css" />
+    <script type="module" crossorigin src="./assets/index-Ch1at9vM.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B-n2gBbn.css">
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Static loading state: visible before the bundle runs; React replaces it when it mounts. -->
+    <div id="root">
+      <div class="boot" role="status" aria-live="polite">
+        <svg width="40" height="40" viewBox="0 0 30 30" aria-hidden="true">
+          <rect class="mark-bg" fill="#c9460b" width="30" height="30" rx="7" />
+          <circle class="mark-fg" fill="none" stroke="#fff" cx="15" cy="15" r="7.5" stroke-width="2" />
+          <circle class="mark-dot" fill="#fff" cx="15" cy="15" r="2.5" />
+          <path class="mark-fg" stroke="#fff" d="M15 3.5v5M15 21.5v5M3.5 15h5M21.5 15h5" stroke-width="2" stroke-linecap="round" />
+        </svg>
+        <p>Loading the mission…</p>
+      </div>
+    </div>
   </body>
 </html>

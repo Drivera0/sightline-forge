@@ -496,8 +496,13 @@ label {
   object-fit: cover;
   filter: saturate(0.42) brightness(1.1) contrast(0.96);
 }
+/* Dark theme: a near-grey basemap, so the heat layer stays clean violet, orange and amber instead
+   of mixing with green terrain into olive. Screen blending only ever lightens what is under it. */
 html[data-color-mode='dark'] .map-wrap img.base {
-  filter: saturate(0.7) brightness(1.25);
+  filter: saturate(0.25) brightness(1.1) contrast(1.05);
+}
+html[data-color-mode='dark'] .map-wrap canvas {
+  mix-blend-mode: screen;
 }
 .map-wrap .plain {
   background-image: linear-gradient(var(--border) 1px, transparent 1px), linear-gradient(90deg, var(--border) 1px, transparent 1px);

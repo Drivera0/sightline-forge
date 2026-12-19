@@ -18,7 +18,9 @@ import seymourDark from './assets/seymour-dark.png';
 const BASEMAPS = { seymour: { light: seymourLight, dark: seymourDark } };
 
 // Probability ramps, low to high. Light theme: pale yellow to deep red-purple (dark = likely).
-// Dark theme: rust to cream (bright = likely). Low probability is transparent so terrain shows.
+// Dark theme: violet through magenta and orange to amber (bright = likely). Low and middle stops
+// are cool or saturated hues on purpose: a half-transparent yellow or orange over dark terrain
+// reads as muddy olive or brown. Low probability is transparent so terrain shows.
 const RAMP = {
   light: [
     [255, 214, 102],
@@ -27,11 +29,17 @@ const RAMP = {
     [112, 20, 92],
   ],
   dark: [
-    [140, 52, 20],
-    [234, 88, 12],
-    [250, 204, 21],
-    [255, 247, 214],
+    [110, 40, 170],
+    [200, 45, 130],
+    [246, 90, 48],
+    [255, 178, 64],
   ],
+};
+// Opacity for a cell at relative probability rel (0..1). Dark theme: no floor and a steeper start,
+// so unlikely ground stays plain terrain instead of a brown wash, and likely ground is near opaque.
+const ALPHA = {
+  light: (rel) => Math.min(0.82, 0.04 + Math.pow(rel, 0.8) * 0.8),
+  dark: (rel) => Math.min(0.95, Math.pow(rel, 0.6)),
 };
 const SEARCHED = { light: [29, 122, 252], dark: [87, 157, 255] };
 
@@ -57,7 +65,7 @@ function paintCells(img, p, missed, layer, mode) {
       // opacity follows the probability itself, so unlikely ground stays see-through terrain.
       const rel = max > 0 ? p[i] / max : 0;
       rgb = rampColor(RAMP[mode], Math.sqrt(rel));
-      a = Math.min(0.82, 0.04 + Math.pow(rel, 0.8) * 0.8);
+      a = ALPHA[mode](rel);
     }
     const o = i * 4;
     d[o] = rgb[0];

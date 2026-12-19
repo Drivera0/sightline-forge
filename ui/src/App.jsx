@@ -6,7 +6,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, seedCrop, crop } from './api.js';
-import { pct, coord, ago, duration, needsNow } from './format.js';
+import { pct, coord, ago, duration, needsNow, mapMovedText } from './format.js';
 import { missionGeoJSON } from './geojson.js';
 import { podNote } from '../../src/lib/coverage.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
@@ -187,7 +187,7 @@ export default function App() {
           const id = Date.now();
           setFlash({ sector: moved.sector, id });
           setTimeout(() => setFlash((f) => (f?.id === id ? null : f)), 1800);
-          toast(`Map updated: chance the person is in ${moved.sector} went from ${pct(moved.from)} to ${pct(moved.to)}.`);
+          toast(mapMovedText(moved.sector, moved.from, moved.to));
         }
       }
       // A team's result was just recorded (here, in Rovo or by a field comment): say for a few

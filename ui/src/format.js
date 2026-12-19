@@ -10,6 +10,17 @@ export const pct = (x) => {
 /** Always one decimal, the same rounding the backend uses in the text it writes (e.g. plan reasons). */
 export const pct1 = (x) => `${Math.round(x * 1000) / 10}%`;
 
+/**
+ * The toast after the map moves, for the sector whose chance moved most. When both values round
+ * to the same shown number, "went from 7.7% to 7.7%" reads like a bug, so say it barely changed.
+ */
+export const mapMovedText = (sector, from, to) => {
+  const a = pct(from);
+  const b = pct(to);
+  if (a === b) return `Map barely changed: ${sector} stays at ${b}.`;
+  return `Map updated: chance the person is in ${sector} went from ${a} to ${b}.`;
+};
+
 export const coord =(v) => v.toFixed(5);
 
 /** Whole minutes as "2 h 30 min" or "45 min", the wording of the found banner. */
