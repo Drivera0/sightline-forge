@@ -33,7 +33,7 @@ function usePreflight() {
 function Preflight({ state, onRetry }) {
   const { loading, result, error } = state;
   const problems = result ? result.checks.filter((c) => !c.ok) : [];
-  const status = loading && !result && !error ? 'Checking this project…' : error ? 'Sightline could not run its checks.' : problems.length === 0 ? 'This project is ready for a mission.' : result.ok ? 'Ready, with a note.' : 'Fix this before starting.';
+  const status = loading && !result && !error ? 'Checking this project…' : error ? 'Sightline could not run its checks.' : problems.length === 0 ? 'This project is ready for a mission.' : result.ok ? `Ready to start. ${problems.length === 1 ? 'One check has a note' : `${problems.length} checks have notes`}.` : 'Fix this before starting.';
   return (
     <div className={`preflight ${error || problems.length ? 'warn' : 'pass'}`} role="status" aria-live="polite">
       <div className="preflight-head">
@@ -44,17 +44,22 @@ function Preflight({ state, onRetry }) {
       </div>
       {error && <p className="preflight-fix">{error}</p>}
       {result && (
-        <ul>
-          {result.checks.map((c) => (
-            <li key={c.id} className={c.ok ? 'ok' : 'bad'}>
-              <span className="mark" aria-hidden="true">{c.ok ? '✓' : '!'}</span>
-              <span>
-                {c.label}
-                {!c.ok && <span className="preflight-fix">{c.fix}</span>}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <details className="preflight-list" open={!result.ok}>
+          <summary>
+            {result.checks.length - problems.length} of {result.checks.length} checks pass{problems.length ? ` · ${problems.length} to look at` : ''}
+          </summary>
+          <ul>
+            {result.checks.map((c) => (
+              <li key={c.id} className={c.ok ? 'ok' : 'bad'}>
+                <span className="mark" aria-hidden="true">{c.ok ? '✓' : '!'}</span>
+                <span>
+                  {c.label}
+                  {!c.ok && <span className="preflight-fix">{c.fix}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );
@@ -214,11 +219,15 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
               </select>
             </label>
             {catRings && (
-              <p className="hint lpb-cite">
-                {catRings.map((m) => `${(m / 1000).toFixed(1)} km`).join(' / ')} for 25 / 50 / 75 / 95% of subjects found.{' '}
-                {LPB_CATEGORIES.find((c) => c.id === form.category)?.source}. {LPB_CITATION} {LPB_EVIDENCE} Rings that reach past the map are
-                counted honestly: the share of subjects beyond the map stays outside it, so a wider search radius holds more.
-              </p>
+              <div className="hint lpb-cite">
+                Half of such subjects were found within {(catRings[1] / 1000).toFixed(1)} km of the last known point, and 95% within{' '}
+                {(catRings[3] / 1000).toFixed(1)} km. The share beyond the map stays outside it, so a wider search radius holds more.{' '}
+                <details className="lpb-sources">
+                  <summary>Sources</summary>
+                  {catRings.map((m) => `${(m / 1000).toFixed(1)} km`).join(' / ')} for 25 / 50 / 75 / 95% of subjects found.{' '}
+                  {LPB_CATEGORIES.find((c) => c.id === form.category)?.source}. {LPB_CITATION} {LPB_EVIDENCE}
+                </details>
+              </div>
             )}
             <p className="hint">
               Typical travel distance sets how fast the starting probability falls off. Use your agency's lost-person statistics for this kind of subject; a

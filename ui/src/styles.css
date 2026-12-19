@@ -4471,3 +4471,13 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 .lpb-pick { display: grid; gap: 4px; margin-bottom: 8px; }
 .lpb-pick select { max-width: 100%; }
 .lpb-cite { margin: 0 0 10px; }
+
+/* Person found: available but not the loudest control on the page (one primary at a time). */
+.btn.found-quiet { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.btn.found-quiet::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
+/* Pre-flight list folds once nothing blocks a start. */
+.preflight-list > summary { cursor: pointer; margin-top: 6px; }
+.preflight-list[open] > summary { margin-bottom: 4px; }
+.lpb-sources { display: inline; }
+.lpb-sources > summary { display: inline; cursor: pointer; text-decoration: underline dotted; }
+.lpb-sources[open] { display: block; margin-top: 4px; }

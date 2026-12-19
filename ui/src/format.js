@@ -295,10 +295,23 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
         cta = { label: `Start reviewing (${pending})`, act: 'review' };
       }
       break;
-    case 'assign':
-      job = best ? `${lead}: send a team to ${best.sector}, the most likely place left (${pct(best.poa)}).` : `${lead}: send a team out.`;
+    case 'assign': {
+      // Sectors level with the pick (to the shown precision) and with no team: say so, so the headline
+      // agrees with the map and the table.
+      const tied = best
+        ? data.sectors.filter((s) => s.sector !== best.sector && !s.assignment && pct(s.poa) === pct(best.poa)).length
+        : 0;
+      job = !best
+        ? `${lead}: send a team out.`
+        : tied
+          ? `${lead}: send a team to ${best.sector}, one of ${nWord(tied + 1, 'sector')} level as most likely (${pct(best.poa)} each).`
+          : `${lead}: send a team to ${best.sector}, the most likely place left (${pct(best.poa)}).`;
+      if (best && data.outside > best.poa) {
+        context.push(`${pct(data.outside)} of the chance lies outside the map, more than in any sector: a wider search radius may be worth it.`);
+      }
       cta = best ? { label: `Assign a team to ${best.sector}`, act: 'assign', sector: best.sector } : { label: 'Choose where to search', act: 'assign' };
       break;
+    }
     case 'pod':
       job = out ? `A team is searching ${out.sector}. When they are back, record how thoroughly they searched.` : 'When a team is back, record how thoroughly it searched.';
       cta = { label: out ? `Record ${out.sector}'s result` : 'Record a result', act: 'pod', sector: out?.sector };

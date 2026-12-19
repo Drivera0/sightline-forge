@@ -107,3 +107,16 @@ test("the hover line names a feature that runs through a sector", () => {
   assert.equal(sectorFeatureWords(grid, 4, features, "D4"), "");
   assert.equal(sectorFeatureWords(grid, 4, [], "C2"), "");
 });
+
+test("the brief says when the top pick is tied, and when more chance lies off the map", () => {
+  const sectors = ["B2", "B3", "C2", "C3"].map((s) => ({ sector: s, poa: 0.113, assignment: null }));
+  const m = mission({ detections: [], queueIds: [], sectors, recommendations: [{ sector: "B2", poa: 0.113 }], outside: 0.29 });
+  const a = briefCopy(m, { go: "assign" });
+  assert.equal(a.job, "Your first job: send a team to B2, one of 4 sectors level as most likely (11% each).");
+  assert.match(a.context, /29% of the chance lies outside the map, more than in any sector/);
+  // A sector that already has a team is not counted as level.
+  const taken = { ...m, sectors: sectors.map((s, i) => (i ? { ...s, assignment: { status: "open" } } : s)), outside: 0.05 };
+  const b = briefCopy(taken, { go: "assign" });
+  assert.match(b.job, /the most likely place left/);
+  assert.doesNotMatch(b.context, /outside the map/);
+});

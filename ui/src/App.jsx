@@ -1267,7 +1267,7 @@ export default function App() {
           )}
           <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
           {!found && (
-            <Btn kind="success" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
+            <Btn kind="found-quiet" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
               Person found
             </Btn>
           )}
