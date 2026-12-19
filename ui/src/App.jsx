@@ -59,6 +59,8 @@ import {
 } from './focus.js';
 import { briefCopy } from './format.js';
 import { MissionBrief, StatusSentence, MapHelp, Credits, useMissionMinutes } from './Brief.jsx';
+import Replay from './Replay.jsx';
+import { pushSnapshot, readRing, writeRing } from './replay.js';
 
 let toastId = 0;
 
@@ -170,6 +172,17 @@ export default function App() {
   const [reviewFx, setReviewFx] = useState(null); // { id, sector, decision, report, stamp }: the answer just given, for the leaving card
   const shownBefore = useRef(null); // the brief's panels on the last render, to mark the new ones
   const minutes = useMissionMinutes(data?.startedAt, data?.found);
+  // Replay of this session (replay.js): a snapshot of the map each time it changes while this tab is open.
+  const [ring, setRing] = useState(readRing);
+  const [replayAt, setReplayAt] = useState(null); // index into ring.items while scrubbing; null = live
+  useEffect(() => {
+    if (!data?.started || !data.map?.p) return;
+    setRing((r) => {
+      const next = pushSnapshot(r, data, { missionId: data.startedAt ?? '' });
+      if (next !== r) writeRing(next);
+      return next;
+    });
+  }, [data]);
   const onJumpRef = useRef(null); // the latest onJump, for a jump that waits one render for its panel
   const releasing = useRef(false);
   const prev = useRef(null);
@@ -620,6 +633,8 @@ export default function App() {
   };
 
   const dismiss = (id) => setToasts((t) => t.filter((x) => x.id !== id));
+  // The snapshot shown while scrubbing, when it fits this mission's grid; otherwise the live map.
+  const replaySnap = replayAt != null && ring?.items?.[replayAt]?.cells?.length === data?.map?.p?.length ? ring.items[replayAt] : null;
 
   if (!data && !loadError) {
     // Shaped like the page that is coming: header, status line, quick start, then map and rail.
@@ -814,7 +829,7 @@ export default function App() {
           </header>
           <div className="body">
             <MapView
-              data={data}
+              data={replaySnap ? { ...data, map: { ...data.map, p: replaySnap.cells, missed: replaySnap.missed } } : data}
               layer={layer}
               selectedSector={selSector}
               hoverSector={hoverSector}
@@ -937,6 +952,7 @@ export default function App() {
                 )}
               </div>
             ) : null}
+            <Replay ring={ring} index={replaySnap ? replayAt : null} onIndex={setReplayAt} />
             <Credits data={data} />
           </div>
         </section>
