@@ -1,0 +1,240 @@
+/**
+ * The calm first screen and its quiet helpers:
+ *   MissionBrief    one sentence about the mission and one button for the job to do now,
+ *   StatusSentence  the status line as a sentence; each figure opens its full detail,
+ *   MapHelp         one "?" in the map header holding the legend and the "Why…?" answers,
+ *   Credits         map and photo credits folded into one line under the map.
+ */
+import React, { useEffect, useState } from 'react';
+import Popover from './Popover.jsx';
+import { Btn } from './panels.jsx';
+import { pct, coord, statusCounts, statusParts } from './format.js';
+
+/** Whole minutes since the mission started, ticking every 30 s; frozen at the find. */
+export function useMissionMinutes(startedAt, found) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (found) return undefined;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, [found]);
+  if (!startedAt) return null;
+  if (found) return found.minutesFromStart ?? (Date.parse(found.at) - Date.parse(startedAt)) / 60000;
+  return Math.floor(Math.max(0, now - Date.parse(startedAt)) / 60000);
+}
+
+/**
+ * The brief: context in plain words, the job, and one primary button. `step` is { index, label } of
+ * the step it leads with; the small "Step 2 of 7" line says how far the guide has come.
+ */
+export function MissionBrief({ copy, step, total, busy, onAct }) {
+  return (
+    <section className="brief" aria-labelledby="brief-job">
+      <div className="brief-text">
+        <p className="brief-context">{copy.context}</p>
+        <h2 id="brief-job" className="brief-job" aria-live="polite">
+          {copy.job}
+        </h2>
+      </div>
+      {copy.cta && (
+        <Btn kind="primary lg brief-cta" busy={busy} onClick={() => onAct(copy.cta)}>
+          {copy.cta.label}
+        </Btn>
+      )}
+      {step && (
+        <div className="brief-steps" aria-label={`Step ${step.index + 1} of ${total}: ${step.label}`}>
+          {Array.from({ length: total }, (_, i) => (
+            <i key={i} className={i < step.index ? 'done' : i === step.index ? 'now' : ''} aria-hidden="true" />
+          ))}
+          <span className="sr">
+            Step {step.index + 1} of {total}
+          </span>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * "15 min in · nobody out · 27% searched · 35 photos to check". Each figure is a button that opens
+ * what the old status chip said in full, with a button to go there.
+ */
+export function StatusSentence({ data, onJump, free = null }) {
+  const c = statusCounts(data);
+  const minutes = useMissionMinutes(data.startedAt, data.found);
+  const parts = statusParts(c, { minutes, found: data.found });
+  const s = (n, one, many) => (n === 1 ? one : many);
+  const go = (close, what) => () => {
+    close();
+    onJump(what);
+  };
+  const detail = (key, close) => {
+    switch (key) {
+      case 'clock':
+        return (
+          <>
+            <b>{data.found ? 'Time from mission start until the person was found' : 'Time since the mission started'}</b>
+            <p>{data.startedAt ? `Started ${new Date(data.startedAt).toLocaleString()}.` : ''} Sightline counts from when the mission was started here, not from when the person went missing.</p>
+          </>
+        );
+      case 'teams':
+        return (
+          <>
+            <b>Teams</b>
+            <p>
+              {c.teamsOut} out{c.teamsBack ? `, ${c.teamsBack} back and waiting for their result` : ''}. {c.searchedSectors} of {c.sectors} sectors searched by a team
+              {c.recalled ? `, ${c.recalled} recalled` : ''}.
+              {free != null ? ` ${free} ${s(free, 'person', 'people')} in this project ${s(free, 'has', 'have')} no open Sightline assignment (Sightline does not know who is on shift).` : ''}
+            </p>
+            <div className="pop-acts">
+              <Btn kind="ghost sm" onClick={go(close, c.teamsBack ? 'needs' : 'teams')}>
+                {c.teamsBack ? 'Record their result' : 'Show teams'}
+              </Btn>
+              {free != null && (
+                <Btn kind="ghost sm" onClick={go(close, 'free')}>
+                  Who can go
+                </Btn>
+              )}
+            </div>
+          </>
+        );
+      case 'searched':
+        return (
+          <>
+            <b>Searched so far: {pct(c.overallPod)}</b>
+            <p>The chance the searching so far would have found the person, if the starting map is right. It never means an area is empty.</p>
+            <div className="pop-acts">
+              <Btn kind="ghost sm" onClick={go(close, 'searched')}>
+                Show what was searched
+              </Btn>
+            </div>
+          </>
+        );
+      case 'review':
+        return (
+          <>
+            <b>To check: {c.toReview}</b>
+            <p>
+              {c.toReview} of {c.detections} detections and field reports need a person to decide. {c.unsure ? `${c.unsure} marked unsure.` : ''}
+            </p>
+            <div className="pop-acts">
+              <Btn kind="ghost sm" onClick={go(close, 'review')}>
+                Go to review
+              </Btn>
+            </div>
+          </>
+        );
+      case 'leads':
+        return (
+          <>
+            <b>
+              {c.leadsToVerify} {s(c.leadsToVerify, 'lead', 'leads')} to verify
+            </b>
+            <p>
+              Photos marked as a person and credible field reports, not yet searched by a team.
+              {c.leadsSearchedSince > 0 ? ` ${c.leadsSearchedSince} searched since, nobody found.` : ''}
+            </p>
+            <div className="pop-acts">
+              <Btn kind="ghost sm" onClick={go(close, 'leads')}>
+                Show leads
+              </Btn>
+            </div>
+          </>
+        );
+      case 'found':
+        return (
+          <>
+            <b>Person found in {data.found.sector}</b>
+            <p>The search is over: no more teams can be assigned.</p>
+          </>
+        );
+      default:
+        return null;
+    }
+  };
+  return (
+    <div className="status-sentence" role="group" aria-label="Mission status">
+      {parts.map((p, i) => (
+        <React.Fragment key={p.key}>
+          {i > 0 && (
+            <span className="ss-dot" aria-hidden="true">
+              ·
+            </span>
+          )}
+          <Popover label={p.text} buttonClass={`ss-part${p.tone ? ` ${p.tone}` : ''}`} ariaLabel={`${p.text}: details`}>
+            {(close) => detail(p.key, close)}
+          </Popover>
+        </React.Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** The single "?" in the map header: legend, map facts and the answers the "Why…?" links held. */
+export function MapHelp({ data, layer }) {
+  return (
+    <Popover label="?" buttonClass="help-q" ariaLabel="About this map" align="end" title="How to read this map">
+      <div className="map-help">
+        <b>How to read this map</b>
+        <ul className="help-legend">
+          <li>
+            <span className="dot" style={{ background: 'var(--review)' }} /> needs review
+          </li>
+          <li>
+            <span className="dot" style={{ background: 'var(--lead)' }} /> person or credible lead
+          </li>
+          <li>
+            <span className="dot" style={{ background: 'var(--unsure)' }} /> unsure
+          </li>
+          <li>
+            <span className="dot" style={{ background: 'var(--dismiss)' }} /> dismissed
+          </li>
+          <li>◆ field report · ▲ last known point (LKP)</li>
+          {(data.map.scenarioFeatures ?? []).map((f) => (
+            <li key={f.kind}>
+              <span className={`scenario-key ${f.kind}`} /> {f.kind === 'trail' ? 'trail corridor (scenario)' : 'creek drainage (scenario)'}
+            </li>
+          ))}
+        </ul>
+        <p className="hint">
+          LKP <span className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</span> · {data.areaKm2.toFixed(2)} km² · {data.sectors.length} sectors · outside the map{' '}
+          <b className={data.outside > 0.2 ? 'warn-text' : undefined}>{pct(data.outside)}</b>
+          {data.outside > 0.2 ? ' (high: consider a wider search area)' : ''}
+        </p>
+        {layer === 'probability' && data.map.priorNote && (
+          <>
+            <b>Why is the starting map this shape?</b>
+            <p className="hint">
+              {data.map.priorNote}
+              {(data.map.scenarioFeatures ?? []).length ? ' The dotted line is the trail corridor and the dashed line the creek drainage; probability is raised near both.' : ''}
+            </p>
+          </>
+        )}
+        <b>Why do searched sectors look pale?</b>
+        <p className="hint">Their chance drops, so unsearched sectors look stronger. Stronger colour means more likely, not that the person was seen there.</p>
+        <b>What does my review answer do?</b>
+        <p className="hint">Not a person counts that spot as searched. Person makes the sector a lead and puts it first. Every answer is logged on its Jira issue with your name.</p>
+        <p className="hint">Click a sector for its numbers and actions, or Tab to the map and use the arrow keys.</p>
+      </div>
+    </Popover>
+  );
+}
+
+/** One quiet credits line; the full text is always in the page and shows on hover, focus or click. */
+export function Credits({ data }) {
+  const [open, setOpen] = useState(false);
+  if (!data.map.basemap && !data.attribution) return null;
+  return (
+    <div className={`credits${open ? ' open' : ''}`}>
+      <button type="button" className="credits-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {data.map.basemap ? 'Map © OpenStreetMap contributors, Protomaps' : 'Credits'}
+        {data.attribution ? <span aria-hidden="true"> · photo credits {open ? '▾' : '▸'}</span> : null}
+      </button>
+      <p className="credits-full">
+        {data.map.basemap && <>Basemap © OpenStreetMap contributors, Protomaps. </>}
+        {data.attribution}
+      </p>
+    </div>
+  );
+}

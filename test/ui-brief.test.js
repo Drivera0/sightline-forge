@@ -1,0 +1,109 @@
+/** Mission Brief: which panels the first screen shows as the steps happen, and the words it uses. */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { briefStep, briefPanels, newlyUnlocked, FOCUS_PANELS } from "../ui/src/focus.js";
+import { briefCopy, statusParts, sectorFeatureWords } from "../ui/src/format.js";
+
+const GOS = ["review", "assign", "pod", "plan", "ask", "found", "report"];
+const qsWith = (doneGos) => ({ steps: GOS.map((go) => ({ go, label: go, done: doneGos.includes(go), tip: go === "ask" })) });
+
+test("the first screen is the map alone, and Start reviewing adds the Review card", () => {
+  assert.deepEqual(briefPanels(qsWith([]), { hasQueue: true }), ["map-card"]);
+  assert.deepEqual(briefPanels(qsWith([]), { hasQueue: true, reviewing: true }), ["map-card", "review-card"]);
+});
+
+test("the first review unlocks where to search next and Teams; the first assignment adds the to-do and the timeline", () => {
+  const afterReview = briefPanels(qsWith(["review"]), { hasQueue: true });
+  for (const id of ["review-card", "next-move", "teams-panel"]) assert.ok(afterReview.includes(id), id);
+  assert.ok(!afterReview.includes("needs-now") && !afterReview.includes("insights"));
+  const afterAssign = briefPanels(qsWith(["review", "assign"]), { hasQueue: true });
+  for (const id of ["needs-now", "mission-record"]) assert.ok(afterAssign.includes(id), id);
+  assert.ok(!afterAssign.includes("insights"));
+  assert.ok(briefPanels(qsWith(["review", "assign", "pod", "plan"]), {}).includes("insights"));
+});
+
+test("a real mission with nothing to review starts with an assignment, never stuck on review", () => {
+  const qs = qsWith([]);
+  assert.equal(briefStep(qs, false).go, "assign");
+  assert.ok(briefPanels(qs, { hasQueue: false }).includes("next-move"));
+  assert.equal(briefStep(qs, true).go, "review");
+});
+
+test("the tip step never leads once a later step is done, and every step done means no brief step", () => {
+  assert.equal(briefStep(qsWith(["review", "assign", "pod", "plan", "found"]), true).go, "report");
+  assert.equal(briefStep(qsWith(GOS), true), null);
+});
+
+test("panels the user opened stay, and only page panels are listed", () => {
+  const p = briefPanels(qsWith([]), { hasQueue: true, revealed: ["insights", "nope"] });
+  assert.deepEqual(p, ["map-card", "insights"]);
+  assert.ok(p.every((id) => FOCUS_PANELS.includes(id)));
+});
+
+test("newly unlocked panels are the ones not shown before; nothing is new on the first render", () => {
+  assert.deepEqual(newlyUnlocked(null, ["map-card", "review-card"]), []);
+  assert.deepEqual(newlyUnlocked(["map-card"], ["map-card", "review-card"]), ["review-card"]);
+});
+
+const mission = (over = {}) => ({
+  detections: Array.from({ length: 35 }, (_, i) => ({ id: `D-${i}`, decision: "pending", source: "drone" })),
+  queueIds: Array.from({ length: 35 }, (_, i) => `D-${i}`),
+  sectors: [{ sector: "B3", poa: 0.11, assignment: null }],
+  recommendations: [{ sector: "B3", poa: 0.11 }],
+  ...over,
+});
+
+test("the brief says where, how to read the colours, what the drones found, and one job", () => {
+  const c = briefCopy(mission(), { go: "review", mode: "dark", minutes: 15 });
+  assert.match(c.context, /last seen at the triangle; the search has run 15 min\./);
+  assert.match(c.context, /Brighter means more likely\./);
+  assert.match(c.context, /Drones flagged 35 photos\./);
+  assert.equal(c.job, "Your first job: check them.");
+  assert.deepEqual(c.cta, { label: "Start reviewing (35)", act: "review" });
+  assert.match(briefCopy(mission(), { go: "review", mode: "light" }).context, /Darker means more likely/);
+});
+
+test("after a review the brief offers the assignment, then the result", () => {
+  const m = mission({ detections: [{ id: "D-1", decision: "dismissed", source: "drone" }], queueIds: [] });
+  const a = briefCopy(m, { go: "assign" });
+  assert.equal(a.job, "Next: send a team to B3, the most likely place left (11%).");
+  assert.deepEqual(a.cta, { label: "Assign a team to B3", act: "assign", sector: "B3" });
+  const out = { ...m, sectors: [{ sector: "B3", poa: 0.11, assignment: { status: "open", returned: false } }] };
+  assert.equal(briefCopy(out, { go: "pod" }).cta.label, "Record B3's result");
+});
+
+test("brief words never call an area clear", () => {
+  for (const go of [...GOS, undefined]) {
+    const c = briefCopy(mission(), { go, sweeping: true, minutes: 5 });
+    assert.doesNotMatch(`${c.context} ${c.job} ${c.cta?.label ?? ""}`, /\bclear(ed)?\b/i, String(go));
+  }
+});
+
+test("the status sentence reads as plain parts", () => {
+  const c = { toReview: 35, toReviewPhotos: 35, detections: 36, teamsOut: 0, teamsBack: 0, searchedSectors: 1, recalled: 0, sectors: 16, leadsToVerify: 0, leadsSearchedSince: 0, unsure: 0, overallPod: 0.27 };
+  assert.deepEqual(
+    statusParts(c, { minutes: 15 }).map((p) => p.text),
+    ["15 min in", "nobody out", "27% searched", "35 photos to check"],
+  );
+  const busy = { ...c, teamsOut: 2, teamsBack: 1, toReview: 3, toReviewPhotos: 1, leadsToVerify: 1 };
+  const parts = statusParts(busy, { minutes: 70 });
+  assert.deepEqual(parts.map((p) => p.text), ["1 h 10 min in", "2 teams out, 1 back", "27% searched", "3 to check", "1 lead to verify"]);
+  assert.equal(parts[1].tone, "warn");
+  const done = statusParts({ ...c, teamsOut: 1 }, { minutes: 90, found: { sector: "C2" } }).map((p) => p.text);
+  assert.deepEqual(done, ["found after 1 h 30 min", "1 team still out", "27% searched", "found in C2"]);
+});
+
+test("the hover line names a feature that runs through a sector", () => {
+  const grid = { originNW: { lat: 1, lon: 0 }, cellM: 100, cols: 40, rows: 40 };
+  const M = 111320;
+  const at = (fx, fy) => [1 - (fy * 4000) / M, (fx * 4000) / (M * Math.cos(Math.PI / 180))];
+  // A trail straight down column 2 (fx 0.3), a creek in the last column only.
+  const features = [
+    { kind: "trail", points: [at(0.3, 0.05), at(0.3, 0.95)] },
+    { kind: "drainage", points: [at(0.9, 0.1), at(0.9, 0.4)] },
+  ];
+  assert.equal(sectorFeatureWords(grid, 4, features, "C2"), "trail runs through it");
+  assert.equal(sectorFeatureWords(grid, 4, features, "A4"), "creek runs through it");
+  assert.equal(sectorFeatureWords(grid, 4, features, "D4"), "");
+  assert.equal(sectorFeatureWords(grid, 4, [], "C2"), "");
+});

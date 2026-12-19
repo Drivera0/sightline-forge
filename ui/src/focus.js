@@ -100,3 +100,59 @@ export function applyFocus(go, label, revealed) {
     } else el.removeAttribute('data-focus-label');
   });
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * Mission Brief: the first screen of a mission while the quick start leads. The map shows large with
+ * one plain sentence and one button; panels appear as the steps happen, each with a short "New"
+ * mark. It is built on the same quick start steps and focus zones as Focus mode above. "Full
+ * console" (kept per browser) shows every panel; hiding or finishing the quick start does too, so
+ * an experienced user, or a real mission that starts with no photos, is never held on the brief.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Panels a finished step unlocks, on top of the panels its own focus zone already shows. */
+export const BRIEF_UNLOCKS = {
+  review: ['teams-panel'],
+  assign: ['needs-now', 'mission-record'],
+  pod: ['sectors-mini'],
+  plan: ['insights'],
+};
+
+/**
+ * The step the brief leads with: the quick start's next step, except that a review step with nothing
+ * to review gives way to the first step after it that is not done (a real mission starts with no
+ * photos, so it begins with an assignment). The tip step never leads while a later step is done,
+ * the same rule as the quick start itself.
+ */
+export function briefStep(qs, hasQueue) {
+  const { steps } = qs;
+  const i = steps.findIndex((s, k) => !s.done && !(s.go === 'review' && !hasQueue) && !(s.tip && steps.slice(k + 1).some((x) => x.done)));
+  return i === -1 ? null : { ...steps[i], index: i };
+}
+
+/**
+ * The panels the brief shows: the map; every panel of a finished step (its focus zone and its
+ * unlocks); the focus zone of the step it leads with (Review only after "Start reviewing", so the
+ * first screen is the map alone); and anything the user opened. Only ids in FOCUS_PANELS.
+ */
+export function briefPanels(qs, { hasQueue = false, reviewing = false, revealed = [] } = {}) {
+  const on = new Set(['map-card']);
+  const add = (id) => FOCUS_PANELS.includes(id) && on.add(id);
+  for (const s of qs.steps) {
+    if (!s.done) continue;
+    (FOCUS_ZONES[s.go] ?? []).forEach(add);
+    (BRIEF_UNLOCKS[s.go] ?? []).forEach(add);
+  }
+  const step = briefStep(qs, hasQueue);
+  if (step && (step.go !== 'review' || reviewing)) (FOCUS_ZONES[step.go] ?? []).forEach(add);
+  if (reviewing) add('review-card');
+  [...revealed].forEach(add);
+  return FOCUS_PANELS.filter((id) => on.has(id));
+}
+
+/** The panels in `now` that were not in `before`: the ones to mark "New". */
+export const newlyUnlocked = (before, now) => (before ? now.filter((id) => !before.includes(id)) : []);
+
+const VIEW_KEY = 'sightline.view';
+/** "console" once this browser picked Full console; the brief otherwise. */
+export const readConsoleChosen = () => read(VIEW_KEY) === 'console';
+export const writeConsoleChosen = (on) => write(VIEW_KEY, on ? 'console' : 'brief');

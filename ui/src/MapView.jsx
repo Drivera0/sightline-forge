@@ -10,7 +10,7 @@
  * returns the clicked coordinates instead (used by the report form).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords } from './format.js';
+import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords } from './format.js';
 import { animate } from './motion.js';
 import seymourLight from './assets/seymour-light.png';
 import seymourDark from './assets/seymour-dark.png';
@@ -92,6 +92,9 @@ export const useColorMode = () => {
   return mode;
 };
 
+/** The team part of the hover line, only while a team is out or back. */
+const teamOutWords = (a) => (a.status === 'searched' || a.status === 'recalled' ? '' : a.returned ? ' · team back, result needed' : ' · team out');
+
 export default function MapView({
   data,
   layer,
@@ -114,6 +117,12 @@ export default function MapView({
   const wrapRef = useRef(null);
   const [tip, setTip] = useState(null);
   const sectors = useMemo(() => Object.fromEntries(data.sectors.map((s) => [s.sector, s])), [data.sectors]);
+  // What runs through each sector (trail, creek), for the hover line. Fixed for the mission.
+  const features = useMemo(
+    () => Object.fromEntries(data.sectors.map((s) => [s.sector, sectorFeatureWords(grid, n, data.map.scenarioFeatures, s.sector)])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.sectors.length, data.map.scenarioFeatures, grid.cols, n],
+  );
 
   // Paint one pixel per cell; the browser's smoothing turns it into a soft heat surface. When the
   // numbers change (a search found nobody, a photo was reviewed) the surface morphs from the old
@@ -280,7 +289,7 @@ export default function MapView({
                 onKeyDown={(e) => onSectorKey(e, s.sector)}
                 onFocus={() => setFocusSec(s.sector)}
               />
-              {flash?.sector === s.sector && <rect key={`f-${flash.id}`} className="flash" x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />}
+              {flash?.sector === s.sector && <rect key={`f-${flash.id}`} className={`flash${flash.kind ? ` ${flash.kind}` : ''}`} x={b.x * 1000 + 2} y={b.y * 1000 + 2} width={b.w * 1000 - 4} height={b.w * 1000 - 4} rx="6" />}
               {planRank[s.sector] && (
                 <g className="plan-mark" style={{ animationDelay: `${(planRank[s.sector] - 1) * 160}ms` }}>
                   <rect x={b.x * 1000 + 8} y={b.y * 1000 + 8} width={b.w * 1000 - 16} height={b.w * 1000 - 16} rx="8" />
@@ -455,19 +464,11 @@ export default function MapView({
       {scanning && <div className="scan-tag">Drone sweep in progress</div>}
       {picking && <div className="pick-banner">Click the map where it was seen or found</div>}
       {tip?.kind === 'sector' && sectors[tip.sector] && !picking && (
-        <div className="tip" style={{ left: tip.left, top: tip.top }}>
-          <b>Sector {tip.sector}</b>
-          <div className="row">
-            <span>Chance person is here</span>
-            <span>{pct(sectors[tip.sector].poa)}</span>
-          </div>
-          <div className="row">
-            <span>Searched so far</span>
-            <span>{pct(sectors[tip.sector].coverage)} POD</span>
-          </div>
-          <div className="mono muted">
-            {coord(tip.lat)}, {coord(tip.lon)}
-          </div>
+        // One plain line: "B3 · 11% chance · searched 40% · trail runs through it".
+        <div className="tip tip-line" style={{ left: tip.left, top: tip.top }} role="tooltip">
+          <b>{tip.sector}</b> · {pct(sectors[tip.sector].poa)} chance · {sectors[tip.sector].coverage > 0 ? `searched ${pct(sectors[tip.sector].coverage)}` : 'not searched yet'}
+          {features[tip.sector] ? ` · ${features[tip.sector]}` : ''}
+          {sectors[tip.sector].assignment ? teamOutWords(sectors[tip.sector].assignment) : ''}
         </div>
       )}
       {tip?.kind === 'sector' && picking && (

@@ -828,7 +828,26 @@ function ReportQuote({ d }) {
 }
 
 /** One detection or report at a time, with the decision buttons. P / N / U answer, J / K move. */
-export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp, onFound, score, onScore }) {
+/** Words for an answer, as the leaving card says it ("Not a person"). */
+const answerWords = (decision, report) =>
+  ({ confirmed: report ? 'Credible lead' : 'Person', dismissed: report ? 'Not credible' : 'Not a person', unsure: 'Unsure' })[decision] ?? decision;
+
+/**
+ * The card just answered, leaving: it slides off with its answer stamped on it while the next one
+ * slides in, so a decision visibly moves the queue on. Presentation only; reduced motion hides it.
+ */
+function ReviewExit({ fx }) {
+  if (!fx) return null;
+  return (
+    <div className={`review-exit d-${fx.decision}`} key={fx.stamp} aria-hidden="true">
+      <span className="rx-id">{fx.id}</span>
+      <span className="rx-answer">{answerWords(fx.decision, fx.report)}</span>
+      <span className="rx-where">→ map {fx.sector}</span>
+    </div>
+  );
+}
+
+export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp, onFound, score, onScore, fx = null }) {
   // Training: the score so far as a chip that jumps to Insights.
   const scoreChip = score ? (
     <button type="button" className="chip" onClick={onScore} title="Your review against the dataset labels. Opens the training score under Insights.">
@@ -870,14 +889,27 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
     <section className="card" id="review-card" tabIndex={-1}>
       <header>
         <h2>Review</h2>
-        <span className="muted">{position ? `${position} of ${total} waiting` : 'already decided'}</span>
+        <span className="muted review-count" aria-live="polite">
+          {position ? (
+            <>
+              <b>
+                <Num value={total} ms={500} />
+              </b>{' '}
+              left
+            </>
+          ) : (
+            'already decided'
+          )}
+          {fx && <span className="map-upd"> · map updated</span>}
+        </span>
         <span className="spacer" />
         {scoreChip}
         <button className="chip" onClick={onHelp} aria-label="Keyboard shortcuts">
           Shortcuts ?
         </button>
       </header>
-      <div className="body">
+      <div className="body review-body">
+        <ReviewExit key={fx?.stamp ?? 'none'} fx={fx} />
         <div className={`review slide-in${report ? ' is-report' : ''}`} key={current.id}>
           {report ? (
             <ReportQuote d={current} />
@@ -944,14 +976,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
           <span className="note-line" title="Most confident first; field reports before photos.">
             Queue order: most confident first
           </span>
-          <span className="spacer" />
-          <Why label="What does my answer do?">
-            <p className="hint">
-              {report
-                ? 'A credible lead puts its sector first. Dismissing a report gives no search credit.'
-                : 'Not a person counts as a search of that spot. Your answer is logged on the issue with your name.'}
-            </p>
-          </Why>
+          {/* "What does my answer do?" now lives in the map's "?" with the other explanations. */}
         </div>
       </div>
     </section>

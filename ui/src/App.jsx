@@ -13,7 +13,6 @@ import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
 import {
   Btn,
-  StatusLine,
   NeedsNow,
   PodRecorder,
   Menu,
@@ -38,13 +37,28 @@ import {
   AgentLog,
   TeamsPanel,
   SectorsMini,
-  Why,
 } from './panels.jsx';
 import GeoJsonImport from './GeoJsonImport.jsx';
 import { WhoCanGoFold, useWhoCanGo } from './WhoCanGo.jsx';
 import AskCoordinator from './AskCoordinator.jsx';
 import { reducedMotion } from './motion.js';
-import { applyFocus, focusLabel, readFocusOn, writeFocusOn, readLoopShown, writeLoopShown } from './focus.js';
+import {
+  applyFocus,
+  focusLabel,
+  readFocusOn,
+  writeFocusOn,
+  readLoopShown,
+  writeLoopShown,
+  FOCUS_PANELS,
+  FOCUS_ZONES,
+  briefStep,
+  briefPanels,
+  newlyUnlocked,
+  readConsoleChosen,
+  writeConsoleChosen,
+} from './focus.js';
+import { briefCopy } from './format.js';
+import { MissionBrief, StatusSentence, MapHelp, Credits, useMissionMinutes } from './Brief.jsx';
 
 let toastId = 0;
 
@@ -149,6 +163,14 @@ export default function App() {
   const [recordAll, setRecordAll] = useState(false); // Mission record: show every tab while the quick start leads
   const [insightsOpen, setInsightsOpen] = useState(false); // Insights unfolded while the quick start leads
   const [openPlan, setOpenPlan] = useState(0); // bumped to open Plan several teams from the quick start
+  // Mission Brief (focus.js): the calm first screen while the quick start leads, unless this browser chose Full console.
+  const [consoleChosen, setConsoleChosen] = useState(readConsoleChosen);
+  const [reviewing, setReviewing] = useState(false); // "Start reviewing" pressed: the Review card joins the brief
+  const [briefRevealed, setBriefRevealed] = useState([]); // panels opened from the brief (a status figure, a step)
+  const [reviewFx, setReviewFx] = useState(null); // { id, sector, decision, report, stamp }: the answer just given, for the leaving card
+  const shownBefore = useRef(null); // the brief's panels on the last render, to mark the new ones
+  const minutes = useMissionMinutes(data?.startedAt, data?.found);
+  const onJumpRef = useRef(null); // the latest onJump, for a jump that waits one render for its panel
   const releasing = useRef(false);
   const prev = useRef(null);
   const seq = useRef(0);
@@ -350,6 +372,13 @@ export default function App() {
     const i = queueIds.indexOf(d.id);
     const nextId = i >= 0 ? queueIds[i + 1] ?? queueIds[i - 1] ?? null : d.id;
     setDeciding(`${d.id}:${decision}`);
+    // Show the answer land: the card leaves with its answer, and its sector on the map flashes (blue as
+    // the chance drains for Not a person, orange as it brightens for a lead). The numbers follow from the server.
+    const stamp = Date.now();
+    setReviewFx({ id: d.id, sector: d.sector, decision, report: d.source === 'report', stamp });
+    setTimeout(() => setReviewFx((f) => (f?.stamp === stamp ? null : f)), 2600);
+    setFlash({ sector: d.sector, id: stamp, kind: decision === 'confirmed' ? 'lead' : decision === 'dismissed' ? 'drain' : 'unsure' });
+    setTimeout(() => setFlash((f) => (f?.id === stamp ? null : f)), 1800);
     setPlan(null);
     setShift(null);
     setData((cur) => ({
@@ -384,7 +413,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || todo || confirmEnd || help || moreOpen), found: !!data?.found };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || handover || todo || confirmEnd || help || moreOpen), found: !!data?.found, reviewHidden: keyState.current?.reviewHidden ?? false };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -394,6 +423,7 @@ export default function App() {
       if (e.repeat) return; // a held key must not answer several items
       if (k === '?') return setHelp((h) => !h);
       if (s.modal) return; // a dialog is open: keys belong to it
+      if (s.reviewHidden) return; // the brief has not shown the Review card yet: never answer an item out of sight
       if (k === 'j') return s.step(1);
       if (k === 'k') return s.step(-1);
       const decision = { p: 'confirmed', n: 'dismissed', u: 'unsure' }[k];
@@ -428,6 +458,22 @@ export default function App() {
       toast("You've seen the core loop: review, assign, record a search result, plan, mark found, report. Focus mode is off and every panel is open.");
     }
   });
+  // Mission Brief: a panel that just joined the brief gets a short "New" mark (data-unlocked, removed
+  // after 2.6 s). Filled by the render below like focusNow; null when the brief is not showing.
+  const briefNow = useRef(null);
+  briefNow.current = null;
+  useEffect(() => {
+    const now = briefNow.current;
+    const fresh = now ? newlyUnlocked(shownBefore.current, now) : [];
+    shownBefore.current = now;
+    for (const id of fresh) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.setAttribute('data-unlocked', 'New');
+      setTimeout(() => el.removeAttribute('data-unlocked'), 2600);
+    }
+  });
+
   /** A click or Tab into a dimmed panel reveals it (the click itself still does its job). */
   const onReveal = (e) => {
     const el = e.target?.closest?.('[data-focus="dim"]');
@@ -656,8 +702,28 @@ export default function App() {
   const insights = insightsTab ?? (score ? 'score' : 'strategy');
   const busyMenu = ['handover', 'aar', 'reset'].includes(busy);
   const qs = quickStart(data, { wroteReport, planned: tried.plan, askedTodo: tried.todo, hidden: qsHidden });
-  const focusing = qs.active && focusOn;
+  // The Mission Brief leads while the quick start does, unless this browser chose Full console. When the
+  // guide is hidden or finished every panel shows, so nobody is ever held on the brief.
+  const brief = qs.active && !consoleChosen;
+  const hasQueue = queueIds.length > 0;
+  const bStep = brief ? briefStep(qs, hasQueue) : null;
+  const shownIds = brief ? briefPanels(qs, { hasQueue, reviewing, revealed: briefRevealed }) : null;
+  const has = (id) => !shownIds || shownIds.includes(id);
+  briefNow.current = shownIds;
+  keyState.current.reviewHidden = brief && !has('review-card');
+  const focusing = qs.active && focusOn && !brief;
   focusNow.current = { go: focusing ? qs.steps[qs.next].go : null, label: focusing ? focusLabel(qs) : null, qs };
+  /** Open a panel the brief has not shown yet (from a status figure, a step or a link). */
+  const reveal = (id) => {
+    if (!brief || !FOCUS_PANELS.includes(id) || has(id)) return false;
+    if (id === 'review-card') setReviewing(true);
+    setBriefRevealed((r) => (r.includes(id) ? r : [...r, id]));
+    return true;
+  };
+  const toggleConsole = () => {
+    writeConsoleChosen(brief);
+    setConsoleChosen(brief);
+  };
   const calm = qs.active; // fold Insights, the extra Mission record tabs and the shift plan details
   const showInsights = !calm || insightsOpen || insightsTab !== null;
   // Console layout: the record sits under the map as a compact log strip, every tab shown, log first.
@@ -672,6 +738,8 @@ export default function App() {
       if (out) setSelSector(out.sector);
     }
     if (key === 'plan') setOpenPlan((n) => n + 1);
+    if (key === 'review') setReviewing(true);
+    (FOCUS_ZONES[key] ?? []).slice(0, 1).forEach(reveal);
     setTimeout(() => {
       const fb = QS_FALLBACK[key];
       if (spotlight(document.querySelector(`[data-qs="${key}"]`))) return;
@@ -682,7 +750,10 @@ export default function App() {
   };
 
   /** Where each count in the status line takes you. */
-  const onJump = (what) => {
+  const onJump = (what, again = false) => {
+    // In the brief, open the panel first, then jump on the next render.
+    const target = { review: 'review-card', needs: 'needs-now', teams: wide ? 'teams-panel' : 'mission-record', free: wide ? 'teams-panel' : 'next-move', leads: 'mission-record' }[what];
+    if (!again && target && reveal(target)) return setTimeout(() => onJumpRef.current(what, true), 40);
     if (what === 'review') return jumpTo('review-card');
     if (what === 'needs') return jumpTo('needs-now');
     if (what === 'teams' && wide) return jumpTo('teams-panel');
@@ -701,6 +772,19 @@ export default function App() {
       return jumpTo('map-card');
     }
   };
+  onJumpRef.current = onJump;
+
+  /** The brief's one button. */
+  const briefAct = (cta) => {
+    if (cta.act === 'review') return goTo('review');
+    if (cta.act === 'assign') return cta.sector ? assign(cta.sector) : goTo('assign');
+    if (cta.act === 'pod' || cta.act === 'plan') return goTo(cta.act);
+    if (cta.act === 'ask') return openTodo();
+    if (cta.act === 'found') return openFound();
+    if (cta.act === 'report') return writeReport();
+  };
+  const copy = brief ? briefCopy(data, { go: bStep?.go, mode, minutes: minutes ?? 0, reviewing, sweeping: sweeping && !found }) : null;
+  const briefBusy = copy?.cta ? busy === (copy.cta.act === 'assign' ? `assign-${copy.cta.sector}` : copy.cta.act === 'report' ? 'aar' : copy.cta.act === 'ask' ? 'todo' : '') : false;
 
   const moreItems = [
     { label: 'Handover', onSelect: openHandover, disabled: !free, title: 'What changed in the last hours, for the next search manager' },
@@ -726,6 +810,7 @@ export default function App() {
                 What was searched
               </button>
             </div>
+            <MapHelp data={data} layer={layer} />
           </header>
           <div className="body">
             <MapView
@@ -738,7 +823,10 @@ export default function App() {
               selectedId={current?.id}
               picking={!!report}
               onSelectSector={(s) => setSelSector(s === selSector ? null : s)}
-              onSelectDetection={setSelId}
+              onSelectDetection={(id) => {
+                setSelId(id);
+                reveal('review-card');
+              }}
               onPick={({ lat, lon }) => setReport((r) => ({ ...r, lat: lat.toFixed(5), lon: lon.toFixed(5) }))}
               scanning={sweeping && !found && !sweepStalled}
               plan={plan?.plan}
@@ -753,46 +841,6 @@ export default function App() {
                 <span className="ramp">
                   not searched <i style={{ background: 'linear-gradient(90deg, transparent, var(--searched))' }} /> searched thoroughly
                 </span>
-              )}
-              {[
-                ['--review', 'needs review'],
-                ['--lead', 'person or credible lead'],
-                ['--unsure', 'unsure'],
-                ['--dismiss', 'dismissed'],
-              ].map(([v, label]) => (
-                <span className="legend" key={v}>
-                  <span className="dot" style={{ background: `var(${v})` }} /> {label}
-                </span>
-              ))}
-              <span>◆ field report</span>
-              {(data.map.scenarioFeatures ?? []).map((f) => (
-                <span className="legend" key={f.kind} title={f.label}>
-                  <span className={`scenario-key ${f.kind}`} /> {f.kind === 'trail' ? 'trail corridor (scenario)' : 'creek drainage (scenario)'}
-                </span>
-              ))}
-            </div>
-            <div className="map-meta">
-              <span>
-                LKP <b className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</b>
-              </span>
-              <span>
-                <b>{data.areaKm2.toFixed(2)} km²</b> · {data.sectors.length} sectors
-              </span>
-              <span className={data.outside > 0.2 ? 'warn-text' : undefined} title={data.outside > 0.2 ? 'High: consider a wider search area.' : 'Chance the person is outside the mapped area'}>
-                Outside map <b>{pct(data.outside)}</b>
-              </span>
-              {layer === 'probability' && data.map.priorNote && (
-                <Why label="Why is the starting map this shape?">
-                  <p className="hint">
-                    {data.map.priorNote} The dotted line is the trail corridor and the dashed line the creek drainage; probability is raised near both.
-                  </p>
-                </Why>
-              )}
-              {layer === 'probability' && data.sectors.some((s) => s.coverage > 0) && (
-                // After the first search the searched sectors pale and the rest look darker: say why on request.
-                <Why label="Why do searched sectors look pale?">
-                  <p className="hint">Searched sectors pale because their chance drops, so unsearched sectors look darker. Darker means more likely, not that the person was seen there.</p>
-                </Why>
               )}
             </div>
             {sel ? (
@@ -888,15 +936,24 @@ export default function App() {
                   </div>
                 )}
               </div>
-            ) : (
-              <p className="hint map-tip" title="Or Tab to the map and use the arrow keys.">
-                Click a sector for its numbers and actions; click a marker to review it.
-              </p>
-            )}
-            {data.map.basemap && <p className="note-line" style={{ marginTop: 8 }}>Basemap © OpenStreetMap contributors, Protomaps. {data.attribution}</p>}
+            ) : null}
+            <Credits data={data} />
           </div>
         </section>
   );
+  const teamsCard = (
+    <TeamsPanel
+      data={data}
+      busy={busy}
+      free={free}
+      onRecord={recordPod}
+      onSelect={setSelSector}
+      selected={selSector}
+      onRecall={recallTeams}
+      who={<WhoCanGoFold w={who} />}
+    />
+  );
+  const sectorsMiniCard = <SectorsMini data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />;
   const railParts = (
     <>
           {report && (
@@ -939,21 +996,26 @@ export default function App() {
               </div>
             </section>
           )}
-          {!found && (
+          {!found && has('needs-now') && (
             <NeedsNow
               data={data}
               items={queue}
               busy={busy}
               free={free}
               onRecord={recordPod}
-              onReview={() => jumpTo('review-card')}
+              onReview={() => {
+                if (reveal('review-card')) setTimeout(() => jumpTo('review-card'), 40);
+                else jumpTo('review-card');
+              }}
               onAssign={assign}
               onSelect={setSelSector}
               onFullList={openTodo}
               compact={wide}
             />
           )}
+          {has('review-card') && (
           <Review
+            fx={reviewFx}
             data={data}
             current={current}
             position={position}
@@ -966,9 +1028,13 @@ export default function App() {
             score={score}
             onScore={() => {
               setInsightsTab('score');
-              setTimeout(() => jumpTo('insights'), 0);
+              reveal('insights');
+              setTimeout(() => jumpTo('insights'), 40);
             }}
           />
+          )}
+          {/* AnalysePhoto mount */}
+          {has('next-move') && (
           <NextMove
             callout={callout}
             data={data}
@@ -996,6 +1062,10 @@ export default function App() {
               </div>
             }
           />
+          )}
+          {/* PlanInsights mount */}
+          {brief && has('teams-panel') && teamsCard}
+          {brief && has('sectors-mini') && sectorsMiniCard}
     </>
   );
   const recordCard = (
@@ -1111,6 +1181,16 @@ export default function App() {
         <span className="spacer" />
         {/* Three controls: report (secondary), More, and the outcome on the right. */}
         <div className="actions">
+          {qs.active && (
+            <Btn
+              kind="ghost view-toggle"
+              aria-pressed={!brief}
+              onClick={toggleConsole}
+              title={brief ? 'Show every panel at once. The choice is kept in this browser.' : 'Back to the guided view: the map first, panels as you need them.'}
+            >
+              {brief ? 'Full console' : 'Guided view'}
+            </Btn>
+          )}
           {!found && (
             <Btn aria-pressed={!!report} onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>
               {report ? 'Cancel report' : 'Report a sighting or clue'}
@@ -1124,7 +1204,7 @@ export default function App() {
           )}
         </div>
       </header>
-      <StatusLine data={data} onJump={onJump} free={peopleFree} clock={<MissionClock startedAt={data.startedAt} found={found} />} />
+      <StatusSentence data={data} onJump={onJump} free={peopleFree} />
 
       <Toasts items={toasts} dismiss={dismiss} />
 
@@ -1137,7 +1217,7 @@ export default function App() {
           <Btn onClick={() => setSweepStalled(null)}>Resume sweep</Btn>
         </div>
       )}
-      {sweeping && !found && !sweepStalled && (
+      {sweeping && !found && !sweepStalled && !brief && (
         <div className="sweep" role="status">
           <span className="live-dot" aria-hidden="true" />
           <div className="grow">
@@ -1148,6 +1228,7 @@ export default function App() {
           </div>
         </div>
       )}
+      {!brief && (
       <Goals
         qs={qs}
         onGo={goTo}
@@ -1161,22 +1242,35 @@ export default function App() {
           setQsHidden(true);
         }}
       />
+      )}
 
-      {wide ? (
+      {brief ? (
+        <>
+          <MissionBrief copy={copy} step={bStep} total={qs.steps.length} busy={briefBusy} onAct={briefAct} />
+          {/* The brief: the map large, and only the panels the steps so far have unlocked beside it. */}
+          <div className={`brief-grid${shownIds.some((id) => id !== 'map-card' && id !== 'mission-record' && id !== 'insights') || report ? '' : ' solo'}`}>
+            <div className="stack brief-main">
+              {mapCard}
+              {has('mission-record') && recordCard}
+            </div>
+            <div className="col-right stack rail" aria-label="Needs you">
+              {railParts}
+            </div>
+          </div>
+          {has('insights') && insightsCard}
+          <p className="brief-more">
+            More panels open as the mission moves on.{' '}
+            <button type="button" className="linkish" onClick={toggleConsole}>
+              Show the full console now
+            </button>
+          </p>
+        </>
+      ) : wide ? (
         <>
           <div className="console">
             <div className="col-left stack">
-              <TeamsPanel
-                data={data}
-                busy={busy}
-                free={free}
-                onRecord={recordPod}
-                onSelect={setSelSector}
-                selected={selSector}
-                onRecall={recallTeams}
-                who={<WhoCanGoFold w={who} />}
-              />
-              <SectorsMini data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />
+              {teamsCard}
+              {sectorsMiniCard}
             </div>
             <div className="col-centre stack">
               {mapCard}
@@ -1470,32 +1564,3 @@ export default function App() {
   );
 }
 
-/**
- * How long the search has run, in the header: "Mission running 3 h 12 min", frozen at the find as
- * "Found after 2 h 30 min" (the same minutes as the found banner). Sightline stores when the mission
- * started, not when the person was last seen, so it says "mission running" rather than "missing for".
- * Ticks every 30 seconds; not announced to screen readers on each tick.
- */
-function MissionClock({ startedAt, found }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (found) return undefined;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(t);
-  }, [found]);
-  if (!startedAt) return null;
-  const minutes = found
-    ? found.minutesFromStart ?? (Date.parse(found.at) - Date.parse(startedAt)) / 60000
-    : Math.floor(Math.max(0, now - Date.parse(startedAt)) / 60000);
-  return (
-    <span
-      className={`clock${found ? ' stopped' : ''}`}
-      aria-live="off"
-      title={found ? 'Time from mission start until the person was found' : `Time since the mission started (${new Date(startedAt).toLocaleString()})`}
-    >
-      <i aria-hidden="true" />
-      {found ? 'Found after' : 'Mission running'} <b className="mono">{duration(minutes)}</b>
-    </span>
-  );
-}

@@ -94,6 +94,7 @@ export function statusCounts(data) {
   const leads = data.leads ?? { toVerify: count('confirmed'), searchedSince: 0, unsure: count('unsure') };
   return {
     toReview: count('pending'),
+    toReviewPhotos: data.detections.filter((x) => x.decision === 'pending' && x.source !== 'report').length,
     detections: data.detections.length,
     teamsOut: out.length,
     teamsBack: out.filter((s) => s.assignment.returned).length,
@@ -162,4 +163,117 @@ export function groupReviewFirst(items) {
     else groups.push({ key, effect: m ? m[0].replace(/^Not a person/, '“Not a person”') : null, items: [d] });
   }
   return { groups, barely: allPhotos && largest != null && largest < 0.5 };
+}
+
+/** Plural helper: "1 team", "3 teams". */
+const nWord = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The status line as one sentence of parts ("15 min in · nobody out · 27% searched · 35 photos to
+ * check"). Each part has a `key` (what its popover explains and where it jumps) and a `tone`. Built
+ * from statusCounts(data) only, so the numbers are the ones the old chips showed.
+ */
+export function statusParts(c, { minutes = null, found = null } = {}) {
+  const parts = [];
+  if (minutes != null) parts.push({ key: 'clock', text: found ? `found after ${duration(minutes)}` : `${duration(minutes)} in` });
+  let teams;
+  if (found && c.teamsOut > 0) teams = `${nWord(c.teamsOut, 'team')} still out`;
+  else if (c.teamsOut === 0) teams = 'nobody out';
+  else teams = `${nWord(c.teamsOut, 'team')} out${c.teamsBack ? `, ${c.teamsBack} back` : ''}`;
+  parts.push({ key: 'teams', text: teams, tone: c.teamsBack > 0 || (found && c.teamsOut > 0) ? 'warn' : '' });
+  parts.push({ key: 'searched', text: `${pct(c.overallPod)} searched` });
+  if (!found) {
+    const photos = c.toReviewPhotos ?? c.toReview;
+    const noun = c.toReview === 0 ? null : photos === c.toReview ? (c.toReview === 1 ? 'photo' : 'photos') : photos === 0 ? (c.toReview === 1 ? 'report' : 'reports') : null;
+    parts.push({ key: 'review', text: c.toReview === 0 ? 'nothing to check' : `${c.toReview}${noun ? ` ${noun}` : ''} to check`, tone: c.toReview > 0 ? 'info' : '' });
+  }
+  if (c.leadsToVerify > 0) parts.push({ key: 'leads', text: `${nWord(c.leadsToVerify, 'lead')} to verify`, tone: 'lead' });
+  if (found) parts.push({ key: 'found', text: `found in ${found.sector}`, tone: 'lead' });
+  return parts;
+}
+
+/**
+ * Which features of the starting map run through a sector ("trail runs through it"), for the map's
+ * hover line. A feature counts when one of its points, or the midpoint of one of its segments, is in
+ * the sector. `features` is data.map.scenarioFeatures ([{ kind, points: [[lat, lon]] }]).
+ */
+export function sectorFeatureWords(grid, n, features, sector) {
+  if (!features?.length) return '';
+  const b = sectorBox(n, sector);
+  const inside = ([fx, fy]) => fx >= b.x && fx < b.x + b.w && fy >= b.y && fy < b.y + b.w;
+  const kinds = [];
+  for (const f of features) {
+    const xy = (f.points ?? []).map(([lat, lon]) => toXY(grid, lat, lon));
+    // Sample each segment, so a long straight stretch that crosses a sector with no point in it counts.
+    const along = (a, p) => Array.from({ length: 17 }, (_, k) => [a[0] + ((p[0] - a[0]) * k) / 16, a[1] + ((p[1] - a[1]) * k) / 16]);
+    const hit = xy.some(inside) || xy.slice(1).some((p, i) => along(xy[i], p).some(inside));
+    if (hit && !kinds.includes(f.kind)) kinds.push(f.kind);
+  }
+  const name = { trail: 'trail', drainage: 'creek', creek: 'creek' };
+  const words = kinds.map((k) => name[k] ?? k);
+  if (!words.length) return '';
+  return words.length === 1 ? `${words[0]} runs through it` : `${words.join(' and ')} run through it`;
+}
+
+/**
+ * The Mission Brief's words, built from the mission: a context line (where the person was last seen,
+ * how to read the colours, what the drones found) and the one job to do now with its button.
+ * `go` is the step the brief leads with (briefStep in focus.js); `cta.act` names what the button does.
+ * Never says an area is empty: it speaks of chance and of how well ground was searched.
+ */
+export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = false, sweeping = false } = {}) {
+  const pending = (data.queueIds ?? []).length;
+  const photos = data.detections.filter((d) => d.source !== 'report').length;
+  const reports = data.detections.length - photos;
+  const best = data.recommendations?.[0] ?? null;
+  const out = data.sectors.find((s) => teamOut(s.assignment));
+  const context = [
+    `The person was last seen at the triangle${minutes > 0 ? `; the search has run ${duration(minutes)}` : ''}.`,
+    mode === 'dark' ? 'Brighter means more likely.' : 'Darker means more likely.',
+  ];
+  if (photos) context.push(`Drones ${sweeping ? 'have flagged' : 'flagged'} ${nWord(photos, 'photo')}${sweeping ? ' so far' : ''}${reports ? `, and ${nWord(reports, 'field report')} came in` : ''}.`);
+  else if (reports) context.push(`${nWord(reports, 'field report')} came in.`);
+  else if (sweeping) context.push('Drones are flying the area now; flagged photos will appear here.');
+  else context.push('No photos or reports yet.');
+
+  const first = !data.detections.some((d) => d.decision !== 'pending') && !data.sectors.some((s) => s.assignment);
+  const lead = first ? 'Your first job' : 'Next';
+  let job;
+  let cta = null;
+  switch (go) {
+    case 'review':
+      if (reviewing) job = 'For each photo: is it a person? Answer with the buttons or the keys P, N and U.';
+      else {
+        job = `${lead}: check ${pending === 1 ? 'it' : 'them'}.`;
+        cta = { label: `Start reviewing (${pending})`, act: 'review' };
+      }
+      break;
+    case 'assign':
+      job = best ? `${lead}: send a team to ${best.sector}, the most likely place left (${pct(best.poa)}).` : `${lead}: send a team out.`;
+      cta = best ? { label: `Assign a team to ${best.sector}`, act: 'assign', sector: best.sector } : { label: 'Choose where to search', act: 'assign' };
+      break;
+    case 'pod':
+      job = out ? `A team is searching ${out.sector}. When they are back, record how thoroughly they searched.` : 'When a team is back, record how thoroughly it searched.';
+      cta = { label: out ? `Record ${out.sector}'s result` : 'Record a result', act: 'pod', sector: out?.sector };
+      break;
+    case 'plan':
+      job = 'More than one team? Let Sightline pick their sectors together.';
+      cta = { label: 'Plan several teams', act: 'plan' };
+      break;
+    case 'ask':
+      job = 'Not sure what comes next? The to-do list and the Rovo coordinator give the same answer.';
+      cta = { label: 'What needs doing now?', act: 'ask' };
+      break;
+    case 'found':
+      job = 'When a team finds the person, mark it here to stop the search.';
+      cta = { label: 'Person found', act: 'found' };
+      break;
+    case 'report':
+      job = 'The person is found. Write the after-action report for the record.';
+      cta = { label: 'Write the after-action report', act: 'report' };
+      break;
+    default:
+      job = 'Every panel is in the full console.';
+  }
+  return { context: context.join(' '), job, cta };
 }
