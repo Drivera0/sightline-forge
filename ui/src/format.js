@@ -220,9 +220,12 @@ const nWord = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  * check"). Each part has a `key` (what its popover explains and where it jumps) and a `tone`. Built
  * from statusCounts(data) only, so the numbers are the ones the old chips showed.
  */
-export function statusParts(c, { minutes = null, found = null } = {}) {
+export function statusParts(c, { minutes = null, found = null, missing = null } = {}) {
   const parts = [];
   if (minutes != null) parts.push({ key: 'clock', text: found ? `found after ${duration(minutes)}` : `${duration(minutes)} in` });
+  // How long since the person was last seen, when the mission was given that time. Shown whether or
+  // not the terrain loads, so it never depends on the map.
+  if (!found && missing != null) parts.push({ key: 'missing', text: `last seen ${duration(missing)} ago` });
   let teams;
   if (found && c.teamsOut > 0) teams = `${nWord(c.teamsOut, 'team')} still out`;
   else if (c.teamsOut === 0) teams = 'nobody out';

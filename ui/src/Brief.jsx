@@ -67,7 +67,8 @@ export function MissionBrief({ copy, step, total, busy, onAct, quiet = false }) 
 export function StatusSentence({ data, onJump, free = null }) {
   const c = statusCounts(data);
   const minutes = useMissionMinutes(data.startedAt, data.found);
-  const parts = statusParts(c, { minutes, found: data.found });
+  const missing = useMissionMinutes(data.lastSeenAt ?? null, data.found);
+  const parts = statusParts(c, { minutes, found: data.found, missing: data.lastSeenAt ? missing : null });
   const s = (n, one, many) => (n === 1 ? one : many);
   const go = (close, what) => () => {
     close();
@@ -80,6 +81,16 @@ export function StatusSentence({ data, onJump, free = null }) {
           <>
             <b>{data.found ? 'Time from mission start until the person was found' : 'Time since the mission started'}</b>
             <p>{data.startedAt ? `Started ${new Date(data.startedAt).toLocaleString()}.` : ''} Sightline counts from when the mission was started here, not from when the person went missing.</p>
+          </>
+        );
+      case 'missing':
+        return (
+          <>
+            <b>Time since the person was last seen</b>
+            <p>
+              Last seen {new Date(data.lastSeenAt).toLocaleString()}, as entered when the mission was started. Once the terrain has loaded, the dotted line on the map marks the furthest they could have walked
+              since. It is a limit on walking and changes no chance on the map.
+            </p>
           </>
         );
       case 'teams':
