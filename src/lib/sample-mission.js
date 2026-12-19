@@ -20,6 +20,8 @@ export const SAMPLE = {
     radiusM: 1500,
     priorScaleM: 500,
     segments: SAMPLE_SEGMENTS,
+    // Last seen 24 minutes before the start, so the map shows how far a person could have walked since.
+    lastSeenHoursAgo: 0.4,
   },
   detectionsCsv: [
     'lat,lon,confidence,note',
