@@ -4,9 +4,10 @@
  * that would not.
  *
  * Checks:
- *  - the user can browse, create and transition issues in the project (asked as the user, the same
- *    question access.js asks before every change);
- *  - the user can delete issues (only needed to reset a training mission, so it never blocks);
+ *  - the user can browse, create, transition and edit issues in the project (asked as the user, the
+ *    same question access.js asks before every change);
+ *  - the user can assign issues (only needed to give an assignment to someone else) and delete
+ *    issues (only needed to reset a training mission); neither blocks;
  *  - the project has an issue type the app can create (the same choice jira.js makes);
  *  - that issue type's workflow has a status in the Done category, so finished searches can be
  *    closed (closing is best effort in jira.js, so this never blocks either).
@@ -16,9 +17,7 @@
  */
 import api, { route } from '@forge/api';
 import { pickIssueType } from './jira.js';
-import { isConsentNeeded } from './access.js';
-
-const PERMS = ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'TRANSITION_ISSUES', 'DELETE_ISSUES'];
+import { isConsentNeeded, PERMISSIONS as PERMS } from './access.js';
 
 const check = (id, label, ok, fix, blocking = true) => ({ id, label, ok: !!ok, fix: ok ? null : fix, blocking });
 
@@ -66,6 +65,10 @@ export async function preflight(projectKey, accountId = null) {
     checks.push(check('browse', 'You can see the project', has('BROWSE_PROJECTS'), 'Ask a project admin to give you the Browse projects permission.'));
     checks.push(check('create', 'You can create issues', has('CREATE_ISSUES'), 'Ask a project admin to give you the Create issues permission.'));
     checks.push(check('transition', 'You can move issues between statuses', has('TRANSITION_ISSUES'), 'Ask a project admin to give you the Transition issues permission.'));
+    checks.push(check('edit', "You can edit issues (decisions change an issue's labels)", has('EDIT_ISSUES'), 'Ask a project admin to give you the Edit issues permission.'));
+    checks.push(
+      check('assign', 'You can assign issues (only to give an assignment to someone else)', has('ASSIGN_ISSUES'), 'To give assignments to other people, ask a project admin for the Assign issues permission. You can still take assignments yourself.', false),
+    );
     checks.push(
       check('delete', 'You can delete issues (only to reset a training mission)', has('DELETE_ISSUES'), 'To reset a training mission later, ask a project admin for the Delete issues permission, or ask someone who has it to reset it.', false),
     );

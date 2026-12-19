@@ -15,7 +15,7 @@ test("a project where everything works passes every check", async () => {
     assert.equal(c.ok, true, c.id);
     assert.equal(c.fix, null, c.id);
   }
-  assert.deepEqual(Object.keys(byId(r)).sort(), ["browse", "create", "delete", "doneStatus", "issueType", "transition"]);
+  assert.deepEqual(Object.keys(byId(r)).sort(), ["assign", "browse", "create", "delete", "doneStatus", "edit", "issueType", "transition"]);
 });
 
 test("missing Transition issues blocks starting and says who to ask", async () => {

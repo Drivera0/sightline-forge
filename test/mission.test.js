@@ -10,6 +10,7 @@ import training from "../src/data/training-mission.js";
 import * as mission from "../src/backend/mission.js";
 import { handler } from "../src/resolvers/index.js";
 import * as rovo from "../src/rovo.js";
+import { checkAccessAs } from "../src/backend/access.js";
 
 // Refusals and skipped workflow steps are logged by the code under test; keep the test output readable.
 console.error = () => {};
@@ -357,7 +358,7 @@ test("UI resolvers check what the signed-in user may do in the project", async (
   assert.ok(site.userCalls.at(-1).includes(`projectKey=${P}`));
 
   // Create but not delete: can run a training mission, cannot reset it; can end a real one.
-  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true, DELETE_ISSUES: false };
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true, EDIT_ISSUES: true, DELETE_ISSUES: false };
   res = await invoke(site, "startTraining", {}, as("member"));
   assert.equal(res.ok, true, res.error);
   res = await invoke(site, "planTeams", { teams: 2 }, as("member"));
@@ -395,11 +396,41 @@ test("a passed permission check is reused for a short while, per user and level"
   assert.equal(site.userCalls.length, 1);
   await invoke(site, "getMission", {}, { accountId: "someone-else" });
   assert.equal(site.userCalls.length, 2);
-  // A Browse-only viewer: the write check fails, then the read check passes.
+  // A Browse-only viewer: the write check fails and the read check passes on the same answer from
+  // Jira, which is kept for a minute too, so a polling page asks Jira once, not twice every poll.
   site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, TRANSITION_ISSUES: false };
-  const res = await invoke(site, "getMission", {}, { accountId: "viewer-2" });
-  assert.equal(res.ok, true);
-  assert.equal(site.userCalls.length, 4);
+  for (let i = 0; i < 5; i += 1) {
+    const res = await invoke(site, "getMission", {}, { accountId: "viewer-2" });
+    assert.equal(res.ok, true);
+  }
+  assert.equal(site.userCalls.length, 3);
+  // A refused write is refused again from the kept answer, without asking Jira.
+  const refused = await invoke(site, "startTraining", {}, { accountId: "viewer-2" });
+  assert.match(refused.error, /You cannot create issues/);
+  assert.equal(site.userCalls.length, 3);
+});
+
+test("writes also need Edit issues, and giving an assignment to someone else needs Assign issues", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startLive(P, ME, LIVE);
+  site.permissions = { ...site.permissions, EDIT_ISSUES: false };
+  let res = await invoke(site, "createAssignment", { sector: "B2" }, { accountId: "no-edit" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /You cannot edit issues in project/);
+  site.permissions = { ...site.permissions, EDIT_ISSUES: true, ASSIGN_ISSUES: false };
+  res = await invoke(site, "createAssignment", { sector: "B2", assignee: "someone-else-1" }, { accountId: "no-assign" });
+  assert.equal(res.ok, false);
+  assert.match(res.error, /You cannot assign issues in project/);
+  assert.equal(site.issues.size, 0, "nothing was created");
+  // Without an assignee (the creator takes it) Assign issues is not needed.
+  res = await invoke(site, "createAssignment", { sector: "B2" }, { accountId: "no-assign" });
+  assert.equal(res.ok, true, res.error);
+  assert.ok(site.userCalls.at(-1).includes("EDIT_ISSUES") && site.userCalls.at(-1).includes("ASSIGN_ISSUES"));
+  // A field team comment (no signed-in user) is checked for the same write permissions, Edit issues included.
+  site.userPermissions = { "commenter-1": { ...site.permissions, EDIT_ISSUES: false } };
+  await assert.rejects(checkAccessAs(P, "commenter-1"), /may not create, edit and move issues/);
+  await checkAccessAs(P, ME);
 });
 
 test("Forge's consent prompt is let through instead of being shown as an error", async () => {
@@ -432,7 +463,7 @@ test("Rovo actions: plan-teams returns the plan with numbers, mark-person-found 
   let r = await rovo.markPersonFound({ projectKey: P }, ctx);
   assert.match(r.error, /Say where the person was found/);
 
-  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, TRANSITION_ISSUES: true, DELETE_ISSUES: false };
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: false, TRANSITION_ISSUES: true, EDIT_ISSUES: true, DELETE_ISSUES: false };
   r = await rovo.markPersonFound({ projectKey: P, sector: "C3" }, ctx);
   assert.match(r.error, /You cannot create issues/);
   assert.equal((await mission.getMission(P)).found, null);

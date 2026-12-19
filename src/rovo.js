@@ -136,6 +136,9 @@ const createAssignmentVia = (via) =>
   action(
   async ({ payload, projectKey, accountId }) => {
     const who = await assigneeFrom(payload);
+    // Giving the assignment to someone else also needs Assign issues (the action's own check covered
+    // the rest of the write permissions).
+    if (who && who.id !== accountId) await checkAccess(projectKey, { write: true, assign: true, passConsent: true });
     // verify: a verification search of a sector the plan rests on (stress-test). planId: the plan this
     // write belongs to (plan-shift, plan-teams), recorded for check-plan.
     const verify = payload.verify === true || String(payload.verify ?? '').trim().toLowerCase() === 'true';

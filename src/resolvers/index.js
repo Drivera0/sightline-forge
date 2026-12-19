@@ -4,8 +4,9 @@
  *
  * Resolvers run as the app, which can do more than the person looking at the page. So every one
  * first checks, as that person, what they may do in the project: viewing needs Browse projects,
- * changing the mission needs Create issues, and resetting a training mission (which deletes its
- * practice issues) needs Delete issues.
+ * changing the mission needs Create, Edit and Transition issues (and Assign issues to give an
+ * assignment to someone else), and resetting a training mission (which deletes its practice issues)
+ * needs Delete issues. Jira's answer is reused for a minute per person (src/backend/access.js).
  */
 import { availableSearchers } from '../backend/twg.js';
 import ForgeResolver from '@forge/resolver';
@@ -43,7 +44,7 @@ const safe = (fn) => async (req) => {
 };
 
 const check = (context, level) =>
-  checkAccess(projectOf(context), { write: level !== 'read', del: level === 'delete', accountId: context.accountId, passConsent: true });
+  checkAccess(projectOf(context), { write: level !== 'read', del: level === 'delete', assign: level === 'assign', accountId: context.accountId, passConsent: true });
 /** A resolver that only reads. */
 const read = (fn) =>
   safe(async (req) => {
@@ -121,12 +122,15 @@ resolver.define(
 );
 resolver.define(
   'createAssignment',
-  write(({ payload, context }) =>
-    mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId, undefined, typeof payload?.assignee === 'string' ? payload.assignee : undefined, {
+  safe(async ({ payload, context }) => {
+    const assignee = typeof payload?.assignee === 'string' && payload.assignee.trim() ? payload.assignee : undefined;
+    // Giving the assignment to someone else also needs Assign issues.
+    await check(context, assignee && assignee !== context.accountId ? 'assign' : 'write');
+    return mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId, undefined, assignee, {
       verify: payload?.verify === true,
       planId: typeof payload?.planId === 'string' ? payload.planId : null,
-    }),
-  ),
+    });
+  }),
 );
 // Create the assignments of a plan in one go: { created: [{ sector, issueKey }], skipped: [{ sector, reason }] }.
 resolver.define(

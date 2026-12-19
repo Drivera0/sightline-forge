@@ -146,7 +146,7 @@ test("the recallTeams resolver needs write permission and works from the page", 
   let res = await invoke(site, "recallTeams", {}, "viewer-r");
   assert.equal(res.ok, false);
   assert.match(res.error, /You cannot create issues/);
-  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true };
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true, EDIT_ISSUES: true };
   res = await invoke(site, "recallTeams", {}, "manager-r");
   assert.equal(res.ok, true);
   assert.equal(res.data.recalled.length, 2);

@@ -100,7 +100,7 @@ test("the page resolver releases due waves only for someone who may create issue
   let res = await call("viewer-w");
   assert.equal(res.ok, true);
   assert.equal(res.data.wavesReleased, 1, "a viewer's read creates no issues");
-  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true };
+  site.permissions = { BROWSE_PROJECTS: true, CREATE_ISSUES: true, TRANSITION_ISSUES: true, EDIT_ISSUES: true };
   res = await call("manager-w");
   assert.equal(res.data.wavesReleased, TOTAL);
 });
