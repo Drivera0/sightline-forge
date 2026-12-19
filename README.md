@@ -467,7 +467,7 @@ photo.
 **Not yet checked live:** `check-plan`'s re-plan case (through Rovo or **Check plan** on the page), the plan
 watcher's comment, verification searches (**Verify this search**), the **Replay of this session** scrubber, the status line's popovers, the sector hover line,
 the
-`POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the keyboard map, team sizes
+`POD 70 spacing 20 sweep 25` comment command, the keyboard map, team sizes
 and hours (`teamNotes`, `hoursAvailable`, the **Team sizes** field), reads counting sweep waves flown
 before their issues exist ("issue being created"), and, on the second site, Rovo, a user who is not a
 site admin, and Reset. The unit tests cover their backend logic.

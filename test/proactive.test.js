@@ -51,6 +51,10 @@ test("proposal: teams = people with no open assignment, at least 1 and at most 3
   let p = await coordinatorProposal(P);
   assert.equal(p.teams, 1, "nobody counted: still one team");
   assert.equal(p.sectors.length, 1);
+  assert.equal(p.people, 0); {
+    assert.match(p.text, /^Coordinator proposes for the next team \(everyone in the project already has an open Sightline assignment\): send a team to [A-D]\d/);
+    assert.doesNotMatch(p.text, /0 people/);
+  }
   site.assignableUsers = people(2);
   p = await coordinatorProposal(P);
   assert.equal(p.teams, 2);

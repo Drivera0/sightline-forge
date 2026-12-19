@@ -68,6 +68,6 @@ Every test runs on a real (not training) mission started from a last known point
   before calling any action. The site also lists a second "Search Coordinator" from an old development
   install, which answers "No Sightline mission is currently running"; a judge's site has only one.
   Not yet checked live: the clue half of row 2, and rows 5, 5b, 11 and 12, through the agent;
-  the `POD 70 spacing 20 sweep 25` comment, the board drag's proposal, and, on the second site, Rovo, a user who is not a
+  the `POD 70 spacing 20 sweep 25` comment, and, on the second site, Rovo, a user who is not a
   site admin, and Reset.
 - Run the tests with `npm test`.

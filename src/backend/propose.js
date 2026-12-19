@@ -54,6 +54,8 @@ export async function coordinatorProposal(projectKey) {
       const who =
         people == null
           ? `for ${plural(plan.length, 'team', 'teams')}`
+          : people === 0
+          ? `for the next team (everyone in the project already has an open Sightline assignment)`
           : `for ${plural(plan.length, 'team', 'teams')} (${plural(people, 'person', 'people')} in the project ${people === 1 ? 'has' : 'have'} no open Sightline assignment)`;
       const [first, ...rest] = plan;
       const firstText = `${first.sector} (a team there has a ${pc(first.pos)} chance of finding the person)`;
