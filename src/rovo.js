@@ -147,7 +147,7 @@ export const recordSearchResult = action(
             reason: r.reason,
           })),
       useOnlyTheseNumbers: 'Quote the figures above as given. Do not estimate distances or percentages that are not in this result.',
-      message: `Recorded sector ${sector} as searched at ${pc(pod)} POD on ${issueKey}. Nobody was found there; the sector is not declared empty.`,
+      message: `Recorded sector ${sector} as searched at ${pc(view?.pod ?? pod)} POD on ${issueKey}. Nobody was found there; the sector is not declared empty.`,
     };
   },
   { write: true },
