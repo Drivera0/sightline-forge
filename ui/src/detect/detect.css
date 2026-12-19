@@ -1,0 +1,227 @@
+/* Analyse a photo (in-browser detector). Uses the app's tokens from styles.css, so light and dark both work. */
+.detect {
+  display: grid;
+  gap: var(--s3, 12px);
+  padding: var(--s4, 16px);
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.detect-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2, 8px);
+}
+.detect-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: var(--w-semibold);
+}
+.detect-privacy {
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--ok-bg);
+  color: var(--ok);
+  font-size: 0.8125rem;
+  font-weight: var(--w-medium);
+}
+.detect-hint {
+  margin: 0;
+}
+.detect-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2, 8px);
+}
+.detect-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.detect-progress {
+  display: grid;
+  gap: 4px;
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+.detect-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.detect-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+.detect-figure {
+  margin: 0;
+  display: grid;
+  gap: var(--s2, 8px);
+}
+.detect-stage {
+  position: relative;
+  max-width: 100%;
+  width: fit-content;
+  background: var(--sunken);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.detect-img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  height: auto;
+}
+.detect-boxes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.detect-box .box {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.detect-box .ring {
+  fill: none;
+  stroke: var(--map-halo);
+  stroke-width: 3;
+  stroke-opacity: 0.9;
+}
+.detect-box:not(.off) .ring {
+  stroke: var(--accent);
+  stroke-dasharray: 6 4;
+}
+.detect-box.off {
+  opacity: 0.45;
+}
+.detect-box.focus .ring {
+  stroke: var(--focus);
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+.detect-hits,
+.detect-where {
+  margin: 0;
+  padding: var(--s3, 12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+.detect-hits legend,
+.detect-where legend {
+  padding: 0 4px;
+  font-weight: var(--w-semibold);
+}
+.detect-hits ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s2, 8px);
+}
+.detect-hits li {
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+.detect-hits li.focus {
+  border-color: var(--focus);
+  background: var(--hover);
+}
+.detect-hits label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2, 8px);
+  padding: 4px;
+  cursor: pointer;
+}
+.detect-crop {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  background: var(--sunken);
+}
+.detect-hit-text {
+  display: grid;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+.detect-hit-text b {
+  color: var(--text);
+}
+.detect-hit-box {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+.detect-where {
+  display: grid;
+  gap: 6px;
+}
+.detect-where .hint {
+  margin: 0;
+}
+/* The app styles form labels and inputs as full-width blocks; this panel lays them out in a row. */
+.detect-where label,
+.detect-typed label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: normal;
+  color: var(--text);
+}
+.detect input[type='radio'],
+.detect input[type='checkbox'] {
+  width: auto;
+  height: auto;
+  margin: 0;
+  flex: none;
+}
+.detect-where select {
+  width: auto;
+}
+.detect-where select,
+.detect-typed input {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+.detect-typed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3, 12px);
+  padding-left: 24px;
+}
+.detect-typed input {
+  width: 11ch;
+  margin-left: 4px;
+}
+.detect input:focus-visible,
+.detect select:focus-visible,
+.detect button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .detect * {
+    transition: none !important;
+  }
+}
