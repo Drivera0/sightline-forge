@@ -10,6 +10,7 @@
  */
 import * as mission from './backend/mission.js';
 import { checkAccess, isConsentNeeded } from './backend/access.js';
+import * as jira from './backend/jira.js';
 
 // Jira project keys: a capital letter, then capitals, digits or underscores (admins can allow long keys).
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,254}$/;
@@ -90,11 +91,61 @@ export const proposeAssignment = action(({ payload, projectKey }) => {
   return mission.proposal(projectKey, tp > 1 ? tp / 100 : tp);
 });
 
+const ACCOUNT_ID_RE = /^[A-Za-z0-9:_-]{6,128}$/;
+const PICK_SEARCHER = "Call get-available-searchers and pass the person's accountId as assignee (and their name as assigneeName).";
+const sameName = (a, b) => String(a ?? '').trim().replace(/\s+/g, ' ').toLowerCase() === String(b ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Who a Rovo-created assignment goes to. The accountId alone decides; assigneeName is only there so
+ * the approval card shows a name, and it must match that account's real display name. A value that is
+ * not an account id (the model passing "Alana Grant") is refused, never turned into "assign the user".
+ * Returns undefined when no assignee was given: the requester is assigned.
+ */
+async function assigneeFrom(payload) {
+  const raw = payload.assignee;
+  const name = typeof payload.assigneeName === 'string' ? payload.assigneeName.trim() : '';
+  if (raw == null || String(raw).trim() === '') {
+    if (name) throw new Error(`An assignee name ("${name.slice(0, 80)}") was given without an account id, so nothing was created. ${PICK_SEARCHER}`);
+    return undefined;
+  }
+  const id = typeof raw === 'string' ? raw.trim() : '';
+  if (!ACCOUNT_ID_RE.test(id)) {
+    throw new Error(`"${String(raw).slice(0, 80)}" is not a Jira account id, so nothing was created. ${PICK_SEARCHER}`);
+  }
+  let user;
+  try {
+    user = await jira.getUser(id);
+  } catch (e) {
+    // The name cannot be checked, so a card that names someone could be wrong: refuse. Without a
+    // name the card shows only the id, and Jira's own assign call still checks the account.
+    if (name) throw new Error(`Sightline could not look up account id ${id} to check it belongs to ${name} (${e?.message ?? e}), so nothing was created. Try again.`);
+    console.warn(`assignee lookup failed: ${e?.message ?? e}`);
+    return { id, displayName: null };
+  }
+  if (!user) throw new Error(`Jira has no user with account id ${id}, so nothing was created. ${PICK_SEARCHER}`);
+  if (name && !sameName(user.displayName, name)) {
+    throw new Error(`Account id ${id} belongs to ${user.displayName || 'someone else'}, not ${name}, so nothing was created. Check get-available-searchers and pass the accountId and name of the same person.`);
+  }
+  return { id, displayName: user.displayName || null };
+}
+
 export const createAssignment = action(
   async ({ payload, projectKey, accountId }) => {
-    const assignee = typeof payload.assignee === 'string' && /^[A-Za-z0-9:_-]{6,128}$/.test(payload.assignee.trim()) ? payload.assignee.trim() : undefined;
-    const r = await mission.createAssignment(projectKey, payload.sector, accountId, 'rovo', assignee);
-    return { created: true, ...r, message: `Created ${r.issueKey}: search sector ${r.sector}. The team records its POD on that issue when it is back.${r.assignedTo ? '' : ' Jira did not accept the assignee, so nobody is assigned.'}` };
+    const who = await assigneeFrom(payload);
+    const r = await mission.createAssignment(projectKey, payload.sector, accountId, 'rovo', who?.id);
+    const assignedTo = !r.assignedTo ? null : who ? who.displayName || who.id : 'you';
+    const whoText = !r.assignedTo
+      ? ' Jira did not accept the assignee, so nobody is assigned.'
+      : who
+        ? ` Assigned to ${who.displayName || `account ${who.id}`}.`
+        : ' Assigned to you (no assignee was given).';
+    return {
+      created: true,
+      ...r,
+      assignedTo,
+      ...(r.assignedTo ? { assigneeAccountId: r.assignedTo } : {}),
+      message: `Created ${r.issueKey}: search sector ${r.sector}.${whoText} The team records its POD on that issue when it is back.`,
+    };
   },
   { write: true },
 );

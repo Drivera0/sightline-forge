@@ -107,7 +107,11 @@ async function fromGraph(accountId, notes) {
     if (r.value.more) notes.push(`Team ${teamName} has more than ${MAX_PAGES * 25} members; only the first ${MAX_PAGES * 25} were read.`);
     for (const n of r.value.nodes) {
       if (n.__typename && n.__typename !== 'AtlassianUser') continue;
-      if (isBotAccount({ accountType: n.accountType, name: n.name })) continue;
+      // Graph results are filtered by name only. Q_MEMBERS asks for id, accountId and name; Sightline
+      // has not verified that the curated AtlassianUser type exposes an account type field, and asking
+      // for a field the schema lacks fails the whole query. So an app account whose name does not look
+      // like a bot can appear in a graph list. The Jira fallback filters by accountType as well.
+      if (isBotAccount({ name: n.name })) continue;
       const id = n.accountId ?? accountFromAri(n.id);
       if (!id) continue;
       const p = people.get(id) ?? { accountId: id, name: n.name || null, teams: [], openAssignments: 0 };

@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { install } from "./helpers/fake-forge.js";
 import { availableSearchers } from "../src/backend/twg.js";
 import { getAvailableSearchers } from "../src/rovo-twg.js";
-import * as rovo from "../src/rovo.js";
 
 console.error = () => {};
 console.warn = () => {};
@@ -134,9 +133,8 @@ test("the list is capped at 25 people", async () => {
   assert.ok(r.notes.some((x) => /25 people/.test(x)));
 });
 
-const actionReady = typeof rovo.action === "function" ? false : "add `export { action };` to src/rovo.js";
 
-test("the Rovo action says where the list came from", { skip: actionReady }, async () => {
+test("the Rovo action says where the list came from", async () => {
   const site = fresh();
   site.graph = twoTeams;
   const r = await getAvailableSearchers({ projectKey: site.projectKey }, { principal: { accountId: ME } });
@@ -145,7 +143,7 @@ test("the Rovo action says where the list came from", { skip: actionReady }, asy
   assert.match(r.cameFrom, /Teamwork Graph/);
 });
 
-test("the Rovo action refuses a project the user cannot browse and reads nothing", { skip: actionReady }, async () => {
+test("the Rovo action refuses a project the user cannot browse and reads nothing", async () => {
   const site = fresh();
   site.graph = twoTeams;
   site.permissions.BROWSE_PROJECTS = false;
@@ -179,6 +177,21 @@ test("Who can go leaves out bot accounts from the Teamwork Graph and from the Ji
   let r = await availableSearchers(site.projectKey, ME);
   assert.equal(r.source, "teamwork-graph");
   assert.deepEqual(r.people.map((p) => p.accountId), ["u-ann"]);
+
+  // Graph results are filtered by name only: the member query asks for no account type field
+  // (unverified in the schema; an unknown field would fail the whole query), so none is used.
+  let membersQuery = "";
+  site.graph = (q, v, op) => {
+    if (op === "sightline_userTeams") return page("atlassianUserInTeams", [{ __typename: "AtlassianTeam", id: "ari:t", displayName: "Ground team" }]);
+    membersQuery = q;
+    return page("atlassianTeamMembers", [
+      { __typename: "AtlassianUser", accountId: "u-ann", name: "Ann Talbot" },
+      { __typename: "AtlassianUser", accountId: "u-app", name: "Jira Automation", accountType: "app" },
+    ]);
+  };
+  r = await availableSearchers(site.projectKey, ME);
+  assert.doesNotMatch(membersQuery, /accountType/);
+  assert.deepEqual(r.people.map((p) => p.accountId).sort(), ["u-ann", "u-app"], "an app named like a person is not caught by the name filter");
 
   site.graph = null;
   site.assignableUsers = [

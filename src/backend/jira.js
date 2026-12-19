@@ -195,6 +195,16 @@ export function transitionToCategory(issueKey, category) {
   });
 }
 
+/**
+ * A Jira user by account id, as the app: { accountId, displayName, accountType, active }, or null when
+ * Jira has no such user (404). Any other failure throws.
+ */
+export async function getUser(accountId) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/user?accountId=${accountId}`, { headers: { Accept: 'application/json' } });
+  if (res.status === 404) return null;
+  return call(null, {}, res);
+}
+
 /** Assign an issue to a user. */
 export function assign(issueKey, accountId) {
   if (!accountId) return Promise.resolve(false);

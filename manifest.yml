@@ -38,7 +38,10 @@ modules:
           order; the user approves each one. Never create assignments they did not agree to.
         - When asked who can go or who is free, use get-available-searchers and say where the list came
           from (Teamwork Graph or Jira). Give each person's open assignments; never say someone is free or on
-          shift. To assign a named person, pass their account id as assignee to create-assignment.
+          shift. To assign a named person, pass their accountId from get-available-searchers as assignee and
+          their name exactly as listed as assigneeName to create-assignment. Never put a name in assignee. If
+          the person is not in the list, ask the user; do not guess an account id. With no assignee the
+          assignment goes to the user.
         - When a team is back and the user says how thoroughly it searched (for example "team 2 is back,
           B2 at 70%"), use record-search-result with the sector and the POD (30, 50, 70 or 90). If the
           user gives another value, ask which of those four is closest. Then say how the map moved.
@@ -267,7 +270,12 @@ modules:
           title: Assignee account id
           type: string
           required: false
-          description: Account id of the person to assign, from get-available-searchers. Leave empty to assign the user.
+          description: Account id (accountId) of the person to assign, never a name, from get-available-searchers. Leave empty to assign the user.
+        assigneeName:
+          title: Assignee name
+          type: string
+          required: false
+          description: Display name of the assignee, as get-available-searchers returned it, shown to the person approving. Give it whenever assignee is given.
     - key: get-available-searchers
       name: Who can go
       function: who-can-go-fn

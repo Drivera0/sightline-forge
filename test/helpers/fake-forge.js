@@ -49,6 +49,7 @@ export function install(projectKey = "SAR") {
     // the user, or throws. null: the call throws, as when the platform refuses it.
     graph: null,
     graphCalls: [], // [operationName, variables] of every Teamwork Graph call
+    users: {}, // what /user?accountId= answers, by account id: { displayName, accountType, active }; others 404
     assignableUsers: [], // what /user/assignable/search answers: [{ accountId, displayName, active, accountType }]
     text: (key) => JSON.stringify(site.issues.get(key)),
     // Forge LLMs: (prompt) => response for chat(), or null to fail as when the usage quota is used up.
@@ -113,6 +114,11 @@ export function install(projectKey = "SAR") {
       if (site.failWorkflow) return respond(400, { errorMessages: ["no"] });
       site.links.push([body.inwardIssue.key, body.outwardIssue.key, body.type.name]);
       return respond(201);
+    }
+    if (path.startsWith("/rest/api/3/user?")) {
+      const id = new URL(path, "https://x").searchParams.get("accountId");
+      const u = site.users[id];
+      return u ? respond(200, { accountId: id, accountType: "atlassian", active: true, ...u }) : respond(404, { errorMessages: [`Specified user does not exist or you do not have required permissions`] });
     }
     if (path.startsWith("/rest/api/3/user/assignable/search?")) return respond(200, site.assignableUsers);
     // Users with every listed permission in the project: the asked-for account if the fake site grants

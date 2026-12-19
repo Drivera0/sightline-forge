@@ -9,7 +9,11 @@
  * result as a proposal and asks a person to confirm it.
  */
 
-/** The smallest Claude model Forge LLMs offers. */
+/**
+ * Fallback model id only. The model actually used is picked at runtime from Forge LLMs list(): the
+ * cheapest active Haiku the site offers (see pickModel below). This id is used when list() fails or
+ * returns nothing, and in tests that swap in a fake chat().
+ */
 export const MODEL = 'claude-haiku-4-5-20251001';
 export const TIMEOUT_MS = 15000;
 export const POD_VALUES = [30, 50, 70, 90];
