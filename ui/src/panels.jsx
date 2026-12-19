@@ -159,6 +159,16 @@ export function Menu({ id, label, open, setOpen, items, busy }) {
   const enabled = () => [...(list.current?.querySelectorAll('[role="menuitem"]:not(:disabled)') ?? [])];
   useEffect(() => {
     if (!open) return undefined;
+    // The menu hangs from the button's right edge; when that would put it past the left edge of the
+    // page (the button is the first thing in the header, as after a find), hang it from the left edge.
+    if (list.current) {
+      list.current.style.right = '';
+      list.current.style.left = '';
+      if (list.current.getBoundingClientRect().left < 4) {
+        list.current.style.right = 'auto';
+        list.current.style.left = '0';
+      }
+    }
     enabled()[0]?.focus();
     const onDoc = (e) => {
       if (!list.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false);
