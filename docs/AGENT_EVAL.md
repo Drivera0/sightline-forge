@@ -40,7 +40,9 @@ Every test runs on a real (not training) mission started from a last known point
   phrasing, and whether it repeats the numbers faithfully, is only checked live.
 - Rovo's approval card is drawn by Rovo for actions declared with the CREATE or UPDATE verb. The tests
   check that every write action is declared that way and that the app checks the user's Create issues
-  permission; they cannot show the card.
+  permission; they cannot show the card. The card is Rovo chat's: when the same actions are called as
+  `rovo:mcp` tools, the outside MCP client decides how to confirm a write, and the app still checks
+  the user's Jira permissions.
 - Checked live on Dec 18, 2026, in a fresh team-managed project: rows 1, 8 and 10, the record half of
   row 2 (approval card, then B2 recorded at 70% and its chance moved from 8.8% to 2.8%), the follow-up
   questions the agent suggests after each answer, and the **Ask the Coordinator** button opening this
