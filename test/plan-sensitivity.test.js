@@ -20,6 +20,7 @@ import {
   replay,
   planOn,
   fragility,
+  groupFragility,
   cheapestSearch,
   questionsThatChangeThePlan,
   doubtedPod,
@@ -118,6 +119,46 @@ test("fragility leaves out a search whose cut changes nothing, and uses a lower 
   assert.deepEqual(doubtedPod({ pod: 0.7, podTeam: 0.7, podCoverage: 0.55 }), { pod: 0.55, basis: "cross-check" });
   assert.deepEqual(doubtedPod({ pod: 0.55, podTeam: 0.7, podCoverage: 0.55 }), { pod: 0.55 * 0.6, basis: "doubt" });
   assert.deepEqual(doubtedPod({ pod: 0.5 }), { pod: 0.3, basis: "doubt" });
+});
+
+test("fragility groups searches with the same effect into one line and keeps each search for its own verify", () => {
+  const scn = buildScenario(LIVE);
+  const ctx = ctxOf(scn);
+  const looks = [searchLook(scn, "B2", 0.7), searchLook(scn, "B3", 0.713), searchLook(scn, "C2", 0.7), searchLook(scn, "C3", 0.713)];
+  const items = fragility(ctx, looks);
+  const groups = groupFragility(items);
+  // Every item lands in exactly one group, in order.
+  assert.deepEqual(groups.flatMap((g) => g.items), items);
+  for (const g of groups) {
+    assert.deepEqual(g.sectors, g.items.map((f) => f.sector));
+    for (const f of g.items) {
+      assert.equal(f.pick, g.pick);
+      assert.equal(f.was, g.was);
+      assert.equal(f.basis, g.basis);
+    }
+    if (g.items.length === 1) assert.equal(g.says, g.items[0].says);
+    else {
+      const f = g.items[0];
+      const named = g.items.map((x) => `${x.sector} ${Math.round(x.reportedPod * 1000) / 10}%`).join(", ");
+      const effect = g.items.every((x) => x.now === x.sector) ? `that sector would be pick ${f.pick} instead of ${f.was}` : `${f.now} would be pick ${f.pick} instead of ${f.was}`;
+      assert.equal(g.says, `The plan rests on ${g.items.length} earlier searches (${named}): if any of them was nearer 60% of what was reported, ${effect}.`);
+    }
+    assert.doesNotMatch(g.says, CLEAR);
+    assert.doesNotMatch(g.says, /\d\.\d{2,}%/, "percents carry at most one decimal");
+  }
+  // On this map the four searches each put their own sector ahead of the same pick: one line, not four.
+  assert.ok(items.length > 1 && groups.length < items.length, "searches with the same effect are folded together");
+});
+
+test("groupFragility keeps single items as they are and does not merge different effects", () => {
+  const item = (sector, pick, was, now, basis = "doubt") => ({ sector, issueKey: `X-${sector}`, reportedPod: 0.7, testedPod: 0.42, basis, pick, was, now, topChanges: pick === 1, says: `own ${sector}` });
+  const g = groupFragility([item("B2", 1, "A2", "B2"), item("B3", 2, "A2", "B3"), item("C2", 2, "A2", "C2"), item("C3", 2, "A2", "C3", "cross-check"), item("D1", 3, "A3", "A4"), item("D2", 3, "A3", "A4")]);
+  assert.deepEqual(g.map((x) => x.sectors), [["B2"], ["B3", "C2"], ["C3"], ["D1", "D2"]]);
+  assert.equal(g[0].says, "own B2");
+  assert.equal(g[1].says, "The plan rests on 2 earlier searches (B3 70%, C2 70%): if any of them was nearer 60% of what was reported, that sector would be pick 2 instead of A2.");
+  assert.equal(g[2].says, "own C3");
+  assert.equal(g[3].says, "The plan rests on 2 earlier searches (D1 70%, D2 70%): if any of them was nearer 60% of what was reported, A4 would be pick 3 instead of A3.");
+  assert.deepEqual(groupFragility([]), []);
 });
 
 // ---------- pure: cheapest search ----------
@@ -227,13 +268,13 @@ test("stress-test writes nothing; after a recorded search its fragility matches 
   // The same answer from the pure functions on the same looks.
   const scn = buildScenario(LIVE);
   const ctx = ctxOf(scn);
-  const pure = fragility(ctx, [searchLook(scn, "B2", 0.7)]);
+  const pure = groupFragility(fragility(ctx, [searchLook(scn, "B2", 0.7)]));
   assert.deepEqual(r.fragility.map((f) => f.says), pure.map((f) => f.says));
   assert.deepEqual(r.plan, planOn(ctx, replay(ctx, [searchLook(scn, "B2", 0.7)])).map((p) => p.sector));
   assert.equal(r.cheapestSearch.says, cheapestSearch(ctx, [searchLook(scn, "B2", 0.7)]).says);
   // Team count was not given, so it is a question (1 team vs 6 always gives different plans).
   assert.ok(r.questionsThatChangeThePlan.some((q) => q.unknown === "teams"));
-  for (const f of r.fragility) assert.deepEqual(f.verifyWrite.inputs, { projectKey: P, sector: f.sector, verify: true });
+  for (const f of r.fragility) for (const x of f.searches) assert.deepEqual(x.verifyWrite.inputs, { projectKey: P, sector: x.sector, verify: true });
   assert.doesNotMatch(JSON.stringify(r), CLEAR);
   // The page's resolver path gives the same answer.
   const sit = await rovo.getSituation({ projectKey: P }, CTX);

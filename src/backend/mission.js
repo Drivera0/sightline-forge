@@ -33,7 +33,7 @@ import {
   TIE_TOLERANCE,
 } from '../lib/searchmap.js';
 import { compareStrategies } from '../lib/strategy.js';
-import { fragility, cheapestSearch, questionsThatChangeThePlan, planOn, DOUBT_FACTOR, PROBE_PEOPLE } from '../lib/sensitivity.js';
+import { fragility, groupFragility, cheapestSearch, questionsThatChangeThePlan, planOn, DOUBT_FACTOR, PROBE_PEOPLE } from '../lib/sensitivity.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
@@ -713,7 +713,11 @@ export async function situation(projectKey) {
     ...(() => {
       if (s.found || !top) return {};
       const ins = insightsOf(s, { questions: false });
-      return { fragility: ins.fragility.map((f) => ({ sector: f.sector, issueKey: f.issueKey, says: f.says, verifyWrite: f.verifyWrite })), ...(ins.fragilityLine ? { fragilityLine: ins.fragilityLine } : {}) };
+      const slim = (x) => ({ sector: x.sector, issueKey: x.issueKey, verifyWrite: x.verifyWrite });
+      return {
+        fragility: ins.fragility.map((f) => ({ says: f.says, sectors: f.sectors, ...(f.searches.length === 1 ? slim(f) : {}), searches: f.searches.map(slim) })),
+        ...(ins.fragilityLine ? { fragilityLine: ins.fragilityLine } : {}),
+      };
     })(),
     trainingScore: (() => {
       const sc = scorecardOf(s.scn, s.detections);
@@ -1898,21 +1902,31 @@ function insightsOf(s, { teams = DEFAULT_TEAMS, teamsGiven = false, hoursGiven =
   const ctx = planContextOf(s, { teams, people });
   const looks = s.map.looks;
   const map = { state: s.map.state, missed: s.map.missed };
-  const frag = fragility(ctx, looks).map((f) => ({
-    sector: f.sector,
-    issueKey: f.issueKey,
-    reportedPod: pct(f.reportedPod),
-    testedPod: pct(f.testedPod),
-    basis: f.basis === 'cross-check' ? 'lower cross-check figure' : `${Math.round(DOUBT_FACTOR * 100)}% of the reported POD`,
-    changesPick: f.pick,
-    planNow: f.planNow,
-    planIfLower: f.planIf,
-    says: f.says,
-    // A second search of the sector checks the figure the plan rests on. Not offered while a team is out there.
-    verifyWrite: s.openSectors.includes(f.sector)
-      ? null
-      : { action: 'create-assignment', inputs: { projectKey: s.projectKey, sector: f.sector, verify: true }, what: `Create a verification search of ${f.sector} (label sightline-verify, linked to ${f.issueKey ?? 'the earlier assignment'}).` },
-  }));
+  // One entry per effect (groupFragility): searches that would each move the plan the same way share
+  // one line, and each search keeps its own verifyWrite in `searches`. A single-search entry also
+  // carries that search's fields at the top level.
+  const frag = groupFragility(fragility(ctx, looks)).map((g) => {
+    const searches = g.items.map((f) => ({
+      sector: f.sector,
+      issueKey: f.issueKey,
+      reportedPod: pct(f.reportedPod),
+      testedPod: pct(f.testedPod),
+      planIfLower: f.planIf,
+      // A second search of the sector checks the figure the plan rests on. Not offered while a team is out there.
+      verifyWrite: s.openSectors.includes(f.sector)
+        ? null
+        : { action: 'create-assignment', inputs: { projectKey: s.projectKey, sector: f.sector, verify: true }, what: `Create a verification search of ${f.sector} (label sightline-verify, linked to ${f.issueKey ?? 'the earlier assignment'}).` },
+    }));
+    return {
+      says: g.says,
+      sectors: g.sectors,
+      basis: g.basis === 'cross-check' ? 'lower cross-check figure' : `${Math.round(DOUBT_FACTOR * 100)}% of the reported POD`,
+      changesPick: g.pick,
+      planNow: g.items[0].planNow,
+      ...(searches.length === 1 ? searches[0] : {}),
+      searches,
+    };
+  });
   const searched = looks.some((l) => l.kind === 'search');
   const fragilityLine = frag.length
     ? null
@@ -2180,7 +2194,7 @@ export async function stressTest(projectKey, teamsIn, { teamNotes = null, hoursA
     questionsThatChangeThePlan: ins.questions.list,
     ...(ins.questions.line ? { questionsLine: ins.questions.line } : {}),
     howToUse:
-      'Quote each fragility says, the cheapestSearch says and each question says as given; never add figures. Ask the user only the questions in questionsThatChangeThePlan, or say questionsLine when it is given. Offer a fragility item\'s verifyWrite only if the user wants that search checked; it needs their approval.',
+      'Quote each fragility says, the cheapestSearch says and each question says as given; never add figures. Ask the user only the questions in questionsThatChangeThePlan, or say questionsLine when it is given. A fragility line may name several searches; each is in its searches list with its own verifyWrite. Offer a verifyWrite only if the user wants that search checked; it needs their approval.',
     nothingWritten: NOTHING_CHANGED,
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
   };

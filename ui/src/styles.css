@@ -4210,6 +4210,11 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
 .plan-insights .pi-list li > span {
   margin-right: var(--s2);
 }
+.plan-insights .pi-verify-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
 .plan-insights .pi-list li .btn,
 .plan-insights .pi-list li button {
   margin-top: var(--s1);

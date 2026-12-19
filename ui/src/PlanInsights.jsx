@@ -4,8 +4,9 @@
  *
  * Shows
  *   - fragility: the recorded team searches the plan rests on (only those that change the plan if the
- *     team's POD was overstated), each with "Verify this search" (a create-assignment with verify, a
- *     button click by the user, labelled sightline-verify and linked to the earlier assignment);
+ *     team's POD was overstated), searches with the same effect on one line, each search with its own
+ *     Verify button (a create-assignment with verify, a button click by the user, labelled
+ *     sightline-verify and linked to the earlier assignment);
  *   - the cheapest search that would change pick 1, and one that would change nothing;
  *   - the questions whose answers change the plan, or "Nothing else you could tell me changes this plan.";
  *   - "Check plan": does the approved plan still hold, did a write not land, or should it be re-planned,
@@ -128,16 +129,32 @@ export default function PlanInsights({ refreshKey = '', teams = undefined, free 
               <h3 className="pi-h">Searches the plan rests on</h3>
               {frag.length ? (
                 <ul className="pi-list">
-                  {frag.map((f) => (
-                    <li key={`${f.sector}-${f.issueKey}`}>
-                      <span>{f.says}</span>
-                      {f.verifyWrite ? (
-                        <Btn kind="ghost" disabled={!free} busy={busy === f.sector} onClick={() => write(f.sector, f.verifyWrite.inputs)} aria-label={`Create a verification search of ${f.sector}`}>
-                          Verify this search
-                        </Btn>
-                      ) : null}
-                    </li>
-                  ))}
+                  {frag.map((f) => {
+                    // One line per effect; a line that names several searches gets one small Verify button per sector.
+                    const searches = (f.searches ?? [f]).filter((x) => x.verifyWrite);
+                    const many = (f.searches ?? [f]).length > 1;
+                    return (
+                      <li key={(f.searches ?? [f]).map((x) => `${x.sector}-${x.issueKey}`).join('|')}>
+                        <span>{f.says}</span>
+                        {searches.length ? (
+                          <span className={many ? 'pi-verify-row' : undefined}>
+                            {searches.map((x) => (
+                              <Btn
+                                key={`${x.sector}-${x.issueKey}`}
+                                kind="ghost"
+                                disabled={!free}
+                                busy={busy === x.sector}
+                                onClick={() => write(x.sector, x.verifyWrite.inputs)}
+                                aria-label={`Create a verification search of ${x.sector}`}
+                              >
+                                {many ? `Verify ${x.sector}` : 'Verify this search'}
+                              </Btn>
+                            ))}
+                          </span>
+                        ) : null}
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : (
                 <p className="muted">{data.fragilityLine}</p>

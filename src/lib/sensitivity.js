@@ -10,6 +10,7 @@
  *   fragility        for each recorded team search: if that team's POD was overstated (cut to the
  *                    lower cross-check figure when one exists and is lower, else to 0.6 x the figure),
  *                    would the plan change? Only searches that change the order are listed.
+ *                    groupFragility folds searches with the same effect into one line.
  *   cheapestSearch   every free sector x {30, 50, 70}% POD, costed in minutes (walk in plus the search
  *                    hours a team needs for that POD, src/lib/teams.js): the cheapest search after
  *                    which, if nobody is found, pick 1 changes.
@@ -127,6 +128,37 @@ export function fragility(ctx, looks) {
   });
   // Pick 1 first, then by the pick that changes, then by sector.
   return items.sort((a, b) => a.pick - b.pick || a.sector.localeCompare(b.sector));
+}
+
+/**
+ * Fragility items grouped by effect, so four searches that each would put their own sector at pick 2
+ * read as one line. Items group when they change the same pick, displace the same sector, were tested
+ * on the same basis, and the sector that moves up is either each item's own sector or the same one.
+ * A group of one keeps the item's own sentence. Every group keeps its items (each with its sector and
+ * issue key) so a verification search can still be offered per sector.
+ * @returns {Array<{says, pick, was, now, basis, topChanges, sectors, items}>} in the order of `items`.
+ */
+export function groupFragility(items) {
+  const groups = new Map();
+  for (const f of items) {
+    const self = f.now === f.sector;
+    const key = `${f.pick}|${f.was ?? ''}|${f.basis}|${self ? '@self' : (f.now ?? '')}`;
+    if (!groups.has(key)) groups.set(key, { self, list: [] });
+    groups.get(key).list.push(f);
+  }
+  return [...groups.values()].map(({ self, list }) => {
+    const f = list[0];
+    const base = { pick: f.pick, was: f.was, now: self && list.length > 1 ? null : f.now, basis: f.basis, topChanges: f.topChanges, sectors: list.map((x) => x.sector), items: list };
+    if (list.length === 1) return { ...base, says: f.says };
+    const why = f.basis === 'cross-check' ? 'the lower of its team estimate and coverage figure' : `${Math.round(DOUBT_FACTOR * 100)}% of what was reported`;
+    const effect = self
+      ? f.was
+        ? `that sector would be pick ${f.pick} instead of ${f.was}`
+        : `that sector would be added as pick ${f.pick}`
+      : differenceText(f);
+    const named = list.map((x) => `${x.sector} ${pct(x.reportedPod)}`).join(', ');
+    return { ...base, says: `The plan rests on ${list.length} earlier searches (${named}): if any of them was nearer ${why}, ${effect}.` };
+  });
 }
 
 /** Minutes for a team of `people` to walk in and search `sector` to `pod`. */
