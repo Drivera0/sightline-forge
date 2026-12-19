@@ -43,7 +43,7 @@ import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
 import { lpbBasis } from '../lib/lpb.js';
 import { searchOutcome, foundStory, radioCall } from '../lib/outcome.js';
-import { LIMITS, buildScenario, validateMissionInput, validateConsensus, validateWalk, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
+import { LIMITS, buildScenario, validateMissionInput, validateConsensus, validateWalk, cellDistancesM, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 import { readHeldBack, heldBackKey } from './heldback.js';
@@ -953,6 +953,10 @@ export async function situation(projectKey) {
         ? 'Training mission: real aerial test photos on a simulated flight path. No real person is missing.'
         : 'Real mission entered by the search manager.',
     ...(s.scn.kind === 'training' && s.scn.priorNote ? { startingMap: s.scn.priorNote } : {}),
+    // A real mission whose starting map follows walking time: say so, so a drop in an uphill sector can be explained.
+    ...(s.scn.params?.walk
+      ? { startingMap: `The starting map measures distance from the last known point as walking time over the terrain, not in a straight line (set on the mission page at ${s.mission.geo.walk.setAt}). Ground that is slow to reach on foot holds less chance than its straight-line distance would give. This is a model (Tobler's hiking function, off path): it knows nothing of vegetation, water, injury or darkness. It can be switched back to distance under the map.` }
+      : {}),
     lastKnownPoint: s.scn.lkp,
     droneSweep: s.scn.waves.length
       ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown${s.awaitingIssue ? `; issue being created for ${s.awaitingIssue} new detection${s.awaitingIssue === 1 ? '' : 's'}` : ''}`
@@ -1540,8 +1544,9 @@ export async function setTravelBasis(projectKey, accountId, input) {
   if (mission.kind !== 'live') throw new Error('The training mission has a fixed starting map. Start a real mission to use walking time.');
   if (mission.found) throw new Error('The person has been found; the starting map can no longer change.');
   const off = input?.off === true;
-  const grid = scenarioOf(mission).grid;
-  const walk = off ? null : validateWalk(input, grid.rows * grid.cols);
+  const scn0 = scenarioOf(mission);
+  const grid = scn0.grid;
+  const walk = off ? null : validateWalk(input, grid.rows * grid.cols, cellDistancesM(scn0), grid.cellM);
   const at = new Date().toISOString();
   const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
     if (latest.found) throw new Error('The person has been found; the starting map can no longer change.');
@@ -3319,7 +3324,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
     ADF.heading(2, 'Method and limits'),
     ADF.bullets([
       [jira.adf.text('The map starts from a prior that falls off with distance from the last known point and is updated with Bayes’ rule after every search that finds nobody: flown photo coverage, photo reviews that found no person, and team searches at their reported POD.')],
-      ...(scn.params?.walk ? [[jira.adf.text('The starting map measured distance from the last known point as walking time over the terrain (Tobler’s hiking function, off path, on public elevation data), not in a straight line. That is a model: it knows nothing of vegetation, water, injury or darkness.')]] : []),
+      ...(scn.params?.walk ? [[jira.adf.text('The starting map measured distance from the last known point as walking time over the terrain (Tobler’s hiking function, off path, on public elevation data), not in a straight line; this was set on the mission page at ' + (s.mission.geo?.walk?.setAt ?? 'a time not recorded') + '. That is a model: it knows nothing of vegetation, water, injury or darkness.')]] : []),
       ...(scn.priorNote ? [[jira.adf.text(scn.priorNote)]] : []),
       ...(segmentMission
         ? [[jira.adf.text(`The segments are the ones drawn in the imported CalTopo or SARTopo file. The map works on cells about ${Math.round(map.grid.cellM)} m across, each counted in the segment that holds its centre, so a segment's edge on the map can be off by up to one cell. Ground outside every segment starts with no chance; it is part of the probability outside the mapped area.`)]]

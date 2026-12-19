@@ -377,15 +377,28 @@ function ringWeights(rings, n, cellM, lkpEastM, lkpSouthM = lkpEastM) {
 }
 
 /** The most walking minutes accepted for a cell (100 hours), and the least of the map that must be reachable. */
-export const WALK_LIMITS = { maxMinutes: 6000, minReachableShare: 0.25 };
+export const WALK_LIMITS = { maxMinutes: 6000, minReachableShare: 0.25, fastestMPerMin: 100, slackCells: 2 };
+
+/** Straight-line metres from the last known point to each cell's centre of a scenario's grid. */
+export function cellDistancesM(scn) {
+  const { originNW, cellM, rows, cols } = scn.grid;
+  const east = (scn.lkp.lon - originNW.lon) * mPerDegLon(originNW.lat);
+  const south = (originNW.lat - scn.lkp.lat) * M_PER_DEG_LAT;
+  return Array.from({ length: rows * cols }, (_, i) => Math.hypot(((i % cols) + 0.5) * cellM - east, (Math.floor(i / cols) + 0.5) * cellM - south));
+}
 
 /**
  * Walking minutes from the last known point to each cell's centre, as the mission page computed them
  * from the terrain (src/lib/terrain.js, walkingMinutes). One value per cell of the mission's grid, row
  * by row from the north-west; null where the cell cannot be reached on foot (ground steeper than the
  * model walks). Stored in tenths of a minute. Throws a plain-words error when the input is not usable.
+ *
+ * The server cannot fetch terrain, so it cannot recompute these; with `straightM` (cellDistancesM) and
+ * the cell size it checks what it can: nobody walks to a cell faster than 100 m a minute in a straight
+ * line (the model's own top speed is 60 off path), with two cells of slack for where the page samples
+ * the terrain. That refuses made-up times such as all zeros; who set the times is kept with the mission.
  */
-export function validateWalk(input, cells) {
+export function validateWalk(input, cells, straightM = null, cellM = 0) {
   const m = input?.minutes;
   if (!Array.isArray(m) || m.length !== cells) throw new Error(`Walking times must be one value for each of the map's ${cells} cells. Reload the page and try again.`);
   let reachable = 0;
@@ -396,6 +409,10 @@ export function validateWalk(input, cells) {
     reachable++;
     return Math.round(Math.min(n, WALK_LIMITS.maxMinutes) * 10);
   });
+  if (straightM) {
+    const tooFast = tenths.some((t, i) => t !== null && t / 10 < (straightM[i] - WALK_LIMITS.slackCells * cellM) / WALK_LIMITS.fastestMPerMin);
+    if (tooFast) throw new Error('These walking times are faster than anyone can walk in a straight line, so they do not match this map. Reload the page and try again. The starting map was left as it was.');
+  }
   if (reachable < cells * WALK_LIMITS.minReachableShare) {
     throw new Error('Too little of this map can be reached on foot in the terrain model, so walking time would say little here. The starting map was left as it was.');
   }

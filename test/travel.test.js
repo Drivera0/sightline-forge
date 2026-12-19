@@ -114,6 +114,14 @@ test("setTravelBasis changes the map, keeps recorded searches, can be undone, an
   assert.match(JSON.stringify(await mission.receipt(P, "D3")), /walking time over the terrain/);
 
   await assert.rejects(() => mission.setTravelBasis(P, ME, { minutes: [1, 2] }), /one value for each/);
+  // Made-up times are refused: nobody reaches the far corner in no time, and the map stays as it was.
+  await assert.rejects(() => mission.setTravelBasis(P, ME, { minutes: mins.map(() => 0) }), /faster than anyone can walk/);
+  await assert.rejects(() => mission.setTravelBasis(P, ME, { minutes: mins.map((v, i) => (i < 3 ? 0 : 6000)) }), /faster than anyone can walk/);
+  assert.equal((await mission.getMission(P)).travel.setAt, after.travel.setAt, "a refused change leaves the map as it was");
+  // The agent's situation read says what the starting map measures, so it can explain a sector's drop.
+  const sit = await mission.situation(P);
+  assert.match(sit.startingMap, /walking time over the terrain, not in a straight line/);
+  assert.match(sit.startingMap, /model/);
 
   const back = await mission.setTravelBasis(P, ME, { off: true });
   assert.equal(back.basis, "distance");
@@ -121,6 +129,7 @@ test("setTravelBasis changes the map, keeps recorded searches, can be undone, an
   assert.equal(restored.travel, null);
   assert.ok(Math.abs(poa(restored, "D3") - poa(searched, "D3")) < 1e-12, "back to the map as it was before walking time");
   assert.doesNotMatch(JSON.stringify(await mission.receipt(P, "D3")), /walking time/);
+  assert.equal((await mission.situation(P)).startingMap, undefined);
 
   await mission.markFound(P, { sector: "C3", note: "Found by the team near the creek." }, ME);
   await assert.rejects(() => mission.setTravelBasis(P, ME, { minutes: mins }), /has been found/);
@@ -136,7 +145,7 @@ test("walking time works on a CalTopo segment mission", async () => {
   await mission.startLive(P, ME, SAMPLE.form);
   const before = await mission.getMission(P);
   const g = before.map.grid;
-  const mins = Array.from({ length: g.rows * g.cols }, (_, i) => 5 + (Math.floor(i / g.cols) < g.rows / 2 ? 200 : 10));
+  const mins = Array.from({ length: g.rows * g.cols }, (_, i) => 60 + (Math.floor(i / g.cols) < g.rows / 2 ? 400 : 10));
   await mission.setTravelBasis(P, ME, { minutes: mins });
   const after = await mission.getMission(P);
   assert.equal(after.travel.basis, "walk");

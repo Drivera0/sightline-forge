@@ -86,7 +86,7 @@
   <text x="1338" y="644" class="h">Forge storage</text>
   <text x="1338" y="682" class="t">One record per decision:</text>
   <text x="1338" y="712" class="t">search, photo answer, report.</text>
-  <text x="1338" y="742" class="t">The map itself is never stored.</text>
+  <text x="1338" y="742" class="t">The map is recomputed, never stored.</text>
 
   <rect x="1310" y="820" width="410" height="122" rx="14" class="data"/>
   <text x="1338" y="864" class="h">Teamwork Graph</text>

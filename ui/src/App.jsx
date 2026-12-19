@@ -1010,6 +1010,7 @@ export default function App() {
                   >
                     walking time
                   </button>
+                  {data.travel?.setAt && <span title={`Set ${new Date(data.travel.setAt).toLocaleString()}. It is on the mission's record and in the after-action report.`}>set {new Date(data.travel.setAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
                 </span>
               )}
             </div>
