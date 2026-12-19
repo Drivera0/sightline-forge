@@ -30,6 +30,8 @@ Sightline keeps that record: what was searched, how thoroughly and why.
 
 ## Who it is for, first
 
+Volunteers do most ground search in Canada: SARVAC has 9,000 members in 300 teams ([Public Safety Canada](https://www.publicsafety.gc.ca/cnt/mrgnc-mngmnt/rspndng-mrgnc-vnts/nss/srv-brs-en.aspx)), and in British Columbia 3,200 volunteers in 78 teams respond to 1,960 incidents a year ([BCSARA, May 2025](https://bcsara.com/2025/05/familiar-territory-false-security-95-of-bc-search-and-rescues-involve-locals/)). Each assignment issue is written in the fields of an ICS 204, a form in both FEMA's ICS set and BC's SAR form set ([BC SAR ICS forms, 2015](https://myem.jibc.ca/wp-content/uploads/2014/04/ICS-FORMS-INSTRUCTIONS-Compiled-20150929.pdf)).
+
 The first realistic user is search-management training: courses, exercises and after-action reviews. The
 training mission scores each photo call against the dataset's labels, logs every decision with a name and a time,
 and ends in an after-action report. A trainer needs one Jira site and no change to how a team runs live searches.
