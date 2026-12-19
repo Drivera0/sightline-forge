@@ -27,6 +27,13 @@ photos and plan which areas to search next. It is built and maintained by an ind
 The app makes no network requests to any service outside Atlassian. It has no external backend. Training
 missions use sample photos bundled with the app. Person detection on new photos is not part of this app.
 
+## Field comments read by Forge LLMs
+
+When a field team writes a comment in plain words on a Sightline assignment issue, the app may send that
+comment's text to Forge LLMs, Atlassian's hosted language-model service on the Forge platform, to propose what
+to record. Only the comment text is sent, not names or account IDs. Nothing is recorded until a person with
+permission replies "confirm". Commands such as "POD 70" are read by the app itself and are not sent.
+
 ## Removing data
 
 - The app's **Reset mission** button deletes the issues and data the app created for a training mission.
