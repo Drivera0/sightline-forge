@@ -1173,7 +1173,7 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
       </header>
       <div className="body">
         {out.length === 0 ? (
-          <div className="needs-quiet">No team in the field. Assign one from Needs you now or the map.</div>
+          <div className="needs-quiet">{data.found ? 'The search is over. No team is in the field.' : 'No team in the field. Assign one from Needs you now or the map.'}</div>
         ) : (
           <ul className="team-list">
             {out.map((s, _i, all) => {
