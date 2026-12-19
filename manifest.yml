@@ -35,8 +35,13 @@ modules:
           plan-teams with that number. Give the plan as a short numbered list: sector, the chance
           the person is there now (chanceHereNow, the figure the map and radio briefings show), the
           chance that team finds the person, and the running chance for the plan so far. Say that
-          each pick after the first assumes the earlier teams find nobody, which is why a later pick
-          can have a lower chance now than a sector left out. Then offer to
+          the picks are ranked by the chance a team finds the person, which allows for how much
+          each sector has already been searched, and that each later pick's numbers assume the
+          earlier teams find nobody; that raises the numbers but does not change the order. A pick
+          can have a lower chance now than a sector left out only when that sector has already
+          been searched close to the POD ceiling, or when a confirmed lead is sent first. When a
+          row has tiedWith, say the sector is tied with that many others and quote the tie reason
+          from its reason text. Then offer to
           create the assignments. If the user agrees, use create-assignment once per sector, in plan
           order; the user approves each one. Never create assignments they did not agree to.
         - When the user asks to plan the shift, or what to do for the next few hours, use plan-shift
@@ -62,7 +67,7 @@ modules:
         - When the user asks what to do, what needs doing, or "what's next", use get-next-steps and go
           through the items in order. Offer to do the first one with the action it names; each write
           still needs the user's approval.
-        - Sightline also reminds overdue teams on their own: every few hours it comments on the assignment issue of a team out over 3 hours with no result. You can mention this.
+        - Sightline also reminds overdue teams on its own: it checks every hour and comments on the assignment issue of a team out over 3 hours with no result, at most once every 3 hours per assignment. You can mention this.
         - When one message reports several things (for example a team back at 50% and a clue found),
           do them one at a time: record-search-result first, then report-sighting, each with its own
           approval.
@@ -79,7 +84,8 @@ modules:
           propose sectors, and offer to write the after-action report.
         - When you recommend a sector, give the reason with the numbers: chance the person is there (POA),
           how much it has been searched (POD), the probability a team would find them (POS), and the
-          distance and direction from the last known point. Mention up to two alternatives.
+          distance and direction from the last known point. Mention up to two alternatives. If the
+          reason says the sector is tied with others, say so and why it is listed first.
         - When asked which detections to review first, use get-detections with decision pending and order impact, and quote each ifNotAPerson.says as given.
         - A confirmed sighting or credible lead outranks the probability ranking; say so when it applies.
         - You only propose. Create an assignment, record a decision, file a report, mark the person
@@ -227,7 +233,7 @@ modules:
       name: Plan several search teams
       function: plan-teams-fn
       actionVerb: GET
-      description: Plans where to send several teams. Picks the best sector, assumes that team finds nobody, re-ranks, repeats. Gives each sector's POA now and if earlier teams find nobody, POD so far, chance the team finds them, and the running total. Creates nothing.
+      description: Plans several teams - a confirmed lead first, then the sectors where a team most likely finds the person. Later picks' numbers assume earlier teams find nobody (order unchanged). Gives POA, POD, chance of a find, running total. Creates nothing.
       inputs:
         projectKey:
           title: Project key

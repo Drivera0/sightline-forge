@@ -125,27 +125,30 @@ test("demo replay: the video script and the Devpost test steps, end to end", asy
   assert.match(nextSector.what, /chance the person is in .*POD.*would find them with .* probability/, stepsText);
   assert.ok(steps.steps.indexOf(review) < steps.steps.indexOf(nextSector), "the detections come before the next sector");
 
-  // ---- Shot 6: "I have three teams, where should they go?" plans B3, C2, D2; each pick assumes the
-  // teams before it find nobody.
+  // ---- Shot 6: "I have three teams, where should they go?" plans B3, C2, A2; each pick's numbers
+  // assume the teams before it find nobody. A2 ties with seven other sectors at the same chance of a
+  // find and the same distance from the last known point, so it is listed by name, and says so.
   const plan = await mission.planTeams(P, 3);
   assert.equal(plan.teamPod, 0.6);
   const planned = plan.plan.map((p) => p.sector);
-  assert.deepEqual(planned, ["B3", "C2", "D2"]);
+  assert.deepEqual(planned, ["B3", "C2", "A2"]);
   for (let i = 1; i < 3; i++) assert.ok(plan.plan[i].cumulativePos > plan.plan[i - 1].cumulativePos);
   assert.match(plan.plan[1].reason, /^If the team before it find nobody/);
+  assert.equal(plan.plan[2].tiedWith, 7);
+  assert.match(plan.plan[2].reason, /Tied with 7 other sectors at 3\.5% chance of a find; as near to the last known point as the next one, so listed by name\./);
   // Shot 6 asks "Plan the next shift for 3 teams" (plan-shift): the review line, the same three
   // sectors each with a radio briefing, and nothing written.
   const storeBefore = JSON.stringify([...site.store].filter(([k]) => !k.endsWith(":agent")));
   const shift = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
   assert.equal(shift.error, undefined, shift.error);
-  assert.deepEqual(shift.plan.map((p) => p.sector), ["B3", "C2", "D2"]);
+  assert.deepEqual(shift.plan.map((p) => p.sector), ["B3", "C2", "A2"]);
   assert.ok(shift.plan.every((p) => p.radioBriefing && p.chanceHereNow && p.chanceThisTeamFindsThemIfEarlierFindNobody));
   // Every pending photo here moves its sector by under half a percentage point, so the shift plan
   // lists none and says so, with how many are waiting.
   assert.deepEqual(shift.reviewFirst, []);
   assert.equal(shift.reviewNote, "No pending review would move the map much right now. 35 are waiting for review.");
   assert.ok(shift.summary.startsWith(shift.reviewNote), shift.summary);
-  assert.deepEqual(shift.writesToApprove.map((w) => [w.action, w.inputs.sector]), [["create-assignment", "B3"], ["create-assignment", "C2"], ["create-assignment", "D2"]]);
+  assert.deepEqual(shift.writesToApprove.map((w) => [w.action, w.inputs.sector]), [["create-assignment", "B3"], ["create-assignment", "C2"], ["create-assignment", "A2"]]);
   assert.match(shift.nothingWritten, /^Nothing was written/);
   assert.equal(JSON.stringify([...site.store].filter(([k]) => !k.endsWith(":agent"))), storeBefore, "plan-shift writes nothing");
 

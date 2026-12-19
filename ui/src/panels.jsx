@@ -508,7 +508,8 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </div>
           </div>
         </div>
-        <p className="hint">{top.reason}</p>
+        {top.tieNote && <div className="note-line">{top.tieNote}</div>}
+        <p className="hint">{top.tieNote ? top.reason.replace(top.tieNote, '').trim() : top.reason}</p>
         <div>
           <Btn kind="primary" data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
             Assign a team to {top.sector}
@@ -518,6 +519,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
           <div className="alt" key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
             <div className="grow">
               <b>Sector {r.sector}</b> · {pct(r.poa)} chance here · {pct(r.coverage)} searched
+              {r.tiedWith ? ` · tied with ${r.tiedWith} other${r.tiedWith === 1 ? '' : 's'}` : ''}
             </div>
             <Btn busy={busy === `assign-${r.sector}`} disabled={!free} onClick={() => onAssign(r.sector)}>
               Assign
@@ -563,7 +565,8 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                 ))}
               </ol>
               <p className="hint">
-                Each pick assumes the teams before it find nobody, at {pct1(plan.teamPod)} POD. Together these {plan.plan.length} teams have a{' '}
+                Picks are ranked by the chance a team finds the person, at {pct1(plan.teamPod)} POD. Each later pick&apos;s numbers assume the teams
+                before it find nobody; that raises them but does not change the order. Together these {plan.plan.length} teams have a{' '}
                 <b>{pct1(plan.plan[plan.plan.length - 1]?.cumulativePos ?? 0)}</b> chance of finding the person.
               </p>
               <div className="plan-actions">
@@ -630,7 +633,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
           <p className="hint">{shift.message ?? 'No sector is free to plan.'}</p>
         )}
         {shift.plan.length > 1 && (
-          <p className="hint">Each pick after the first assumes the teams before it find nobody. Radio briefings quote the chance here now.</p>
+          <p className="hint">Picks are ranked by the chance a team finds the person; each later pick&apos;s numbers assume the teams before it find nobody, which does not change the order. Radio briefings quote the chance here now.</p>
         )}
         <h4>Teams back, needing a POD</h4>
         {shift.teamsBack.length ? (

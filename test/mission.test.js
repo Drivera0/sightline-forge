@@ -194,9 +194,11 @@ test("a plan for several teams skips sectors with a team out and puts a confirme
   assert.equal(r.plan.length, 3);
   assert.equal(r.plan[0].sector, top);
   for (const p of r.plan) {
-    assert.deepEqual(Object.keys(p), ["sector", "poaNow", "poa", "coverage", "pos", "cumulativePos", "reason"]);
+    assert.deepEqual(Object.keys(p), ["sector", "poaNow", "poa", "coverage", "pos", "cumulativePos", "tiedWith", "reason"]);
     assert.ok(p.reason.includes(p.sector) && p.reason.trim().endsWith("."));
-    assert.equal(p.reason.split(". ").length, 1, "one sentence");
+    // One sentence, plus a note when the sector ties with others on its chance of a find.
+    assert.equal(p.reason.replace(/ (Today: )?Tied with .*$/, "").split(". ").length, 1, "one sentence");
+    assert.equal(/Tied with /.test(p.reason), p.tiedWith > 0);
     assert.ok(!/\bclear(ed)?\b/i.test(p.reason));
   }
   assert.ok(r.plan[2].cumulativePos > r.plan[1].cumulativePos && r.plan[1].cumulativePos > r.plan[0].cumulativePos);

@@ -106,19 +106,69 @@ export function recordMissed(missed, cells) {
   return out;
 }
 
+/** Two sectors whose chance of a find differs by no more than this (0.05 percentage points) are tied. */
+export const TIE_TOLERANCE = 0.0005;
+
 /**
- * Rank sectors for the next team. A team that searches a sector at `teamPod` would find the person
- * there with probability POA x teamPod (probability of success, POS). Sectors with an open
- * assignment are skipped. Returns the best first, with the numbers behind each.
+ * Chance that one more team, searching every cell of a sector at `teamPod`, finds the person there
+ * (probability of success, POS), on the map as it is now.
+ *
+ * Given the person is in cell i, the earlier searches have already missed them there (that is what
+ * the posterior p[i] says), and the new team detects them with the POD that `capLook` credits the
+ * look: teamPod while the cell is well below the ceiling, less once its cumulative POD nears
+ * `podCap`, nothing once it is at the ceiling. So
+ *   POS(sector) = sum over its cells of p[i] x credited[i]
+ * which is the same credit the app records when the team reports back, so the ranking, the plan and
+ * the recorded result use one number. Without a ceiling (podCap 1) this is POA x teamPod.
+ * @returns {Record<string, number>} POS by sector label
  */
-export function rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPod = 0.6, exclude = [] } = {}) {
+export function sectorPos(state, missed, grid, sectorsPerSide, { teamPod = 0.6, podCap = 1 } = {}) {
+  const pos = Object.fromEntries(sectorLabels(sectorsPerSide).map((s) => [s, 0]));
+  const credited = capLook(
+    missed,
+    state.p.map((_, i) => [i, teamPod]),
+    podCap,
+  );
+  for (const [i, pod] of credited) pos[sectorOfCell(grid, sectorsPerSide, i)] += state.p[i] * pod;
+  return pos;
+}
+
+/**
+ * Rank sectors for the next team by the chance a team at `teamPod` finds the person there (POS, see
+ * `sectorPos`). A sector already searched close to the POD ceiling ranks below a less searched one
+ * with the same POA, because a new team can add less there. Sectors with an open assignment are
+ * skipped.
+ *
+ * Sectors whose POS is within TIE_TOLERANCE of the best in their group are a tie. A tie is broken by
+ * distance from the last known point (nearer first: shorter travel, more time searching), given as
+ * `distance` (metres by sector, compared to the nearest 10 m), then by name. Without `distance` the
+ * order is plain POS, then name. Each item carries `tiedWith`: how many other sectors
+ * share its tie (0 when none), and `tieGroup`: the first sector of its tie (itself when none).
+ * Returns the best first, with the numbers behind each.
+ */
+export function rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPod = 0.6, exclude = [], podCap = 1, distance = null } = {}) {
   const poa = sectorProbabilities(state, grid, sectorsPerSide);
   const coverage = sectorCoverage(missed, prior, grid, sectorsPerSide);
+  const pos = sectorPos(state, missed, grid, sectorsPerSide, { teamPod, podCap });
   const skip = new Set(exclude);
-  return Object.keys(poa)
+  // Metres to the nearest 10, so sector centres that are the same distance out on the grid (and
+  // differ only by map-projection rounding) count as equally near.
+  const dist = (s) => Math.round((distance?.[s] ?? 0) / 10);
+  // Without distances the order stays plain POS (then name), the exact greedy order.
+  const within = distance ? (a, b) => dist(a.sector) - dist(b.sector) || a.sector.localeCompare(b.sector) : (a, b) => b.pos - a.pos || a.sector.localeCompare(b.sector);
+  const byPos = Object.keys(poa)
     .filter((s) => !skip.has(s))
-    .map((s) => ({ sector: s, poa: poa[s], coverage: coverage[s], pos: poa[s] * teamPod }))
+    .map((s) => ({ sector: s, poa: poa[s], coverage: coverage[s], pos: pos[s] }))
     .sort((a, b) => b.pos - a.pos || a.sector.localeCompare(b.sector));
+  const out = [];
+  for (let i = 0; i < byPos.length; ) {
+    let j = i + 1;
+    while (j < byPos.length && byPos[i].pos - byPos[j].pos <= TIE_TOLERANCE) j++;
+    const group = byPos.slice(i, j).sort(within);
+    for (const r of group) out.push({ ...r, tiedWith: group.length - 1, tieGroup: group[0].sector });
+    i = j;
+  }
+  return out;
 }
 
 /**
@@ -166,36 +216,41 @@ export function reviewLooks(dismissed, reviewPod) {
 }
 
 /**
- * Plan for several teams at once. Picks the sector with the best probability of success, then
- * assumes that team finds nobody (the same Bayes update the map uses), re-ranks, and picks again,
- * so the teams are spread over the sectors most worth searching together.
+ * Plan for several teams at once: the sectors where a team is most likely to find the person.
  *
- * Each item has the numbers at the time it was chosen: `poa` and `coverage` of the sector, `pos` =
- * poa x teamPod given that the teams before it found nobody, and `cumulativePos`: the chance, on the
- * map as it is now, that the person is found by the plan up to and including this team.
- *
- * `first` lists sectors to take first, in that order (for example a sector holding a confirmed lead);
- * the rest are chosen greedily. `exclude` lists sectors never to choose. Pure.
+ * The picks are the current ranking (`rankSectors`: by POS, ties by distance from the last known
+ * point, then name), after any `first` sectors, which go first in that order (for example a sector
+ * holding a confirmed lead). Assuming the earlier teams find nobody does not reorder the rest: a miss
+ * in one sector scales every other sector's probability by the same factor, so the order of the
+ * sectors left is unchanged. It does change the numbers, so each item has them as they would be when
+ * that team goes out, if the teams before it found nobody:
+ *   `poa`, `coverage`  the sector's POA and POD so far, if the earlier teams found nobody;
+ *   `pos`              the chance this team finds the person, if the earlier teams found nobody;
+ *   `cumulativePos`    the chance, on the map as it is now, that the plan up to and including this
+ *                      team finds the person;
+ *   `tiedWith`         from the current ranking (see `rankSectors`).
+ * Each assumed miss uses the same POD-ceiling credit (`capLook`) the app records. `exclude` lists
+ * sectors never to choose. Pure.
  */
-export function planTeams(state, missed, prior, grid, sectorsPerSide, { teams = 1, teamPod = 0.6, exclude = [], first = [] } = {}) {
-  const skip = new Set(exclude);
-  const forced = [...new Set(first)].filter((s) => !skip.has(s));
+export function planTeams(state, missed, prior, grid, sectorsPerSide, { teams = 1, teamPod = 0.6, exclude = [], first = [], podCap = 1, distance = null } = {}) {
+  const now = rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPod, exclude, podCap, distance });
+  const onMap = new Set(now.map((r) => r.sector));
+  const forced = [...new Set(first)].filter((x) => onMap.has(x));
+  const order = [...forced, ...now.map((r) => r.sector).filter((x) => !forced.includes(x))].slice(0, Math.max(0, teams));
+  const tied = Object.fromEntries(now.map((r) => [r.sector, r.tiedWith]));
   const plan = [];
   let s = state;
   let m = missed;
   let allMiss = 1; // chance that every team in the plan so far finds nobody
-  while (plan.length < teams) {
-    const ranked = rankSectors(s, m, prior, grid, sectorsPerSide, { teamPod, exclude: [...skip] });
-    if (ranked.length === 0) break; // no sectors left
-    const wanted = forced.shift();
-    const pick = wanted ? ranked.find((r) => r.sector === wanted) : ranked[0];
-    if (!pick) continue; // `wanted` is not a sector on this map: ignore it
-    allMiss *= 1 - pick.pos;
-    plan.push({ ...pick, cumulativePos: 1 - allMiss });
-    const cells = cellsInSector(grid, sectorsPerSide, pick.sector).map((i) => [i, teamPod]);
-    s = applyNegativeSearch(s, cells);
-    m = recordMissed(m, cells);
-    skip.add(pick.sector);
+  for (const sector of order) {
+    const poa = sectorProbabilities(s, grid, sectorsPerSide)[sector];
+    const coverage = sectorCoverage(m, prior, grid, sectorsPerSide)[sector];
+    const credited = capLook(m, cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPod]), podCap);
+    const pos = credited.reduce((sum, [i, pod]) => sum + s.p[i] * pod, 0);
+    allMiss *= 1 - pos;
+    plan.push({ sector, poa, coverage, pos, cumulativePos: 1 - allMiss, tiedWith: tied[sector] });
+    s = applyNegativeSearch(s, credited);
+    m = recordMissed(m, credited);
   }
   return plan;
 }

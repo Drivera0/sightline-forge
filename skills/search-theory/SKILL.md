@@ -19,8 +19,15 @@ Get every number from an action. Never invent a POA, POD, POS, sector or issue k
 - **POD (probability of detection):** how thoroughly a sector has been searched: the chance a search there
   would have found the person if they were there. Searches combine as 1 − (1 − POD₁)(1 − POD₂)…; Sightline
   caps a cell's cumulative POD at 95%.
-- **POS (probability of success):** the chance a team finds the person in a sector: POS = POA × POD. Sightline
-  ranks the next sector by POS with a team POD of 60% unless the user gives another.
+- **POS (probability of success):** the chance a team finds the person in a sector: POS = POA × POD, where POD
+  is what the team can still add under the 95% cap. In a sector already searched to 90%, a 60% team adds only
+  50% (it can take the sector to 95%, not 96%), so POS there is POA × 50%. Sightline ranks the next sector by
+  POS with a team POD of 60% unless the user gives another. Sectors within 0.05 percentage points of POS are
+  tied; a tie goes to the sector nearer the last known point, then by name, and the answer says how many
+  sectors tie.
+- **Plans for several teams** take the top sectors by POS (a confirmed lead first). Each later pick's numbers
+  assume the earlier teams find nobody; that raises them but never changes the order, because a miss in one
+  sector raises every other sector by the same factor.
 
 ## Recording a team's search
 

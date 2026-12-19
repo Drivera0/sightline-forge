@@ -3,6 +3,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { buildScenario } from "../src/lib/scenario.js";
 import {
   initialState,
@@ -13,6 +14,7 @@ import {
   sectorCoverage,
   rankSectors,
   planTeams,
+  sectorPos,
   capLook,
   reviewLooks,
   total,
@@ -61,12 +63,21 @@ test("the running chance equals the exact chance of a find for those searches", 
   }
 });
 
-test("each later pick is the top sector once the earlier teams have found nobody", () => {
+test("the plan is the current ranking; assuming earlier misses changes its numbers, not its order", () => {
+  const { state, missed } = fresh();
+  const now = rankSectors(state, missed, scn.prior, scn.grid, scn.sectorsPerSide, { teamPod: 0.6 });
+  assert.deepEqual(plan({ teams: 6, teamPod: 0.6 }).map((x) => x.sector), now.slice(0, 6).map((r) => r.sector));
+});
+
+test("each later pick is a top sector once the earlier teams have found nobody (up to exact ties)", () => {
   let { state, missed } = fresh();
   for (const x of plan({ teams: 4, teamPod: 0.6 })) {
-    const top = rankSectors(state, missed, scn.prior, scn.grid, scn.sectorsPerSide, { teamPod: 0.6 })[0];
-    assert.equal(x.sector, top.sector);
-    close(x.poa, top.poa);
+    const ranked = rankSectors(state, missed, scn.prior, scn.grid, scn.sectorsPerSide, { teamPod: 0.6 });
+    const top = ranked[0];
+    const mine = ranked.find((r) => r.sector === x.sector);
+    close(mine.pos, top.pos, 1e-12); // a miss elsewhere scales every sector alike, so the order holds
+    close(x.poa, mine.poa);
+    close(x.pos, mine.pos);
     const cells = cellsInSector(scn.grid, scn.sectorsPerSide, x.sector).map((i) => [i, 0.6]);
     state = applyNegativeSearch(state, cells);
     missed = recordMissed(missed, cells);
@@ -144,4 +155,61 @@ test("dismissed detections from one photo credit a shared cell once; different p
   close(missed[7], 0.1);
   close(missed[6], 0.1 * 0.1); // two photos, two looks; not three
   assert.deepEqual(reviewLooks([], 0.9), []);
+});
+
+// A 2 x 2 map with one cell per sector: A1, A2 on top, B1, B2 below.
+const tiny = { rows: 2, cols: 2 };
+
+test("chance of a find respects the POD ceiling: a sector searched to 90% ranks below an unsearched one with the same POA", () => {
+  const state = { p: [0.3, 0.3, 0.2, 0.1], outside: 0.1 };
+  const missed = [0.1, 1, 1, 1]; // A1 searched to 90% POD, the rest not at all
+  const pos = sectorPos(state, missed, tiny, 2, { teamPod: 0.6, podCap: 0.95 });
+  // A1: the cell can only go from 10% missed to the 5% floor, so a 60% team is credited
+  // 1 - 0.05 / 0.10 = 50%, not 60%: POS = 0.3 x 0.5. A2: 0.3 x 0.6.
+  close(pos.A1, 0.15);
+  close(pos.A2, 0.18);
+  close(pos.B1, 0.12);
+  // Same number as the credit capLook gives the look when the team reports back.
+  close(pos.A1, state.p[0] * capLook(missed, [[0, 0.6]], 0.95)[0][1]);
+  const ranked = rankSectors(state, missed, [0.25, 0.25, 0.25, 0.25], tiny, 2, { teamPod: 0.6, podCap: 0.95 });
+  assert.deepEqual(ranked.map((r) => r.sector), ["A2", "A1", "B1", "B2"]);
+  // At the ceiling a new team adds nothing; with no ceiling POS is POA x POD.
+  close(sectorPos(state, [0.05, 1, 1, 1], tiny, 2, { teamPod: 0.6, podCap: 0.95 }).A1, 0);
+  close(sectorPos(state, missed, tiny, 2, { teamPod: 0.6 }).A1, 0.3 * 0.6);
+  // The plan uses the same capped credit, for its first pick and for the assumed misses.
+  const p = planTeams(state, missed, [0.25, 0.25, 0.25, 0.25], tiny, 2, { teams: 2, teamPod: 0.6, podCap: 0.95 });
+  assert.deepEqual(p.map((x) => x.sector), ["A2", "A1"]);
+  close(p[0].pos, 0.18);
+  close(p[1].pos, (0.3 * 0.5) / (1 - 0.18));
+  close(p[1].cumulativePos, 1 - (1 - 0.18) * (1 - p[1].pos));
+});
+
+test("ties within 0.05 points of chance go to the sector nearer the last known point, then by name, and say how many tie", () => {
+  const state = { p: [0.2, 0.2002, 0.2004, 0.3], outside: 0.0994 };
+  const missed = [1, 1, 1, 1];
+  const prior = state.p;
+  // POS at 60%: A1 12.00%, A2 12.01%, B1 12.02% (a tie), B2 18% (alone).
+  const distance = { A1: 100, A2: 300, B1: 304, B2: 500 };
+  const ranked = rankSectors(state, missed, prior, tiny, 2, { teamPod: 0.6, distance });
+  assert.deepEqual(ranked.map((r) => [r.sector, r.tiedWith]), [["B2", 0], ["A1", 2], ["A2", 2], ["B1", 2]]);
+  // A2 and B1 are the same distance to the nearest 10 m, so A2 comes first by name.
+  assert.deepEqual(ranked.slice(1).map((r) => r.tieGroup), ["A1", "A1", "A1"]);
+  // Without distances the order is plain chance of a find; the tie count is the same.
+  const plain = rankSectors(state, missed, prior, tiny, 2, { teamPod: 0.6 });
+  assert.deepEqual(plain.map((r) => [r.sector, r.tiedWith]), [["B2", 0], ["B1", 2], ["A2", 2], ["A1", 2]]);
+  // A gap wider than 0.05 points is not a tie.
+  const apart = rankSectors({ p: [0.2, 0.2009, 0.3, 0.2], outside: 0.0991 }, missed, prior, tiny, 2, { teamPod: 0.6, distance });
+  assert.equal(apart.find((r) => r.sector === "A2").tiedWith, 0);
+  // The plan follows the same order.
+  assert.deepEqual(planTeams(state, missed, prior, tiny, 2, { teams: 4, teamPod: 0.6, distance }).map((x) => x.sector), ["B2", "A1", "A2", "B1"]);
+});
+
+test("the agent prompt says what the plan does: order by chance of a find, numbers assume earlier misses", () => {
+  const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
+  const prompt = text.split("prompt: |")[1].split("conversationStarters:")[0].replace(/\s+/g, " ");
+  assert.ok(!/which is why a later pick can have a lower chance now than a sector left out/.test(prompt));
+  assert.match(prompt, /does not change the order/);
+  assert.match(prompt, /already been searched close to the POD ceiling, or when a confirmed lead is sent first/);
+  assert.ok(!/every few hours/.test(prompt));
+  assert.match(prompt, /checks every hour/);
 });

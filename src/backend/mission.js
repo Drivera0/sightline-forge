@@ -30,6 +30,7 @@ import {
   capLook,
   reviewLooks,
   planTeams as planSectors,
+  TIE_TOLERANCE,
 } from '../lib/searchmap.js';
 import { compareStrategies } from '../lib/strategy.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
@@ -308,21 +309,7 @@ async function snapshot(projectKey, { release = false } = {}) {
   const openSectors = Object.entries(assignments)
     .filter(([, a]) => isTeamOut(a))
     .map(([s]) => s);
-  const ranked = rankSectors(map.state, map.missed, scn.prior, map.grid, map.sectorsPerSide, {
-    teamPod: TEAM_POD_DEFAULT,
-    exclude: openSectors,
-  }).map((r) => {
-    const centre = sectorCentre(map.grid, map.sectorsPerSide, r.sector);
-    return {
-      ...r,
-      teamPod: TEAM_POD_DEFAULT,
-      confirmedSighting: confirmedSectors.has(r.sector),
-      fromLkp: { distanceM: distanceM(scn.lkp, centre), bearing: bearing(scn.lkp, centre).word },
-      centre,
-    };
-  });
-  // A confirmed sighting outranks the probability ranking: the person was probably seen there.
-  ranked.sort((a, b) => Number(b.confirmedSighting) - Number(a.confirmedSighting) || b.pos - a.pos);
+  const ranked = rankFor({ scn, map, openSectors, confirmedSectors }, TEAM_POD_DEFAULT);
   const events = [
     ...detections
       .filter((d) => d.reportedAt)
@@ -365,13 +352,66 @@ async function snapshot(projectKey, { release = false } = {}) {
   return { projectKey, mission, scn, decisions, assignments, map, poa, coverage, detections, ranked, events, openSectors, confirmedSectors, overallPod, teamsSent, found };
 }
 
-function reasonFor(r) {
+/** Distance in metres from the last known point to each sector's centre: the tie-break for the ranking. */
+function lkpDistances(scn, map) {
+  return Object.fromEntries(sectorLabels(map.sectorsPerSide).map((s) => [s, distanceM(scn.lkp, sectorCentre(map.grid, map.sectorsPerSide, s))]));
+}
+
+/**
+ * The ranking of sectors for the next team at `teamPod`: by the chance a team finds the person there
+ * (POS, allowing for the POD ceiling), ties by distance from the last known point, then name; a
+ * sector holding an active confirmed lead goes first. Sectors with a team out are left out.
+ */
+function rankFor({ scn, map, openSectors, confirmedSectors }, teamPod) {
+  const ranked = rankSectors(map.state, map.missed, scn.prior, map.grid, map.sectorsPerSide, {
+    teamPod,
+    exclude: openSectors,
+    podCap: scn.params.podCap ?? 1,
+    distance: lkpDistances(scn, map),
+  }).map((r) => {
+    const centre = sectorCentre(map.grid, map.sectorsPerSide, r.sector);
+    return {
+      ...r,
+      teamPod,
+      confirmedSighting: confirmedSectors.has(r.sector),
+      fromLkp: { distanceM: distanceM(scn.lkp, centre), bearing: bearing(scn.lkp, centre).word },
+      centre,
+    };
+  });
+  // A confirmed sighting outranks the probability ranking: the person was probably seen there. The
+  // sort is stable, so the rest keep the ranking's order, tie-breaks included.
+  ranked.sort((a, b) => Number(b.confirmedSighting) - Number(a.confirmedSighting));
+  return ranked;
+}
+
+/**
+ * When a sector's chance of a find ties with others (within 0.05 percentage points), why it is listed
+ * where it is, for example "Tied with 3 other sectors at 4.3% chance of a find; nearer to the last
+ * known point." Null when there is no tie. `list` is the full ranking the item comes from.
+ */
+export function tieNote(r, list) {
+  if (!r?.tiedWith) return null;
+  const group = list.filter((x) => x.tieGroup === r.tieGroup);
+  const i = group.findIndex((x) => x.sector === r.sector);
+  // Same rounding as rankSectors: to the nearest 10 m.
+  const d = (x) => Math.round((x?.fromLkp?.distanceM ?? 0) / 10);
+  const nearer = (a, b) => d(a) < d(b);
+  let why;
+  if (i <= 0) why = nearer(r, group[1]) ? 'nearer to the last known point' : 'as near to the last known point as the next one, so listed by name';
+  else if (nearer(group[i - 1], r)) why = 'listed after the ones nearer to the last known point';
+  else why = 'as near to the last known point as the one before it, so listed by name';
+  return `Tied with ${r.tiedWith} other sector${r.tiedWith === 1 ? '' : 's'} at ${pct(r.pos)} chance of a find; ${why}.`;
+}
+
+function reasonFor(r, list) {
   const parts = [];
   if (r.confirmedSighting) parts.push(`${r.sector} holds a detection reviewed as a person or a field report judged a credible lead.`);
   parts.push(
     `${pct(r.poa)} chance the person is in ${r.sector} (${km(r.fromLkp.distanceM)} ${r.fromLkp.bearing} of the last known point); searched so far to ${pct(r.coverage)} POD.`,
   );
   parts.push(`A team searching it at ${pct(r.teamPod)} POD would find them with ${pct(r.pos)} probability.`);
+  const tie = list ? tieNote(r, list) : null;
+  if (tie) parts.push(tie);
   return parts.join(' ');
 }
 
@@ -509,7 +549,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     // put them. It can never reach 100%: some probability is outside the map.
     overallPod: s.overallPod,
     queueIds: pendingList.map((d) => d.id),
-    recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, reason: reasonFor(r) })),
+    recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, tiedWith: r.tiedWith, tieNote: r.confirmedSighting ? null : tieNote(r, s.ranked), reason: reasonFor(r, s.ranked) })),
     events: s.events.slice(0, 40),
     // Insights > Agent log: every write made through the Rovo agent (who approved it, when, what it
     // changed, the issue), and the channel counts the after-action report's accountability section uses.
@@ -624,7 +664,7 @@ export async function situation(projectKey) {
     personFound: s.found
       ? { ...foundForAgent(s.found), message: 'The person has been marked found. The search is over; no new assignments or reports can be created in this mission.' }
       : null,
-    recommendedNextSector: top && !s.found ? { sector: top.sector, reason: reasonFor(top) } : null,
+    recommendedNextSector: top && !s.found ? { sector: top.sector, reason: reasonFor(top, s.ranked) } : null,
     trainingScore: (() => {
       const sc = scorecardOf(s.scn, s.detections);
       if (!sc || !sc.decided) return null;
@@ -723,16 +763,17 @@ export async function proposal(projectKey, teamPod) {
   if (!s) return notStarted(projectKey);
   if (s.found) return { message: FOUND_MESSAGE, personFound: foundForAgent(s.found) };
   const tp = Number.isFinite(teamPod) && teamPod > 0 && teamPod <= 0.95 ? teamPod : TEAM_POD_DEFAULT;
-  const ranked = s.ranked.map((r) => ({ ...r, teamPod: tp, pos: r.poa * tp }));
-  ranked.sort((a, b) => Number(b.confirmedSighting) - Number(a.confirmedSighting) || b.pos - a.pos);
+  // Ranked again at the team's own POD: near the POD ceiling the chance of a find is not simply POA x POD.
+  const ranked = tp === TEAM_POD_DEFAULT ? s.ranked : rankFor(s, tp);
   const [first, ...rest] = ranked;
   if (!first) return { message: 'Every sector already has an open assignment. Record the results of those searches first.' };
   return {
     mission: s.mission.name ?? s.scn.name,
     proposedSector: first.sector,
-    reason: reasonFor(first),
+    reason: reasonFor(first, ranked),
+    ...(first.tiedWith ? { tiedWith: first.tiedWith } : {}),
     centre: `${first.centre.lat.toFixed(5)}, ${first.centre.lon.toFixed(5)}`,
-    alternatives: rest.slice(0, 2).map((r) => ({ sector: r.sector, reason: reasonFor(r) })),
+    alternatives: rest.slice(0, 2).map((r) => ({ sector: r.sector, reason: reasonFor(r, ranked) })),
     sectorsWithOpenAssignments: s.openSectors,
     nextStep: `To dispatch a team, ask to create the assignment for sector ${first.sector}. A person must approve it.`,
   };
@@ -740,8 +781,9 @@ export async function proposal(projectKey, teamPod) {
 
 /**
  * Where to send several teams at once. Sectors with a team already out are left alone; a sector
- * holding an active confirmed lead goes first; the rest are chosen one by one, each time assuming
- * the teams already in the plan find nobody. Creates nothing.
+ * holding an active confirmed lead goes first; the rest follow the ranking (chance of a find, ties
+ * nearer the last known point first). Each later pick's numbers assume the teams before it find
+ * nobody; that raises them but does not reorder the picks. Creates nothing.
  */
 export async function planTeams(projectKey, teams) {
   const s = await snapshot(projectKey);
@@ -756,6 +798,8 @@ export async function planTeams(projectKey, teams) {
     teamPod,
     exclude: s.openSectors,
     first: leads,
+    podCap: s.scn.params.podCap ?? 1,
+    distance: lkpDistances(s.scn, s.map),
   });
   const plan = picks.map((p, i) => {
     const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, p.sector);
@@ -767,8 +811,10 @@ export async function planTeams(projectKey, teams) {
         ? `${p.sector} is the sector where a team is most likely to find the person right now`
         : `If the ${i === 1 ? 'team' : 'teams'} before it find nobody, ${p.sector} is the next most likely place for a team to find the person`;
     // Today's chance (the map as it is now) and, for later picks, the chance once the teams before it
-    // find nobody: the plan ranks by the second, briefings and the map show the first.
+    // find nobody. Briefings and the map show the first; the order comes from the chance of a find.
     const poaNow = s.poa[p.sector] ?? p.poa;
+    const today = s.ranked.find((r) => r.sector === p.sector);
+    const tie = !lead && today ? tieNote(today, s.ranked) : null;
     const before = i === 1 ? 'team' : 'teams';
     const chance =
       i === 0
@@ -776,9 +822,10 @@ export async function planTeams(projectKey, teams) {
         : `${pct(poaNow)} chance the person is there now, ${pct(p.poa)} if the ${before} before it find nobody (${where})`;
     const reason =
       `${opening}: ${chance}, searched so far to ${pct(p.coverage)} POD, ` +
-      `so a team at ${pct(teamPod)} POD has a ${pct(p.pos)} chance of finding them${i === 0 ? '' : ` if the ${before} before it find nobody`}, which brings the plan to ${pct(p.cumulativePos)} overall.`;
+      `so a team at ${pct(teamPod)} POD has a ${pct(p.pos)} chance of finding them${i === 0 ? '' : ` if the ${before} before it find nobody`}, which brings the plan to ${pct(p.cumulativePos)} overall.` +
+      (tie ? ` ${i === 0 ? '' : 'Today: '}${tie}` : '');
     // poa and pos are conditional on the earlier picks finding nobody (equal to today's for the first pick).
-    return { sector: p.sector, poaNow, poa: p.poa, coverage: p.coverage, pos: p.pos, cumulativePos: p.cumulativePos, reason };
+    return { sector: p.sector, poaNow, poa: p.poa, coverage: p.coverage, pos: p.pos, cumulativePos: p.cumulativePos, tiedWith: p.tiedWith ?? 0, reason };
   });
   return {
     teamPod,
@@ -791,8 +838,8 @@ export async function planTeams(projectKey, teams) {
 
 /**
  * A planTeams item as the agent and the page read it. chanceHereNow is today's POA (what the map and
- * the radio briefing show); chanceHereIfEarlierFindNobody is the POA the plan ranked by, once the
- * teams before it find nobody, so later picks can rank above sectors with a higher chance today.
+ * the radio briefing show); chanceHereIfEarlierFindNobody is the POA once the teams before it find
+ * nobody. The order comes from the chance of a find, not from either POA.
  */
 export function planRow(p, i) {
   return {
@@ -803,14 +850,16 @@ export function planRow(p, i) {
     searchedSoFarPod: pct(p.coverage),
     chanceThisTeamFindsThemIfEarlierFindNobody: pct(p.pos),
     chanceFoundByPlanSoFar: pct(p.cumulativePos),
+    ...(p.tiedWith ? { tiedWith: p.tiedWith } : {}),
     reason: p.reason,
   };
 }
 
 export const PLAN_HOW_TO_READ =
-  'Teams are listed in order of priority. Each sector after the first is chosen assuming the teams before it find nobody. ' +
+  'Teams are listed in order of priority: a sector holding a confirmed lead first, then the sectors where a team is most likely to find the person (chance of a find, which allows for how much each sector has already been searched; ties go to the sector nearer the last known point). ' +
   'chanceHereNow is the chance the person is in that sector today, the figure the map and the radio briefing show. ' +
-  'chanceHereIfEarlierFindNobody and chanceThisTeamFindsThemIfEarlierFindNobody assume the earlier teams find nobody, which is why a later pick can have a lower chance today than a sector left out. ' +
+  'chanceHereIfEarlierFindNobody and chanceThisTeamFindsThemIfEarlierFindNobody assume the earlier teams find nobody; that raises the numbers but does not change the order. ' +
+  'Because picks go by chance of a find, a pick can have a lower chance here today than a sector left out when that sector has already been searched close to the POD ceiling, or when a confirmed lead is sent first. ' +
   'chanceFoundByPlanSoFar is the running chance the person is found by the plan up to that team.';
 
 // ---------- writes ----------
@@ -1619,7 +1668,7 @@ export async function whatIf(projectKey, sectorIn, podIn) {
   const missed = recordMissed(s.map.missed, credited);
   const poaAfter = sectorProbabilities(state, grid, sectorsPerSide);
   const covAfter = sectorCoverage(missed, s.scn.prior, grid, sectorsPerSide);
-  const rankAfter = rankSectors(state, missed, s.scn.prior, grid, sectorsPerSide, { teamPod: TEAM_POD_DEFAULT, exclude: s.openSectors });
+  const rankAfter = rankSectors(state, missed, s.scn.prior, grid, sectorsPerSide, { teamPod: TEAM_POD_DEFAULT, exclude: s.openSectors, podCap: s.scn.params.podCap ?? 1, distance: lkpDistances(s.scn, s.map) });
   const top = (list) => list.slice(0, 3).map((r) => ({ sector: r.sector, chancePersonIsHere: pct(r.poa), chanceATeamAt60PercentFindsThem: pct(r.pos) }));
   const biggest = Object.keys(s.poa)
     .filter((k) => k !== sector)
@@ -1663,7 +1712,7 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   const strong = s.detections.filter((d) => d.decision === 'pending' && d.issueKey && (d.confidence ?? 1) >= 0.5).sort((a, b) => reviewRank(b) - reviewRank(a));
   if (strong.length) steps.push({ priority: 3, what: `${strong.length} strong detection${strong.length > 1 ? 's' : ''} or report${strong.length > 1 ? 's' : ''} not reviewed yet, starting with ${strong.slice(0, 3).map((d) => d.id).join(', ')}.`, issueKey: strong[0].issueKey, action: 'record-decision' });
   const top = s.ranked[0];
-  if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top)}`, sector: top.sector, action: 'create-assignment' });
+  if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top, s.ranked)}`, sector: top.sector, action: 'create-assignment' });
   steps.sort((a, b) => a.priority - b.priority);
   return { overdueAfterHours: overdueHours, steps, note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined };
 }
@@ -1822,7 +1871,7 @@ export async function handover(projectKey, since) {
     waitingForReview: count('pending'),
     unsure: count('unsure'),
     personFound: s.found ? foundForAgent(s.found) : null,
-    nextRecommendations: s.found ? [] : s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, reason: reasonFor(r) })),
+    nextRecommendations: s.found ? [] : s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, reason: reasonFor(r, s.ranked) })),
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
   };
 }
@@ -1963,7 +2012,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
       [jira.adf.text(`${s.teamsSent} sector assignment${s.teamsSent === 1 ? '' : 's'}, ${searchCount} searched with results recorded.`)],
       ...(decidedTimes.length ? [[jira.adf.text(`First confirmed sighting decided ${new Date(decidedTimes[0]).toUTCString()}, ${Math.round((Date.parse(decidedTimes[0]) - Date.parse(mission.startedAt)) / 60000)} minutes after the mission started.`)]] : []),
       [jira.adf.text(`Probability the person is outside the mapped area: ${pct(map.state.outside)}${map.state.outside > 0.2 ? ' — consider widening the search area.' : '.'}`)],
-      ...(top && !found ? [[jira.adf.strong('Next recommended sector: '), jira.adf.text(`${top.sector}. ${reasonFor(top)}`)]] : []),
+      ...(top && !found ? [[jira.adf.strong('Next recommended sector: '), jira.adf.text(`${top.sector}. ${reasonFor(top, s.ranked)}`)]] : []),
     ]),
     ADF.heading(2, 'Sectors'),
     ADF.table(
