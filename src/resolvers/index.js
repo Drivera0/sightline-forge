@@ -102,6 +102,8 @@ resolver.define('availableSearchers', read(({ context }) => availableSearchers(p
 resolver.define('startTraining', write(({ context }) => mission.startTraining(projectOf(context), context.accountId)));
 resolver.define('startLive', write(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})));
 resolver.define('startSample', write(({ context }) => mission.startSample(projectOf(context), context.accountId)));
+// Where a sector's chance came from (the receipt): the same function the agent's reads use.
+resolver.define('sectorReceipt', read(({ payload, context }) => mission.receipt(projectOf(context), payload?.sector)));
 resolver.define('whatIf', read(({ payload, context }) => mission.whatIf(projectOf(context), payload?.sector, payload?.pod)));
 resolver.define('nextSteps', read(({ payload, context }) => mission.nextSteps(projectOf(context), payload?.overdueHours)));
 resolver.define('handover', read(({ payload, context }) => mission.handover(projectOf(context), payload?.since ?? null)));

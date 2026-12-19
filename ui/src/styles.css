@@ -3868,6 +3868,40 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   color: var(--lead);
 }
 
+/* The receipt: a sector's chance opens where the number came from (Receipt.jsx). */
+.pop-btn.receipt-btn {
+  border: 0;
+  background: none;
+  padding: 0 3px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: underline dotted var(--text-3);
+  text-underline-offset: 3px;
+}
+.pop-btn.receipt-btn:hover,
+.pop-btn.receipt-btn[aria-expanded='true'] {
+  background: var(--hover);
+}
+.receipt {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+}
+.receipt .rc-start,
+.receipt .rc-summary {
+  color: var(--text);
+}
+.receipt .rc-now {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-weight: var(--w-semibold);
+}
+
 /* ---------- popover ---------- */
 .pop-wrap {
   position: relative;

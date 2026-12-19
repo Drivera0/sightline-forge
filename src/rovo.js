@@ -13,6 +13,7 @@
 import * as mission from './backend/mission.js';
 import { checkAccess, isConsentNeeded } from './backend/access.js';
 import * as jira from './backend/jira.js';
+import { recordHeldBack, ruleFor, RULES } from './backend/heldback.js';
 
 // Jira project keys: a capital letter, then capitals, digits or underscores (admins can allow long keys).
 const PROJECT_RE = /^[A-Z][A-Z0-9_]{1,254}$/;
@@ -49,12 +50,16 @@ export const NO_USER_TEXT = (projectKey) =>
 
 /** Wrap an action: resolve the project, check access, and turn errors into a message the agent can relay. */
 const action =
-  (fn, { write = false } = {}) =>
+  (fn, { write = false, name = null } = {}) =>
   async (rawPayload, context) => {
+    // Set once known, so a write a rule refuses can be listed as held back in the Agent log.
+    let payload = null;
+    let projectKey = null;
+    let accountId = null;
     try {
-      const payload = cleanInputs(rawPayload);
-      const projectKey = projectFrom(payload);
-      const accountId = context?.accountId ?? context?.principal?.accountId ?? payload?.context?.accountId ?? null;
+      payload = cleanInputs(rawPayload);
+      projectKey = projectFrom(payload);
+      accountId = context?.accountId ?? context?.principal?.accountId ?? payload?.context?.accountId ?? null;
       // The same check the page and the issue panel use: browse to read, create issues to write.
       try {
         await checkAccess(projectKey, { write, passConsent: true });
@@ -63,6 +68,7 @@ const action =
         // check the permissions of. Say that plainly; nothing is read or changed as the app instead.
         if (!accountId && e?.code === 'ACCESS_CHECK_FAILED') {
           console.warn(`action refused, no user to check access for: ${e?.message ?? e}`);
+          if (write && name) await recordHeldBack(projectKey, { action: name, rule: RULES.approve, by: null });
           return { error: NO_USER_TEXT(projectKey), noUserContext: true };
         }
         // A user who has never opened Sightline has not yet allowed it to check their permissions.
@@ -78,6 +84,11 @@ const action =
       return await fn({ payload, projectKey, accountId });
     } catch (e) {
       console.error(e);
+      // A write one of Sightline's rules refused: listed as held back. Other failures are not.
+      if (write && name && projectKey) {
+        const rule = ruleFor(e?.message, payload);
+        if (rule) await recordHeldBack(projectKey, { action: name, rule, by: accountId });
+      }
       return { error: e.message ?? String(e) };
     }
   };
@@ -158,7 +169,7 @@ const createAssignmentVia = (via) =>
       message: `Created ${r.issueKey}: ${r.verifies !== undefined ? `verification search of sector ${r.sector}${r.verifies ? `, linked to ${r.verifies}` : ''}` : `search sector ${r.sector}`}.${whoText} The team records its POD on that issue when it is back.${r.planRecorded ? ' Run check-plan once the plan\'s approved assignments are created.' : ''}`,
     };
   },
-  { write: true },
+  { write: true, name: 'create-assignment' },
 );
 
 const recordDecisionVia = (via) =>
@@ -170,7 +181,7 @@ const recordDecisionVia = (via) =>
     const view = await mission.decide(projectKey, issueKey, decision, accountId, via);
     return { recorded: true, issueKey, detection: view.id, decision: view.decision, sector: view.sector };
   },
-  { write: true },
+  { write: true, name: 'record-decision' },
 );
 
 /** A team is back: record how thoroughly it searched its sector. Rovo asks the user to approve it. */
@@ -229,7 +240,7 @@ const recordSearchResultVia = (via) =>
       message: `Recorded sector ${sector} as searched at ${pc(view?.pod ?? pod)} POD on ${issueKey}. Nobody was found there; the sector is not declared empty.`,
     };
   },
-  { write: true },
+  { write: true, name: 'record-search-result' },
 );
 
 /** A radio-ready briefing for a team: by sector, by assignment issue, or the issue the user is on. */
@@ -298,6 +309,7 @@ const markPersonFoundVia = (via) =>
     if (!detectionId && !sector) throw new Error('Say where the person was found: the detection or report that led to them (for example D-07 or R-02), or the sector (for example B2).');
     const already = (await mission.getMission(projectKey)).found;
     if (already) {
+      await recordHeldBack(projectKey, { action: 'mark-person-found', rule: RULES.alreadyFound, by: accountId });
       return {
         recorded: false,
         alreadyFound: true,
@@ -321,7 +333,7 @@ const markPersonFoundVia = (via) =>
       message: `Recorded: the person was found in sector ${f.sector}. The search has ended; no new assignments or reports can be created in this mission. Write the after-action report next if the user wants it.`,
     };
   },
-  { write: true },
+  { write: true, name: 'mark-person-found' },
 );
 
 const reportSightingVia = (via) =>
@@ -330,7 +342,7 @@ const reportSightingVia = (via) =>
     const r = await mission.reportSighting(projectKey, accountId, payload, via);
     return { created: true, ...r, message: `Created ${r.issueKey}: report ${r.id} in sector ${r.sector}. Someone should review it.` };
   },
-  { write: true },
+  { write: true, name: 'report-sighting' },
 );
 
 const writeAfterActionReportVia = (via) =>
@@ -339,7 +351,7 @@ const writeAfterActionReportVia = (via) =>
     const r = await mission.createAfterActionReport(projectKey, accountId, via);
     return { created: true, ...r, message: `Wrote the after-action report as ${r.issueKey}.` };
   },
-  { write: true },
+  { write: true, name: 'write-after-action-report' },
 );
 
 /*

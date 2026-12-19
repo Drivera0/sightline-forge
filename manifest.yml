@@ -154,30 +154,6 @@ modules:
     - key: field-report-reader
       model:
         - claude
-  # Read-only: an outside MCP client gets the agent's read actions and nothing that writes, because
-  # the app cannot show that client an approval card. Writes go through Rovo chat or the app's buttons.
-  rovo:mcp:
-    - key: sightline-mcp
-      name: Sightline read-only tools
-      tools:
-        - get-situation
-        - get-detections
-        - get-probability-map
-        - propose-assignment
-        - plan-teams
-        - plan-shift
-        - stress-test
-        - check-plan
-        - brief-team
-        - get-handover
-        - get-next-steps
-        - what-if
-        - get-available-searchers
-  automation:actionProvider:
-    - key: sightline-automation
-      actions:
-        - get-next-steps
-        - get-situation
   action:
     - key: get-situation
       name: Get mission situation

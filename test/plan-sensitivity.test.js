@@ -511,7 +511,7 @@ test("the person found: stress-test and check-plan say the search is over", asyn
 
 // ---------- manifest ----------
 
-test("manifest: stress-test and check-plan are GET actions on the agent and the read-only MCP server; create-assignment takes planId and verify", () => {
+test("manifest: stress-test and check-plan are GET actions on the agent; create-assignment takes planId and verify", () => {
   const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
   for (const key of ["stress-test", "check-plan"]) {
     const block = text.split(`\n    - key: ${key}\n`)[1].split("\n    - key: ")[0];

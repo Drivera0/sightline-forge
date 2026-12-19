@@ -48,9 +48,8 @@ Every test runs on a real (not training) mission started from a last known point
   phrasing, and whether it repeats the numbers faithfully, is only checked live.
 - Rovo's approval card is drawn by Rovo for actions declared with the CREATE or UPDATE verb. The tests
   check that every write action is declared that way and that the app checks the user's Create issues
-  permission; they cannot show the card. The card is Rovo chat's, and the app cannot show one to an
-  outside MCP client, so the `rovo:mcp` server offers only the thirteen read actions and no write (unit:
-  "MCP tools: the agent's reads only", in the row 10 test).
+  permission; they cannot show the card. The app offers no outside MCP server or Automation action, so
+  every agent write goes through that card (unit: the row 10 test checks the manifest has neither).
 - Checked live on Dec 18, 2026, on the demo site: rows 1, 3, 8, 10, 13, 14 and 15 (rows 1, 8 and 10 in a
   fresh team-managed project), the record half of row 2 (approval card, then B2 recorded at 70% and its chance moved from 8.8% to 2.8%), the follow-up
   questions the agent suggests after each answer, and the **Ask the Coordinator** button opening this
@@ -61,35 +60,6 @@ Every test runs on a real (not training) mission started from a last known point
   starting the training mission, a review, an assignment and a 70% POD all passed from the page; the agent
   was not run there.
   Not yet checked live: the clue half of row 2, and rows 5, 5b, 11 and 12, through the agent;
-  the `POD 70 spacing 20 sweep 25` comment, the board drag's proposal, the Jira Automation actions
-  (experimental, below), the thirteen read actions offered as read-only `rovo:mcp` tools (Preview; a site
-  admin must turn it on for an outside MCP client), and, on the second site, Rovo, a user who is not a
+  the `POD 70 spacing 20 sweep 25` comment, the board drag's proposal, and, on the second site, Rovo, a user who is not a
   site admin, and Reset.
 - Run the tests with `npm test`.
-
-## Using the Search Coordinator from Jira Automation
-
-Experimental. Not yet checked live.
-
-`manifest.yml` declares one `automation:actionProvider` (`sightline-automation`) that offers two of the
-Search Coordinator's actions to Jira Automation. Both are read-only (`GET`): an Automation rule can ask
-Sightline for information, but cannot assign teams, record results or change the mission through
-Sightline. The writes stay with the page, the issue panel and Rovo chat, where a person approves them.
-
-| Automation action | Action key | Inputs | What it returns |
-|---|---|---|---|
-| What needs doing now | `get-next-steps` | Project key (optional), Overdue after (hours, optional, default 3) | The search manager's to-do list, most urgent first: teams back and waiting for a POD, teams out too long, leads with no team, strong detections not reviewed, and the next sector. |
-| Get mission situation | `get-situation` | Project key (optional) | The mission summary: last known point, sweep progress, detections by decision, confirmed sightings, assignments, and the recommended next sector with its reason. |
-
-Example rule:
-
-1. Trigger: **Work item transitioned** to Done, with the condition that the issue has the label
-   `sightline-assignment`.
-2. Action: Sightline **What needs doing now**, with Project key set to the project's key.
-3. Action: **Add comment** to the issue with the result, if your Automation editor exposes the action's
-   output to later steps. Check this when you build the rule.
-
-The action checks the Jira permissions of the user it runs for, as every Sightline action does. A rule
-that runs with no signed-in user (for example as the Automation app) gets a plain message that the call
-was not run and nothing was read or changed; this is covered by `test/triggers-automation.test.js`.
-Whether a rule set to run as a named user passes that user to the action has not been checked.

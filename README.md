@@ -188,8 +188,8 @@ this app.
 | Probability map | A pre-rendered basemap (training) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, sector lines, detections, reports, the last known point, distance rings, a scale bar and a north arrow. Layers: **Where they may be** and **What was searched**. |
 | Person found and report | **Person found** records who marked it, the sector, the lead, the time from mission start, the teams sent and the effort so far, and ends the search. **Recall N teams** comments on each open assignment and moves it to done without recording a result. **Write after-action report** creates an issue with the outcome, a sector table, leads, the training score, the last 60 log entries with who and when, agent accountability, and the method and its limits. |
 | Training score | Each training detection carries its HERIDAL label, kept on the server until someone decides. Then the page says whether the call matches, and **Insights > Training score** gives correct decisions, people missed, false alarms, precision and recall. A reference from a different study is shown for comparison: about 59% precision and 68% recall for an average person searching whole photos by eye (quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). Reviewers here judge the detector's candidates, so it is not like-for-like. Recall covers only people the detector flagged. Only each detection's first call counts. |
-| Does re-ranking help? | A tab of **Insights** compares, exactly on this mission's starting map, re-ranking before each team against a plan ranked once and a grid sweep. It says the ranking rule is textbook and that this is a simulation, not field evidence. |
-| Agent log | A tab of **Insights** lists every write made through the Search Coordinator agent, newest first: the time, the person who approved it in Rovo (the action runs as them), what it changed and its Jira issue. Empty until the agent has made a write. |
+| Agent log | A tab of **Insights** lists every write made through the Search Coordinator agent, newest first: the time, the person who approved it in Rovo (the action runs as them), what it changed and its Jira issue. It also lists each write the agent was **held back** from, with the rule enforced in code that stopped it (for example "The search has ended" or "Sightline reports how well an area was searched, never that nobody is there"), under a summary such as "5 approved writes · 4 held back". A write declined on Rovo's approval card never reaches the app, so it is not listed. Not yet checked live. |
+| Where this number came from | Click a sector's chance under the map: a popover lists, in time order, the start, each drone pass, photo answer and team search that moved it, each with its Jira issue, ending at today's number. The agent's map, proposal and what-if answers cite the same issue keys from the same function. Not yet checked live. |
 | Who can go | **Who can go** and the agent's `get-available-searchers` list people the search manager could send, with their open Sightline assignments, from the user's Atlassian teams in the Teamwork Graph or, failing that, Jira's assignable users, and say which. App and bot accounts are left out, and so are team members Jira cannot assign issues to in the project (named in a note; if that check fails, the list is shown unchanged). It never says someone is free or on shift. |
 | Handover, export, import | **Handover** shows what happened in the last 2, 6, 12 or 24 hours. **Export map** gives GeoJSON (sectors with POA, POD and assignment, last known point, detections, reports, find), built in the page. **Import detections** (real missions) takes CSV or JSON from any person detector, or GeoJSON from CalTopo, SARTopo or a GIS tool, up to 50 at a time; bad rows are skipped with a reason. A one-click sample real mission at a public trailhead imports 8 sample detections the same way. |
 | Analyse a photo | Real missions only (the training mission has its own detections). A person chooses an aerial photo; the person detector from the earlier Sightline project (YOLO11s trained on HERIDAL, int8, 10.4 MB, shipped with the app) runs in the browser with onnxruntime-web, in 1024 px tiles: about 15 s for a 12 MP photo on one thread. The photo is not uploaded. The page shows the boxes and a close-up of each hit; the person picks the hits and one position (the photo file's GPS, the last known point, a sector centre or typed coordinates), and **Add N hits to the mission** sends only the file name, photo size, that one position, the scores and the pixel boxes, through the same import as **Import detections**. Every hit becomes a detection that needs a person to review, all at the photo's position, not each person's. No accuracy claim: in a spot check on 6 HERIDAL test photos it boxed all 16 labelled people and drew 9 other boxes. **Try it on a sample aerial photo** runs the same detector on a bundled HERIDAL test photo (CC BY 3.0, recompressed to 1.5 MB, no GPS; 5 labelled people, all boxed, plus 1 other box), so anyone can try it without a photo; the page labels it as not part of the mission's search area, and if its hits are added they get the position chosen by hand and say they came from the sample photo. Checked live in Jira on Dec 18, 2026 (app 6.23.0, clean test site): the sample photo gave the same 6 boxes in 19 s, and **Add 6 hits** created 6 detections for review. Times on other computers and photos will differ. Reachable from a card under **Review** in **Full console**, from **More**, and from the **Import detections** dialog. |
@@ -201,7 +201,7 @@ this app.
 | Replay of this session | A scrubber under the map plays back the probability map as this browser tab saw it (up to 24 snapshots kept in the tab's session storage). It is labelled "Replay of this session" and does not replay the whole mission. |
 | Live page and layout | The page checks the mission every 10 seconds while open and idle, and again as soon as you come back to it (the page gets focus or its tab becomes visible), so a Rovo approval, a board drag or a teammate's review shows up with the map moving and a note. The header has a mission clock and the status sentence; below it **Quick start**, the map, **Needs you now**, **Review**, **Where to search next** (with **What would change the plan**), **Mission record** (Sectors, Detections and reports, Decision log) and **Insights**. In **Full console** while the quick start is unfinished the page stays calm: **Insights**, the extra **Mission record** tabs and the details of a shift plan are folded behind one-line **Show** rows, and the quick start's **Next** button scrolls to the control for the next step and highlights it. Hiding the quick start opens everything. **Focus mode** (on by default while the quick start leads) outlines the panel for the current step and dims the rest; dimmed panels stay clickable. Toggle it with **Show everything** / **Focus** on the quick start strip; the choice is remembered per browser (checked live on the second site, Dec 18). **More** holds Handover, Export map, Import detections and Analyse a photo (real missions), Write after-action report, and Reset or End mission. |
 | Accountability | Review and result comments are posted as the person who acted; where Forge cannot act as them, the app posts with their name in the text. The decision log marks entries "(from a field team comment)" or "(through the Rovo agent)", and the report counts actions by channel and names who approved each agent action. |
-| Reusable pieces | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows. Two read actions are offered to Jira Automation (experimental, not checked live; refuses when the rule has no user); see [Using the Search Coordinator from Jira Automation](docs/AGENT_EVAL.md#using-the-search-coordinator-from-jira-automation). |
+| Reusable pieces | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows. |
 
 Every action on the page and the issue panel first checks the signed-in user's permissions in the
 project, as that user: viewing needs Browse projects, changing the mission needs Create issues, Edit issues and Transition issues
@@ -249,11 +249,6 @@ prompt tells the agent to use the actions and never invent numbers, to give its 
 wait for approval, and never to say that nobody is in an area. After each answer it suggests up to
 three follow-up questions built only from sectors, issue keys and numbers already in the answer.
 
-The thirteen read actions are also the thirteen tools of a read-only `rovo:mcp` server, "Sightline read-only tools"
-(Preview; a site admin must turn it on). It offers no write: the app cannot show an outside MCP client
-an approval card, so writes go only through Rovo chat (behind its card) or the page's buttons. The app
-still checks the user's Jira permissions on every read. Not yet checked live with an outside client.
-
 ## How it works
 
 ```
@@ -283,7 +278,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record: standard Jira tasks with labels and issue properties; no custom fields, issue
   types or project setup.
 
-**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 19 actions (19 `action` modules); a `rovo:skill` (skills/search-theory); an `automation:actionProvider` offering `get-next-steps` and `get-situation` to Jira Automation (experimental, not checked live; refuses when the rule has no user); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); an `llm` module (`field-report-reader`); and a read-only `rovo:mcp` module ("Sightline read-only tools", the 13 read actions).
+**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 19 actions (19 `action` modules); a `rovo:skill` (skills/search-theory); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); and an `llm` module (`field-report-reader`).
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members, for Who can go).
 
@@ -348,7 +343,7 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   released once, and a site where transitions, assignees and links all fail.
 - **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`, `team-advice`): blank inputs treated as not given, team sizes and hours, every action's
   permission check, refusals, the POD-only wording check across all nineteen agent actions, and the
-  Automation actions with no signed-in user. Each row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md)
+  actions called with no signed-in user. Each row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md)
   says how it is checked: by unit tests spread across these files (most in `agent-eval`), by a live check, or both.
 - **What would change the plan** (`plan-sensitivity`): fragility, the cheapest search that could change
   the top pick and the questions match the pure functions on the mission's map; `stress-test` and `check-plan` write nothing;
@@ -363,7 +358,7 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   sample mission, the strategy card, page status counts, effort measured in team-hours, and a moving
   subject (`effort`, `strategy`).
 - **The demo replay** (`demo-replay`): the five quick-start steps and their numbers, and the training
-  mission's **Insights > Does re-ranking help?** figures (11 / 13 / 14 teams to reach 50%).
+  mission's re-ranking comparison figures (11 / 13 / 14 teams to reach 50%).
 
 **Does the recommendation help?** (`strategy`): an exact comparison of three ways to send teams at POD
 0.6, one sector per team. *Sightline* re-ranks on the updated map before every team; *static* ranks
@@ -424,8 +419,7 @@ photo.
 **Not yet checked live:** `check-plan`'s re-plan case (through Rovo or **Check plan** on the page), the plan
 watcher's comment, verification searches (**Verify this search**), the **Replay of this session** scrubber, the status line's popovers, the sector hover line,
 the
-`POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the keyboard map, the Jira
-Automation actions (experimental), the read-only `rovo:mcp` tools with an outside client, team sizes
+`POD 70 spacing 20 sweep 25` comment command, the board drag's proposal, the keyboard map, team sizes
 and hours (`teamNotes`, `hoursAvailable`, the **Team sizes** field), reads counting sweep waves flown
 before their issues exist ("issue being created"), and, on the second site, Rovo, a user who is not a
 site admin, and Reset. The unit tests cover their backend logic.
@@ -478,8 +472,8 @@ site admin, and Reset. The unit tests cover their backend logic.
   `permissions.content.scripts: 'unsafe-eval'` to start its WebAssembly runtime in the page.
 - Data stays in the Jira site: issues, comments, issue properties and Forge storage. Plain-words
   comments are sent to Forge LLMs, which the Forge platform runs.
-- Every page, panel, agent and Automation action checks the signed-in user's own Jira permissions
-  before it reads or writes. A call with no user to check (for example from an Automation rule run as
+- Every page, panel and agent action checks the signed-in user's own Jira permissions
+  before it reads or writes. A call with no user to check (for example from a rule run as
   the app) is refused and reads nothing.
 - Only comment text is sent to Forge LLMs, not names or account IDs. See [docs/PRIVACY.md](docs/PRIVACY.md).
 

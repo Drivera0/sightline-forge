@@ -40,6 +40,7 @@ import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../li
 import { buildScenario, validateMissionInput, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
+import { readHeldBack, heldBackKey } from './heldback.js';
 
 const LABEL = 'sightline';
 const LABEL_TRAINING = 'sightline-training';
@@ -629,6 +630,7 @@ export async function getMission(projectKey, { release = true } = {}) {
   const s = await snapshot(projectKey, { release });
   if (!s) return { started: false, trainingName: training.name, totalWaves: training.waves.length };
   const { mission, scn, detections, assignments, map, poa, coverage } = s;
+  const heldBack = await readHeldBack(projectKey, mission.startedAt);
   const pendingList = detections.filter((d) => d.decision === 'pending' && d.issueKey).sort((a, b) => reviewRank(b) - reviewRank(a));
   const next = pendingList[0];
   const queue = next
@@ -714,7 +716,8 @@ export async function getMission(projectKey, { release = true } = {}) {
     agentLog: (() => {
       const records = { mission, decisions: s.decisions, assignments };
       const acc = agentAccountability(records);
-      return { entries: agentLog(records).slice(0, 100), total: acc.total, viaRovo: acc.viaRovo, viaMcp: acc.viaMcp, lines: acc.lines };
+      // heldBack: writes the agent asked for that a rule in the code stopped (src/backend/heldback.js).
+      return { entries: agentLog(records).slice(0, 100), total: acc.total, viaRovo: acc.viaRovo, viaMcp: acc.viaMcp, lines: acc.lines, heldBack };
     })(),
   };
 }
@@ -943,6 +946,7 @@ export async function detectionList(projectKey, decision, order) {
 export async function probabilityMap(projectKey) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
+  const receipts = Object.fromEntries(sectorReceipts(s).map((r) => [r.sector, r]));
   return {
     mission: s.mission.name ?? s.scn.name,
     sectorAreaKm2: Number(sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(3)),
@@ -953,13 +957,185 @@ export async function probabilityMap(projectKey) {
         chancePersonIsHere: pct(s.poa[sec]),
         searchedSoFarPod: pct(s.coverage[sec]),
         openAssignment: s.openSectors.includes(sec) ? s.assignments[sec].issueKey : null,
+        ...receiptForAgent(receipts[sec]),
         _poa: s.poa[sec],
       }))
       .sort((a, b) => b._poa - a._poa)
       .map(({ _poa, ...x }) => x),
     howToRead:
-      'chancePersonIsHere is the probability of area (POA). searchedSoFarPod is the cumulative probability of detection from flights, photo reviews and team searches. No sector is ever declared empty.',
+      'chancePersonIsHere is the probability of area (POA). searchedSoFarPod is the cumulative probability of detection from flights, photo reviews and team searches. No sector is ever declared empty. ' +
+      RECEIPT_HOW_TO_READ,
   };
+}
+
+// ---------- the receipt: where a sector's number came from ----------
+
+/** How the agent reads a receipt. */
+export const RECEIPT_HOW_TO_READ =
+  'whyThisNumber is where the chance came from, step by step, the same lines the mission page shows when the number is clicked; issueKeys are the Jira issues the app recorded for those steps. Quote the keys when asked why.';
+/** A receipt as the agent gets it: the lines in one string and the issue keys behind them. */
+export const receiptForAgent = (r) => (r ? { whyThisNumber: r.text, issueKeys: r.issueKeys } : {});
+
+/**
+ * The receipt for one sector: where its chance came from. See sectorReceipts.
+ * @param {object} s a mission snapshot
+ * @param {string} sector
+ */
+export function sectorReceipt(s, sector) {
+  return sectorReceipts(s, [sector])[0];
+}
+
+/**
+ * Where each sector's chance came from, built only from the records the app wrote (no new storage):
+ * the starting share, then each recorded event that touched the sector, oldest first (drone sweep
+ * passes over it, team searches with how thorough they were, photos answered Not a person, and
+ * answers that change no number: Person, or Not a person on a field report), then one line for
+ * everything elsewhere, then the number now. Pure. The mission page's popover (resolver
+ * sectorReceipt) and the agent's read actions both call this, so they cite the same issue keys.
+ *
+ * Each step's change is what it did at the moment it happened: the map is replayed from the records
+ * up to that step, the same way computeMap builds it. So the start plus every change is the number
+ * now. The lines are a running total (each line's "to" is the next line's "from"); changes from
+ * searches elsewhere are added up in their own line instead of between the sector's own steps.
+ * @param {object} s a mission snapshot
+ * @param {string[]} [sectors] which sectors; every sector by default
+ */
+export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
+  const { mission, scn, decisions, assignments } = s;
+  const { grid, sectorsPerSide } = s.map;
+  const startMs = Date.parse(mission.startedAt);
+  const startIso = mission.startedAt ?? '';
+  const sectorsOf = (cells) => new Set(cells.map((c) => sectorOfCell(grid, sectorsPerSide, Array.isArray(c) ? c[0] : c)));
+  // Every recorded event, with when it happened. Sweep passes are timed from the mission's start.
+  const events = [];
+  scn.waves.slice(0, mission.wavesReleased).forEach((w, i) => {
+    events.push({ kind: 'sweep', at: Number.isFinite(startMs) ? new Date(startMs + i * WAVE_SPACING_MS).toISOString() : startIso, wave: i, touches: sectorsOf(w.cells) });
+  });
+  for (const [id, r] of Object.entries(decisions)) {
+    if (r.decision !== 'dismissed' && r.decision !== 'confirmed') continue;
+    const det = detailOf(id, r);
+    if (!det) continue;
+    const base = { at: r.decidedAt ?? startIso, id, issueKey: r.issueKey ?? null, sector: det.sector };
+    if (r.decision === 'confirmed') events.push({ ...base, kind: 'person', lead: leadActive({ ...r, sector: det.sector }, assignments) });
+    else if (det.source === 'drone') events.push({ ...base, kind: 'photo', touches: sectorsOf(det.cells ?? []) });
+    else events.push({ ...base, kind: 'report' });
+  }
+  for (const [sec, a] of Object.entries(assignments)) {
+    const rounds = [...(a.earlier ?? []).map((x, i) => ({ x, ref: `e${i}` })), ...(a.status === 'searched' ? [{ x: a, ref: 'c' }] : [])];
+    for (const { x, ref } of rounds.filter(({ x }) => x.pod > 0)) {
+      events.push({ kind: 'search', at: x.searchedAt ?? startIso, sector: sec, ref: `${sec}:${ref}`, issueKey: x.issueKey ?? null, pod: x.pod, touches: new Set([sec]) });
+    }
+  }
+  events.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+
+  // Replay: the map from the records included so far, built by computeMap itself.
+  let waves = 0;
+  const photos = new Set();
+  const searches = new Set();
+  const poaSoFar = () => {
+    const decisionsThen = Object.fromEntries(Object.entries(decisions).map(([id, r]) => [id, r.decision === 'dismissed' && !photos.has(id) ? { ...r, decision: undefined } : r]));
+    const assignmentsThen = Object.fromEntries(
+      Object.entries(assignments).map(([sec, a]) => [
+        sec,
+        {
+          ...a,
+          earlier: (a.earlier ?? []).filter((x, i) => !(x.pod > 0) || searches.has(`${sec}:e${i}`)),
+          status: a.status === 'searched' && !searches.has(`${sec}:c`) ? 'open' : a.status,
+        },
+      ]),
+    );
+    const m = computeMap({ ...mission, wavesReleased: waves }, scn, decisionsThen, assignmentsThen);
+    return sectorProbabilities(m.state, m.grid, m.sectorsPerSide);
+  };
+  const first = poaSoFar();
+  let before = first;
+  const steps = events.map((e) => {
+    if (e.kind === 'person' || e.kind === 'report') return { e, before, after: before };
+    if (e.kind === 'sweep') waves = e.wave + 1;
+    else if (e.kind === 'photo') photos.add(e.id);
+    else searches.add(e.ref);
+    const after = poaSoFar();
+    const step = { e, before, after };
+    before = after;
+    return step;
+  });
+
+  const basis = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.rings ? 'distance rings from the last known point' : 'distance from the last known point';
+  const moved = (from, to) => (pct(from) === pct(to) ? 'no change' : `${pct(from)} to ${pct(to)}`);
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return sectors.map((sector) => {
+    const start = first[sector];
+    const now = s.poa[sector];
+    const own = [];
+    const away = { searches: 0, photos: 0, passes: 0, change: 0, issueKeys: [] };
+    let sweep = null;
+    for (const { e, before: b, after: a } of steps) {
+      const change = a[sector] - b[sector];
+      if (e.kind === 'person' || e.kind === 'report') {
+        if (e.sector === sector) own.push({ e, change: 0 });
+      } else if (e.touches.has(sector)) {
+        if (e.kind !== 'sweep') own.push({ e, change });
+        else if (sweep) (sweep.change += change), sweep.passes++;
+        else own.push((sweep = { e, change, passes: 1 }));
+      } else {
+        away.change += change;
+        if (e.kind === 'search') away.searches++;
+        else if (e.kind === 'photo') away.photos++;
+        else away.passes++;
+        if (e.issueKey && !away.issueKeys.includes(e.issueKey)) away.issueKeys.push(e.issueKey);
+      }
+    }
+    const awayParts = [
+      away.searches ? plural(away.searches, 'search', 'searches') : null,
+      away.photos ? `${plural(away.photos, 'photo', 'photos')} answered Not a person` : null,
+      away.passes ? plural(away.passes, 'drone pass', 'drone passes') : null,
+    ].filter(Boolean);
+    const awayWords = awayParts.length > 1 ? `${awayParts.slice(0, -1).join(', ')} and ${awayParts[awayParts.length - 1]}` : awayParts[0];
+    const awayVerb = away.change >= 0 ? 'raised' : 'lowered';
+    const line = (kind, says, { issueKey = null, from = null, to = null, change = 0 } = {}) => ({ kind, issueKey, says, text: issueKey ? `${issueKey} ${says}` : says, from, to, change });
+    let lines;
+    if (!own.length) {
+      // Nothing recorded in this sector: one line.
+      lines = [
+        awayParts.length
+          ? line('summary', `Start ${pct(start)} (${basis}); ${awayWords} elsewhere ${awayVerb} it to ${pct(now)}`, { from: start, to: now, change: now - start })
+          : line('summary', `${pct(now)} is the starting share (${basis}); nothing recorded has changed it`, { from: start, to: now, change: 0 }),
+      ];
+    } else {
+      lines = [line('start', `Start ${pct(start)} (${basis})`, { to: start })];
+      const pending = [];
+      const chained = (kind, says, change, issueKey = null) => pending.push({ kind, says, change, issueKey });
+      for (const { e, change, passes } of own) {
+        const key = e.issueKey;
+        if (e.kind === 'sweep') chained('sweep', (f, t) => `Drone sweep, ${plural(passes, 'pass', 'passes')} over it: ${moved(f, t)}`, change);
+        else if (e.kind === 'search') chained('search', (f, t) => `${key ? '' : 'A team '}searched here, how thorough ${pct(e.pod)}, nobody found: ${moved(f, t)}`, change, key);
+        else if (e.kind === 'photo') chained('photo', (f, t) => `${key ? '' : 'A '}photo answered Not a person: ${moved(f, t)}`, change, key);
+        else if (e.kind === 'report') chained('report', () => `${key ? '' : 'A '}report answered Not a person: no change (nobody searched the ground for it)`, 0, key);
+        else chained('person', () => `${key ? '' : 'A detection '}answered Person: no change to the number${e.lead ? '; this sector goes first until a team searches it' : ''}`, 0, key);
+      }
+      if (awayParts.length) chained('elsewhere', (f, t) => `${awayWords} elsewhere ${awayVerb} it: ${moved(f, t)}`, away.change);
+      // A running total: each line starts where the one before ended. It ends at the number now (up to
+      // floating-point rounding in the last bits), and the last line ends at exactly that.
+      let run = start;
+      pending.forEach((p, i) => {
+        const from = run;
+        run = i === pending.length - 1 ? now : run + p.change;
+        lines.push(line(p.kind, p.says(from, run), { issueKey: p.issueKey, from, to: run, change: run - from }));
+      });
+      lines.push(line('now', `Now ${pct(now)}`, { from: now, to: now }));
+    }
+    const issueKeys = [...new Set(lines.map((l) => l.issueKey).filter(Boolean))];
+    return { sector, start, now, lines, issueKeys, elsewhereIssueKeys: away.issueKeys, text: lines.map((l) => l.text).join('; ') };
+  });
+}
+
+/** The receipt for one sector, for the mission page's popover (the same function the agent's reads use). */
+export async function receipt(projectKey, sectorIn) {
+  const s = await snapshot(projectKey);
+  if (!s) return notStarted(projectKey);
+  const sector = String(sectorIn ?? '').trim().toUpperCase();
+  if (!(sector in s.poa)) throw new Error(`"${sectorIn}" is not a sector on this map.`);
+  return sectorReceipt(s, sector);
 }
 
 export async function proposal(projectKey, teamPod) {
@@ -975,6 +1151,7 @@ export async function proposal(projectKey, teamPod) {
     mission: s.mission.name ?? s.scn.name,
     proposedSector: first.sector,
     reason: reasonFor(first, ranked),
+    ...receiptForAgent(sectorReceipt(s, first.sector)),
     ...(first.tiedWith ? { tiedWith: first.tiedWith } : {}),
     centre: `${first.centre.lat.toFixed(5)}, ${first.centre.lon.toFixed(5)}`,
     alternatives: rest.slice(0, 2).map((r) => ({ sector: r.sector, reason: reasonFor(r, ranked) })),
@@ -2046,7 +2223,7 @@ export async function whatIf(projectKey, sectorIn, podIn) {
     .map((k) => ({ sector: k, chancePersonIsHere: `${pct(s.poa[k])} -> ${pct(poaAfter[k])}` }));
   return {
     hypothetical: `Sector ${sector} searched at ${pct(pod)} POD and nobody found. Nothing was recorded.`,
-    searchedSector: { sector, chancePersonIsHere: `${pct(s.poa[sector])} -> ${pct(poaAfter[sector])}`, searchedPod: `${pct(s.coverage[sector])} -> ${pct(covAfter[sector])}` },
+    searchedSector: { sector, chancePersonIsHere: `${pct(s.poa[sector])} -> ${pct(poaAfter[sector])}`, searchedPod: `${pct(s.coverage[sector])} -> ${pct(covAfter[sector])}`, ...receiptForAgent(sectorReceipt(s, sector)) },
     sectorsThatGainMost: biggest,
     chanceFoundBySearchingSoFar: `${pct(s.overallPod)} -> ${pct(overallPodOf(s.scn.prior, missed))}`,
     rankingNow: top(s.ranked),
@@ -2985,6 +3162,7 @@ export async function resetMission(projectKey, accountId) {
     ...sectors.flatMap((sec, i) => (asgs[i] ? [asgs[i].issueKey, ...(asgs[i].earlier ?? []).map((x) => x.issueKey)] : []).filter(Boolean).map((k) => `${asgKey(projectKey, sec)}:result:${k}`)),
     planKey(projectKey),
     `${P}:waveclaim`,
+    heldBackKey(projectKey),
     ...queried.map((r) => r.key),
   ];
   await Promise.all([...new Set(known)].map((k) => kvs.delete(k)));

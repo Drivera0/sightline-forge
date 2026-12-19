@@ -1436,34 +1436,48 @@ export function Timeline({ events, bare, compact = false }) {
  * with the person who approved it in Rovo, when, what it changed and its Jira issue.
  */
 export function AgentLog({ log, bare }) {
-  const entries = log?.entries ?? [];
+  const writes = log?.entries ?? [];
+  // Held back: writes the agent asked for that a rule in Sightline's code stopped. Newest first, with the writes.
+  const held = log?.heldBack ?? [];
+  const entries = [...writes, ...held.map((h) => ({ ...h, held: true }))].sort((x, y) => String(y.at ?? '').localeCompare(String(x.at ?? '')));
+  const approved = log?.viaRovo ?? writes.length;
+  const summary = `${approved} approved write${approved === 1 ? '' : 's'} · ${held.length} held back`;
   const [names, setNames] = useState({});
   const ids = [...new Set(entries.map((e) => e.by).filter(Boolean))].join(',');
   useEffect(() => {
     if (ids) userNames(ids.split(',')).then(setNames);
   }, [ids]);
   return (
-    <Frame bare={bare} title="Agent log" sub="every write made through the Search Coordinator, and who approved it" bodyClass="body scroll">
+    <Frame bare={bare} title="Agent log" sub="every write made through the Search Coordinator, who approved it, and what was held back" bodyClass="body scroll">
       {entries.length === 0 ? (
         <div className="empty">No actions through the Search Coordinator yet.</div>
       ) : (
         <>
+          <p className="hint">{summary}</p>
           {log.lines?.[0] && <p className="hint">{log.lines[0]}</p>}
           <table className="table agent-log">
             <thead>
               <tr>
                 <th>Time</th>
-                <th>Approved by</th>
+                <th>Approved or asked by</th>
                 <th>Action</th>
                 <th>Issue</th>
               </tr>
             </thead>
             <tbody>
               {entries.map((e, i) => (
-                <tr key={`${e.kind}-${e.issueKey ?? ''}-${i}`}>
+                <tr key={`${e.held ? 'held' : e.kind}-${e.issueKey ?? ''}-${i}`} className={e.held ? 'muted' : undefined}>
                   <td title={e.at ? new Date(e.at).toLocaleString() : ''}>{e.at ? new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}</td>
-                  <td>{e.by ? names[e.by] ?? 'Team member' : 'No account on record'}</td>
-                  <td>{e.what}</td>
+                  <td>{e.by ? names[e.by] ?? 'Team member' : e.held ? 'No signed-in person' : 'No account on record'}</td>
+                  <td>
+                    {e.held ? (
+                      <>
+                        <span className="badge" title="Sightline's code stopped this write; nothing was changed.">Held back</span> {e.what}: {e.rule}
+                      </>
+                    ) : (
+                      e.what
+                    )}
+                  </td>
                   <td>
                     <IssueLink k={e.issueKey} />
                   </td>
@@ -1471,7 +1485,7 @@ export function AgentLog({ log, bare }) {
               ))}
             </tbody>
           </table>
-          <p className="note-line">Rovo asks the person to approve each write before it runs, and the action runs as that person.</p>
+          <p className="note-line">Rovo asks the person to approve each write before it runs, and the action runs as that person. A held-back write changed nothing.</p>
         </>
       )}
     </Frame>
