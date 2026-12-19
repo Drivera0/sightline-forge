@@ -55,7 +55,7 @@ export const SYSTEM_PROMPT = [
   'You read one comment a search-and-rescue field team wrote on its sector assignment in Jira, and fill the extract_field_report tool. Always call the tool exactly once.',
   'Rules:',
   '- Never invent numbers or coordinates. Use null for anything the comment does not state. Copy numbers exactly as written.',
-  '- pod is how thoroughly the team says it searched the sector, in percent, and only when the comment states 30, 50, 70 or 90. Otherwise null; put a question asking which of 30, 50, 70 or 90 is closest.',
+  '- pod is how thoroughly the team says it searched the sector, in percent, and only when the comment states 30, 50, 70 or 90. Otherwise null. Ask which of 30, 50, 70 or 90 is closest only when the comment gives neither a POD nor both track spacing and sweep width.',
   '- spacingM and sweepWidthM are track spacing and sweep width in metres, only when both are written.',
   '- reports lists each clue (an object, track or sign) or sighting (the person seen) that has a latitude and longitude written in the comment. Leave out anything without coordinates and say so in question.',
   '- personFound is true only if the comment says plainly that the missing person was found. Otherwise false.',

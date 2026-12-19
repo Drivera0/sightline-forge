@@ -845,7 +845,7 @@ export default function App() {
             }
             ask={
               <div className="ask-row">
-                <AskCoordinator prompt="What needs doing now?" kind="ghost" onOpened={() => setTried((x) => ({ ...x, todo: true }))}>
+                <AskCoordinator prompt="What needs doing now?" onOpened={() => setTried((x) => ({ ...x, todo: true }))}>
                   Ask the Coordinator: what needs doing now?
                 </AskCoordinator>
               </div>

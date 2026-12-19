@@ -619,6 +619,7 @@ test("Rovo brief-team gives a radio briefing by sector or from the assignment is
   assert.equal(r.sector, "B2");
   assert.match(r.radioBriefing, /^Sector B2\. Centre /);
   assert.match(r.radioBriefing, /Report back your POD/);
+  assert.doesNotMatch(r.radioBriefing, /\(not reviewed yet\)/, "each status is said once, not after every id");
   assert.match(r.fromLastKnownPoint, / m /);
   r = await rovo.briefTeam({ projectKey: P, context: { jira: { issueKey: a.issueKey } } }, ctx);
   assert.equal(r.sector, "C3");

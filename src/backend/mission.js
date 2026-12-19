@@ -1524,10 +1524,23 @@ export async function teamBriefing(projectKey, ref) {
     radioBriefing:
       `Sector ${sector}. Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, ${dist} metres ${dir} of the last known point, about ${sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(2)} square kilometres. ` +
       `${pct(s.poa[sector])} chance the subject is here, searched so far to ${pct(s.coverage[sector])}. ` +
-      (toCheck.length ? `Check first: ${toCheck.map((d) => `${d.id} (${d.status})`).join(', ')}. ` : '') +
+      checkFirstLine(toCheck) +
       'Report back your POD: 30, 50, 70 or 90 percent.',
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
   };
+}
+
+/** "Check first" for radio, grouped by status so each status is said once. */
+function checkFirstLine(items) {
+  const groups = [
+    ['confirmed sighting or credible lead', 'confirmed lead'],
+    ['unsure', 'unsure'],
+    ['not reviewed yet', 'not reviewed yet'],
+  ]
+    .map(([status, said]) => [said, items.filter((d) => d.status === status).map((d) => d.id)])
+    .filter(([, ids]) => ids.length)
+    .map(([said, ids]) => `${said} ${ids.join(', ')}`);
+  return groups.length ? `Check first: ${groups.join('; ')}. ` : '';
 }
 
 /** Does re-ranking help? Sightline vs a static plan vs a grid sweep, computed exactly on this mission's starting map. Creates nothing. */
