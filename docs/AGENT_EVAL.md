@@ -50,3 +50,30 @@ Every test runs on a real (not training) mission started from a last known point
   sixteen actions offered as `rovo:mcp` tools (Preview; a site admin must turn it on for an outside
   MCP client).
 - Run the tests with `npm test`.
+
+## Using the Search Coordinator from Jira Automation
+
+Not yet checked live.
+
+`manifest.yml` declares one `automation:actionProvider` (`sightline-automation`) that offers two of the
+Search Coordinator's actions to Jira Automation. Both are read-only (`GET`): an Automation rule can ask
+Sightline for information, but cannot assign teams, record results or change the mission through
+Sightline. The writes stay with the page, the issue panel and Rovo chat, where a person approves them.
+
+| Automation action | Action key | Inputs | What it returns |
+|---|---|---|---|
+| What needs doing now | `get-next-steps` | Project key (optional), Overdue after (hours, optional, default 3) | The search manager's to-do list, most urgent first: teams back and waiting for a POD, teams out too long, leads with no team, strong detections not reviewed, and the next sector. |
+| Get mission situation | `get-situation` | Project key (optional) | The mission summary: last known point, sweep progress, detections by decision, confirmed sightings, assignments, and the recommended next sector with its reason. |
+
+Example rule:
+
+1. Trigger: **Work item transitioned** to Done, with the condition that the issue has the label
+   `sightline-assignment`.
+2. Action: Sightline **What needs doing now**, with Project key set to the project's key.
+3. Action: **Add comment** to the issue with the result, if your Automation editor exposes the action's
+   output to later steps. Check this when you build the rule.
+
+The action checks the Jira permissions of the user it runs for, as every Sightline action does. A rule
+that runs with no signed-in user (for example as the Automation app) gets a plain message that the call
+was not run and nothing was read or changed; this is covered by `test/triggers-automation.test.js`.
+Whether a rule set to run as a named user passes that user to the action has not been checked.
