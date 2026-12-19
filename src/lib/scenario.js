@@ -69,7 +69,7 @@ export const SEGMENT_LIMITS = {
   ringMaxVertices: 150, // kept per ring, after thinning
   minCellsPerSegment: 4,
   cellsPerSide: [40, 48, 56, 64, 72, 80],
-  marginShare: 0.04, // empty border round the segments, as a share of the map's side
+  marginShare: 0.04, // margin round the segments, as a share of the map side
 };
 
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
