@@ -49,6 +49,8 @@ export async function announce(projectKey, what = 'changed') {
       const { token } = await rt.signRealtimeToken(channel, claimsOf(projectKey), ['publish']);
       if (!token) return false;
       const r = await rt.publishGlobal(channel, { what: String(what).slice(0, 60), at: Date.now() }, { token });
+      // eventId is null when no page is listening: worth a log line, since it shows the channel works.
+      console.log(`live update (${what}): ${r?.errors?.length ? 'refused' : r?.eventId ? 'delivered' : 'sent, nobody listening'}`);
       return !(r?.errors?.length);
     })();
     return await within(sent, TIMEOUT_MS);
