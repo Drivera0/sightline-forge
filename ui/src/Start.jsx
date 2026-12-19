@@ -65,8 +65,27 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
   // Only a failed blocking check stops a start; a check that could not run does not.
   const blocked = pre.result?.ok === false;
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''] });
+  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''], segments: '' });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const [segFile, setSegFile] = useState(null);
+  // A .geojson or .json file read in the browser into the same box as a paste; nothing is uploaded until Start.
+  const readSegments = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    f.text().then((text) => {
+      setSegFile(f.name);
+      setForm((cur) => ({ ...cur, segments: text }));
+    });
+  };
+  const segCount = (() => {
+    try {
+      const fc = JSON.parse(form.segments);
+      return (fc.features ?? []).filter((x) => x?.geometry?.type === 'Polygon' || x?.geometry?.type === 'MultiPolygon').length;
+    } catch {
+      return null;
+    }
+  })();
+  const usingSegments = form.segments.trim() !== '';
   const setRing = (i) => (e) => setForm({ ...form, rings: form.rings.map((v, j) => (j === i ? e.target.value : v)) });
   const usingRings = form.rings.some((v) => v.trim());
   const ready = form.name.trim() && form.lat && form.lon;
@@ -93,8 +112,9 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
               <button type="button" className="linklike" disabled={!!busy || blocked} aria-busy={busy === 'sample'} onClick={onSample}>
                 {busy === 'sample' ? 'Starting the sample mission…' : 'Try a sample real mission'}
               </button>{' '}
-              A real mission, not the training replay: it starts from a sample last known point and imports 8 sample detections from a CSV, the same way you
-              would import your own detector's output. No real person is missing. End it like any real mission; its issues are labelled{' '}
+              A real mission, not the training replay: it starts from a sample last known point and 12 sample search segments in the GeoJSON shape CalTopo
+              exports (made up for the sample, not a real search plan), and imports 8 sample detections from a CSV, the same way you would import your own
+              detector's output. No real person is missing. End it like any real mission; its issues are labelled{' '}
               <span className="mono">sightline-mission</span> and are kept.
             </p>
           )}
@@ -155,8 +175,8 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
           </header>
           <div className="body" style={{ display: 'grid', gap: 12 }}>
             <p className="hint">
-              Sightline maps a square around the last known point in 16 sectors. The starting map falls off with distance from that point. Issues are labelled{' '}
-              <span className="mono">sightline-mission</span> and are kept when the mission ends.
+              Sightline maps a square around the last known point in 16 sectors, or the search segments you drew in CalTopo or SARTopo. The starting map
+              falls off with distance from that point. Issues are labelled <span className="mono">sightline-mission</span> and are kept when the mission ends.
             </p>
             <div className="form-grid">
               <label className="wide">
@@ -173,7 +193,7 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
               </label>
               <label>
                 Search radius (m)
-                <input type="text" value={form.radiusM} onChange={set('radiusM')} />
+                <input type="text" value={form.radiusM} onChange={set('radiusM')} disabled={usingSegments} title={usingSegments ? 'With segments the map covers the segments instead' : undefined} />
               </label>
               <label>
                 Typical travel distance (m)
@@ -198,6 +218,50 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
                 Use your team's lost-person-behaviour reference for this kind of subject. When all four are filled in, they replace the typical travel distance:
                 the starting map puts 25%, 50%, 75% and 95% of the mapped probability inside each ring, spread evenly by area, and the last 5% beyond the 95%
                 ring. The 95% ring must fit inside the search radius.
+              </p>
+            </fieldset>
+            <fieldset className="rings-fieldset segments-field">
+              <legend>Segments from CalTopo or SARTopo (GeoJSON, optional)</legend>
+              <label>
+                Paste the GeoJSON export of your segments
+                <textarea
+                  value={form.segments}
+                  onChange={(e) => {
+                    setSegFile(null);
+                    set('segments')(e);
+                  }}
+                  placeholder='{"type":"FeatureCollection","features":[ ... ]}'
+                  spellCheck="false"
+                />
+              </label>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                <label className="linklike">
+                  Or choose a .geojson file
+                  <input type="file" accept=".geojson,.json,application/geo+json,application/json" onChange={readSegments} style={{ marginLeft: 8 }} />
+                </label>
+                {usingSegments && (
+                  <span className="muted">
+                    {segFile ? `${segFile}: ` : ''}
+                    {segCount == null ? 'not readable as JSON yet' : `${segCount} polygon${segCount === 1 ? '' : 's'} found`}
+                  </span>
+                )}
+                {usingSegments && (
+                  <button
+                    type="button"
+                    className="linklike"
+                    onClick={() => {
+                      setSegFile(null);
+                      setForm({ ...form, segments: '' });
+                    }}
+                  >
+                    Remove segments
+                  </button>
+                )}
+              </div>
+              <p className="hint">
+                Export the segments of this search from CalTopo or SARTopo as GeoJSON. Each polygon becomes a sector named from its title (2 to 40 segments,
+                at most 10 km across); points and lines are left out. The map then covers the segments instead of the search radius, and ground outside
+                every segment starts with no chance of its own. The last known point must be inside the segments or within 1 km of them.
               </p>
             </fieldset>
             <div>

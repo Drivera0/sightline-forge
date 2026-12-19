@@ -145,7 +145,12 @@ statistics.
    - Optional: **More**, then **Import detections**, and paste CSV lines `lat, lon, confidence, note`
      from any person detector (or GeoJSON from CalTopo or SARTopo). Each row becomes a detection issue
      to review; bad rows are skipped with a reason. **Try a sample real mission** on the start screen
-     does the same with 8 sample detections at a public trailhead.
+     does the same with 8 sample detections at a public trailhead, over 12 made-up sample segments.
+   - Optional: **Segments from CalTopo or SARTopo (GeoJSON, optional)** on the start form takes a paste
+     or a .geojson file of the segments your team drew. Each polygon becomes a sector with its own name
+     and real area (2 to 40 segments, at most 10 km across); points and lines are left out with a note.
+     The map then covers the segments, each 40 m to 70 m map cell counts toward the segment holding its
+     centre, and ground outside every segment starts with no chance of its own.
    - Optional: **Analyse a photo** (a card under **Review** in **Full console**, or **More**, then
      **Analyse a photo**): choose an aerial photo, wait for the boxes (about 15 s for a 12 MP photo),
      pick the hits and a position, and add them as detections to review. Checked live in Jira on Dec 18,

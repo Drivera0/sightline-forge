@@ -14,6 +14,8 @@ console.error = () => {};
 console.warn = () => {};
 
 const ME = "user-1";
+// The sample mission now carries CalTopo segments; the grid cases use the same form without them.
+const { segments: _segs, ...GRID_FORM } = SAMPLE.form;
 const LABELS = gridLabels(4);
 const flat = (v = 5) => Object.fromEntries(LABELS.map((l) => [l, v]));
 
@@ -38,7 +40,7 @@ test("bad ratings are refused with a readable reason", () => {
 });
 
 test("the prior holds each sector's share and still sums to the mapped mass", () => {
-  const geo = validateMissionInput(SAMPLE.form);
+  const geo = validateMissionInput(GRID_FORM);
   const { planners, shares } = validateConsensus({ planners: [{ planner: "Ana", scores: { ...flat(2), D4: 9 } }] });
   const scn = buildScenario({ ...geo, consensus: { planners, shares } });
   const total = scn.prior.reduce((x, y) => x + y, 0);
@@ -56,7 +58,7 @@ test("the prior holds each sector's share and still sums to the mapped mass", ()
 test("setConsensus breaks the starting tie, keeps recorded searches and is refused on training", async () => {
   const site = install("CNS");
   const P = site.projectKey;
-  await mission.startLive(P, ME, SAMPLE.form);
+  await mission.startLive(P, ME, GRID_FORM);
   const before = await mission.getMission(P);
   const top = [...before.sectors].sort((a, b) => b.poa - a.poa);
   assert.ok(Math.abs(top[0].poa - top[1].poa) < 1e-9, "a fresh grid mission opens with tied sectors");
@@ -82,4 +84,23 @@ test("setConsensus breaks the starting tie, keeps recorded searches and is refus
   const t = install("CNT");
   await mission.startTraining(t.projectKey, ME);
   await assert.rejects(() => mission.setConsensus(t.projectKey, ME, { planners: [{ planner: "Ana", scores: flat() }] }), /training mission/);
+});
+
+test("consensus works on a CalTopo segment mission: segment names, shares and the receipt", async () => {
+  const site = install("CNG");
+  const P = site.projectKey;
+  await mission.startLive(P, ME, SAMPLE.form);
+  const m = await mission.getMission(P);
+  const names = m.sectors.map((s) => s.sector);
+  assert.ok(names.length >= 2 && !names.includes("A1"), "sectors are the named segments");
+  const pick = names[names.length - 1];
+  const scores = Object.fromEntries(names.map((n) => [n, n === pick ? 9 : 1]));
+  await mission.setConsensus(P, ME, { planners: [{ planner: "Ana", scores }] });
+  const after = await mission.getMission(P);
+  const ranked = [...after.sectors].sort((x, y) => y.poa - x.poa);
+  assert.equal(ranked[0].sector, pick);
+  const sum = after.sectors.reduce((a, s) => a + s.poa, 0) + after.outside;
+  assert.ok(Math.abs(sum - 1) < 1e-6);
+  assert.match(JSON.stringify(await mission.receipt(P, pick)), /consensus of 1 planner, .*over the segments/);
+  await assert.rejects(() => mission.setConsensus(P, ME, { planners: [{ planner: "Ana", scores: { ...scores, [pick]: 0 } }] }), /rate sector/);
 });

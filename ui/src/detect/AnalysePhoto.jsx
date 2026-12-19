@@ -84,14 +84,16 @@ export default function AnalysePhoto({ onAdd, disabled = false, lkp, map }) {
   useEffect(() => () => url && URL.revokeObjectURL(url), [url]);
   useEffect(() => () => abort.current?.abort(), []);
 
-  const sectors = useMemo(() => (map?.grid && map?.sectorsPerSide ? sectorLabels(map.sectorsPerSide) : []), [map]);
+  // Grid squares (A1 .. D4), or the segments of a mission started from CalTopo or SARTopo.
+  const sectors = useMemo(() => (map?.segments?.length ? map.segments.map((g) => g.sector) : map?.grid && map?.sectorsPerSide ? sectorLabels(map.sectorsPerSide) : []), [map]);
 
   const position = useMemo(() => {
     if (where === 'gps' && gps) return { ...gps, source: 'GPS in the photo file' };
     if (where === 'lkp' && lkp) return { lat: lkp.lat, lon: lkp.lon, source: 'the last known point, chosen by hand' };
     if (where.startsWith('sector:') && map?.grid) {
       const s = where.slice(7);
-      return { ...sectorCentre(map.grid, map.sectorsPerSide, s), source: `centre of sector ${s}, chosen by hand` };
+      const seg = map.segments?.find((g) => g.sector === s);
+      return { ...(seg ? seg.centre : sectorCentre(map.grid, map.sectorsPerSide, s)), source: `centre of sector ${s}, chosen by hand` };
     }
     if (where === 'typed') {
       const lat = Number(typed.lat);

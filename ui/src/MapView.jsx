@@ -10,7 +10,7 @@
  * returns the clicked coordinates instead (used by the report form).
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords } from './format.js';
+import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords, segmentShapes, segmentAt, shortName } from './format.js';
 import { animate } from './motion.js';
 import seymourLight from './assets/seymour-light.png';
 import seymourDark from './assets/seymour-dark.png';
@@ -111,12 +111,16 @@ export default function MapView({
   plan = null,
   drained = null, // sector whose team result just landed: its badge is the one to notice
 }) {
+  // n: sectors per side of a grid mission; null for a mission started from segments (see `shapes`).
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
   const mode = useColorMode();
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const [tip, setTip] = useState(null);
   const sectors = useMemo(() => Object.fromEntries(data.sectors.map((s) => [s.sector, s])), [data.sectors]);
+  // A mission started from CalTopo or SARTopo segments: the segments are drawn instead of grid squares.
+  const shapes = useMemo(() => segmentShapes(data.map), [data.map]);
+  const hitAt = (fx, fy) => (shapes ? segmentAt(shapes, fx, fy) : sectorAt(n, fx, fy));
   // What runs through each sector (trail, creek), for the hover line. Fixed for the mission.
   const features = useMemo(
     () => Object.fromEntries(data.sectors.map((s) => [s.sector, sectorFeatureWords(grid, n, data.map.scenarioFeatures, s.sector)])),
@@ -185,9 +189,10 @@ export default function MapView({
     if (!found) return null;
     const d = found.detectionId && data.detections.find((x) => x.id === found.detectionId);
     if (d) return toXY(grid, d.lat, d.lon);
+    if (shapes) return shapes[found.sector]?.centre ?? null;
     const b = sectorBox(n, found.sector);
     return [b.x + b.w / 2, b.y + b.w / 2];
-  }, [found, data.detections, grid, n]);
+  }, [found, data.detections, grid, n, shapes]);
 
   const fractions = (e) => {
     const r = wrapRef.current.getBoundingClientRect();
@@ -198,12 +203,13 @@ export default function MapView({
     if (fx < 0 || fy < 0 || fx >= 1 || fy >= 1) return setTip(null);
     const left = Math.min(e.clientX - r.left + 14, r.width - 200);
     const top = Math.min(e.clientY - r.top + 14, r.height - 110);
-    setTip({ kind: 'sector', sector: sectorAt(n, fx, fy), ...toLatLon(grid, fx, fy), left, top });
+    setTip({ kind: 'sector', sector: hitAt(fx, fy), ...toLatLon(grid, fx, fy), left, top });
   };
   const onClick = (e) => {
     const [fx, fy] = fractions(e);
     if (picking) return onPick(toLatLon(grid, fx, fy));
-    onSelectSector(sectorAt(n, fx, fy));
+    const hit = hitAt(fx, fy);
+    if (hit) onSelectSector(hit); // between segments there is nothing to select
   };
 
   // Keyboard: the sectors are one roving-tabindex group. Tab reaches one sector (the selected one,
@@ -214,16 +220,10 @@ export default function MapView({
   const hitRefs = useRef({});
   const onSectorKey = (e, sec) => {
     const i = labels.indexOf(sec);
-    const r = Math.floor(i / n);
-    const c = i % n;
-    const to = {
-      ArrowRight: c < n - 1 ? i + 1 : i,
-      ArrowLeft: c > 0 ? i - 1 : i,
-      ArrowDown: r < n - 1 ? i + n : i,
-      ArrowUp: r > 0 ? i - n : i,
-      Home: 0,
-      End: labels.length - 1,
-    }[e.key];
+    // Segments are a list, not a grid: arrows step to the previous or next segment.
+    const to = shapes
+      ? { ArrowRight: Math.min(i + 1, labels.length - 1), ArrowDown: Math.min(i + 1, labels.length - 1), ArrowLeft: Math.max(i - 1, 0), ArrowUp: Math.max(i - 1, 0), Home: 0, End: labels.length - 1 }[e.key]
+      : gridStep(e.key, i);
     if (to !== undefined) {
       e.preventDefault();
       setFocusSec(labels[to]);
@@ -234,10 +234,22 @@ export default function MapView({
       if (!picking) onSelectSector(sec);
     }
   };
-  const sectorLabel = (s) => `Sector ${s.sector}: ${pct(s.poa)} chance here, searched ${pct(s.coverage)}, ${teamWords(s.assignment)}${bestSector === s.sector ? ', recommended next' : ''}`;
+  const gridStep = (key, i) => {
+    const r = Math.floor(i / n);
+    const c = i % n;
+    return {
+      ArrowRight: c < n - 1 ? i + 1 : i,
+      ArrowLeft: c > 0 ? i - 1 : i,
+      ArrowDown: r < n - 1 ? i + n : i,
+      ArrowUp: r > 0 ? i - n : i,
+      Home: 0,
+      End: labels.length - 1,
+    }[key];
+  };
+  const sectorLabel = (s) => `${shapes ? 'Segment' : 'Sector'} ${s.sector}: ${pct(s.poa)} chance here, searched ${pct(s.coverage)}, ${teamWords(s.assignment)}${bestSector === s.sector ? ', recommended next' : ''}`;
 
   const [lx, ly] = toXY(grid, data.lkp.lat, data.lkp.lon);
-  const lines = Array.from({ length: n + 1 }, (_, k) => (k / n) * 1000);
+  const lines = shapes ? [] : Array.from({ length: n + 1 }, (_, k) => (k / n) * 1000);
   const hovered = tip?.kind === 'sector' ? tip.sector : hoverSector;
   const src = basemap && BASEMAPS[basemap]?.[mode];
   // Map furniture: a scale bar and distance rings in round metres, so the plain grid of a real
@@ -267,7 +279,41 @@ export default function MapView({
             <line className="sector-line" x1="0" y1={v} x2="1000" y2={v} />
           </g>
         ))}
-        {data.sectors.map((s) => {
+        {/* Segment missions: each segment's outline from the CalTopo or SARTopo file is the click target. */}
+        {shapes &&
+          data.sectors.map((s) => {
+            const g = shapes[s.sector];
+            if (!g) return null;
+            const cls = ['sector-hit', 'segment-hit', hovered === s.sector && 'hover', bestSector === s.sector && 'best', selectedSector === s.sector && 'sel'].filter(Boolean).join(' ');
+            const [cx, cy] = g.centre;
+            return (
+              <g key={s.sector}>
+                <path
+                  ref={(el) => (hitRefs.current[s.sector] = el)}
+                  className={cls}
+                  d={g.d}
+                  fillRule="evenodd"
+                  role="button"
+                  tabIndex={tabSec === s.sector ? 0 : -1}
+                  aria-label={sectorLabel(s)}
+                  aria-pressed={selectedSector === s.sector}
+                  onKeyDown={(e) => onSectorKey(e, s.sector)}
+                  onFocus={() => setFocusSec(s.sector)}
+                />
+                {flash?.sector === s.sector && <path key={`f-${flash.id}`} className={`flash${flash.kind ? ` ${flash.kind}` : ''}`} d={g.d} fillRule="evenodd" />}
+                {planRank[s.sector] && (
+                  <g className="plan-mark" style={{ animationDelay: `${(planRank[s.sector] - 1) * 160}ms` }}>
+                    <path d={g.d} fillRule="evenodd" />
+                    <circle cx={cx * 1000 + 46} cy={cy * 1000 - 40} r="20" />
+                    <text x={cx * 1000 + 46} y={cy * 1000 - 33} textAnchor="middle" fontSize="21" fontWeight="800">
+                      {planRank[s.sector]}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+        {!shapes && data.sectors.map((s) => {
           const b = sectorBox(n, s.sector);
           const cls = ['sector-hit', hovered === s.sector && 'hover', bestSector === s.sector && 'best', selectedSector === s.sector && 'sel']
             .filter(Boolean)
@@ -406,7 +452,50 @@ export default function MapView({
         {/* Sector labels go last so markers never cover them. A soft backing keeps them readable over
             markers and the heat map; pointer-events: none lets clicks reach the markers beneath. */}
         <g className="sector-labels" aria-hidden="true" pointerEvents="none">
-          {data.sectors.map((s) => {
+          {/* Segment labels: the name (shortened when long; the hover line and the lists show it in
+              full) and the chance, centred on the segment, with the team state under them. */}
+          {shapes &&
+            data.sectors.map((s) => {
+              const g = shapes[s.sector];
+              if (!g) return null;
+              const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
+              const name = shortName(s.sector);
+              const poa = pct(s.poa);
+              const w = Math.max(name.length * 18 * 0.6, poa.length * 20 * 0.6, status ? status.length * 15 * 0.6 : 0) + 20;
+              const h = status ? 74 : 54;
+              const [cx, cy] = [g.centre[0] * 1000, g.centre[1] * 1000];
+              const d = deltas[s.sector];
+              return (
+                <g key={s.sector}>
+                  <rect className="label-back" x={cx - w / 2} y={cy - 30} width={w} height={h} rx="8" />
+                  <text x={cx} y={cy - 8} textAnchor="middle" fontSize="18" fontWeight="700">
+                    {name}
+                  </text>
+                  <text className="label-poa" x={cx} y={cy + 16} textAnchor="middle" fontSize="20" fontWeight="600">
+                    {poa}
+                  </text>
+                  {status && (
+                    <text className={`label-status${s.assignment?.returned ? ' back' : ''}`} x={cx} y={cy + 37} textAnchor="middle" fontSize="15" fontWeight="600">
+                      {status}
+                    </text>
+                  )}
+                  {d &&
+                    (d.d < 0 ? (
+                      <g key={`d-${d.id}`} className={`delta-pill${drained === s.sector ? ' main' : ''}`}>
+                        <rect x={cx + w / 2 + 4} y={cy - 30} width={fmtDelta(d.d).length * 12 + 20} height="34" rx="17" />
+                        <text x={cx + w / 2 + 14} y={cy - 6} fontSize="20" fontWeight="700">
+                          {fmtDelta(d.d)}
+                        </text>
+                      </g>
+                    ) : (
+                      <text key={`d-${d.id}`} className="delta up" x={cx + w / 2 + 6} y={cy - 6} fontSize="18" fontWeight="700">
+                        {fmtDelta(d.d)}
+                      </text>
+                    ))}
+                </g>
+              );
+            })}
+          {!shapes && data.sectors.map((s) => {
             const b = sectorBox(n, s.sector);
             const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
             const poa = pct(s.poa);
@@ -473,7 +562,7 @@ export default function MapView({
       )}
       {tip?.kind === 'sector' && picking && (
         <div className="tip" style={{ left: tip.left, top: tip.top }}>
-          <b>Sector {tip.sector}</b>
+          <b>{tip.sector ? `${shapes ? 'Segment' : 'Sector'} ${tip.sector}` : 'Outside the segments'}</b>
           <div className="mono">
             {coord(tip.lat)}, {coord(tip.lon)}
           </div>

@@ -31,13 +31,16 @@ import {
   reviewLooks,
   planTeams as planSectors,
   TIE_TOLERANCE,
+  resolveSector,
+  sectorNamesText,
 } from '../lib/searchmap.js';
+import { sectorKeyPart } from '../lib/sectorkey.js';
 import { compareStrategies } from '../lib/strategy.js';
 import { fragility, groupFragility, cheapestSearch, questionsThatChangeThePlan, planOn, DOUBT_FACTOR, PROBE_PEOPLE } from '../lib/sensitivity.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { SAMPLE } from '../lib/sample-mission.js';
 import { teamCount, hoursFrom, expectedPod, ASSUMED, DEFAULT_TEAMS } from '../lib/teams.js';
-import { buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2 } from '../lib/scenario.js';
+import { buildScenario, validateMissionInput, validateConsensus, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 import { readHeldBack, heldBackKey } from './heldback.js';
@@ -66,7 +69,10 @@ export const EARLIER_MISSION_MESSAGE = 'This issue belongs to an earlier Sightli
 
 const missionKey = (p) => `m:${p}`;
 const detKey = (p, id) => `m:${p}:det:${id}`;
-const asgKey = (p, s) => `m:${p}:asg:${s}`;
+// A segment name is free text, so it is encoded for the key; grid labels (A1 .. D4) stay as they are.
+const asgKey = (p, s) => `m:${p}:asg:${sectorKeyPart(s)}`;
+/** "No sector "X". Sectors are A1 to D4." with the mission's own sector names. */
+const noSector = (input, L) => new Error(`No sector "${input}". Sectors are ${sectorNamesText(L)}.`);
 
 const trainingDetections = new Map(training.detections.map((d) => [d.id, d]));
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
@@ -224,7 +230,7 @@ async function load(projectKey) {
   const importIds = [...new Set([...(mission.importIds ?? []), ...importedQueried])];
   // Waves whose time has passed count as flown in every read, even before their issues exist (see wavesVisible).
   const detIds = [...scn.waves.slice(0, wavesVisible(mission, scn.waves.length)).flatMap((w) => w.detections), ...importIds, ...reportIds];
-  const sectors = sectorLabels(scn.sectorsPerSide);
+  const sectors = sectorLabels(layoutOf(scn));
   const [dets, asgs] = await Promise.all([
     Promise.all(detIds.map((id) => kvs.get(detKey(projectKey, id)))),
     Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec)))),
@@ -384,7 +390,8 @@ const overallPodOf = (prior, missed) => prior.reduce((sum, v, i) => sum + v * (1
 
 /** Rebuild the probability map from the mission's records. */
 function computeMap(mission, scn, decisions, assignments) {
-  const { grid, sectorsPerSide, params } = scn;
+  const { grid, params } = scn;
+  const sectorsPerSide = layoutOf(scn); // a number (grid squares) or a segment layout: see searchmap.js
   let state = initialState(scn);
   let missed = Array(state.p.length).fill(1);
   // Every look, in the order it is applied, so the plan-sensitivity checks (src/lib/sensitivity.js)
@@ -699,7 +706,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     lkp: scn.lkp,
     // A real mission's consensus starting chances, if the planners set them: who rated, who set it and when.
     consensus: mission.geo?.consensus ? { planners: mission.geo.consensus.planners, setBy: mission.geo.consensus.setBy, setAt: mission.geo.consensus.setAt } : null,
-    areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2,
+    areaKm2: mappedAreaKm2(map.grid, map.sectorsPerSide),
     startedAt: mission.startedAt,
     // Set once someone marks the person found; null while the search is still on.
     found: s.found,
@@ -725,6 +732,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     outside: map.state.outside,
     sectors: sectorLabels(map.sectorsPerSide).map((sec) => ({
       sector: sec,
+      ...(isSegmentLayout(map.sectorsPerSide) ? { areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide, sec) } : {}),
       poa: poa[sec],
       coverage: coverage[sec],
       assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
@@ -740,7 +748,12 @@ export async function getMission(projectKey, { release = true } = {}) {
     // probability that searches so far would have missed. Rounded to keep the response small.
     map: {
       grid: map.grid,
-      sectorsPerSide: map.sectorsPerSide,
+      sectorsPerSide: isSegmentLayout(map.sectorsPerSide) ? null : map.sectorsPerSide,
+      // A mission started from CalTopo or SARTopo segments: each segment's outline (GeoJSON geometry,
+      // [lon, lat]), its area and its centre, so the map draws the segments instead of grid squares.
+      ...(isSegmentLayout(map.sectorsPerSide)
+        ? { segments: map.sectorsPerSide.sectors.map((x) => ({ sector: x.label, areaKm2: x.areaKm2, centre: x.centre, geometry: x.geometry })) }
+        : {}),
       p: map.state.p.map((v) => Number(v.toPrecision(4))),
       missed: map.missed.map((v) => Math.round(v * 1000) / 1000),
       basemap: scn.kind === 'training' ? 'seymour' : null,
@@ -995,11 +1008,13 @@ export async function probabilityMap(projectKey) {
   const receipts = Object.fromEntries(sectorReceipts(s).map((r) => [r.sector, r]));
   return {
     mission: s.mission.name ?? s.scn.name,
-    sectorAreaKm2: Number(sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(3)),
+    // Grid sectors are equal squares; segments each carry their own area below.
+    ...(isSegmentLayout(s.map.sectorsPerSide) ? { sectorsAreSegments: 'Sectors are the search segments drawn in CalTopo or SARTopo, each with its own area.' } : { sectorAreaKm2: Number(sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(3)) }),
     probabilityOutsideMappedArea: pct(s.map.state.outside),
     sectors: sectorLabels(s.map.sectorsPerSide)
       .map((sec) => ({
         sector: sec,
+        ...(isSegmentLayout(s.map.sectorsPerSide) ? { areaKm2: Number(sectorAreaKm2(s.map.grid, s.map.sectorsPerSide, sec).toFixed(3)) } : {}),
         chancePersonIsHere: pct(s.poa[sec]),
         searchedSoFarPod: pct(s.coverage[sec]),
         openAssignment: s.openSectors.includes(sec) ? s.assignments[sec].issueKey : null,
@@ -1106,7 +1121,8 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
     return step;
   });
 
-  const basis = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.consensus ? `consensus of ${scn.params.consensus.planners} planner${scn.params.consensus.planners === 1 ? '' : 's'}, distance from the last known point within each sector` : scn.params?.rings ? 'distance rings from the last known point' : 'distance from the last known point';
+  const basis0 = scn.kind === 'training' ? 'distance from the last known point, trail and creek' : scn.params?.consensus ? `consensus of ${scn.params.consensus.planners} planner${scn.params.consensus.planners === 1 ? '' : 's'}, distance from the last known point within each sector` : scn.params?.rings ? 'distance rings from the last known point' : 'distance from the last known point';
+  const basis = scn.params?.segments ? `${basis0}, over the segments` : basis0;
   const moved = (from, to) => (pct(from) === pct(to) ? 'no change' : `${pct(from)} to ${pct(to)}`);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   return sectors.map((sector) => {
@@ -1179,8 +1195,8 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
 export async function receipt(projectKey, sectorIn) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
-  const sector = String(sectorIn ?? '').trim().toUpperCase();
-  if (!(sector in s.poa)) throw new Error(`"${sectorIn}" is not a sector on this map.`);
+  const sector = resolveSector(s.map.sectorsPerSide, sectorIn);
+  if (!sector) throw new Error(`"${sectorIn}" is not a sector on this map. Sectors are ${sectorNamesText(s.map.sectorsPerSide)}.`);
   return sectorReceipt(s, sector);
 }
 
@@ -1265,6 +1281,7 @@ export async function planTeams(projectKey, teams, { teamNotes = null, hoursAvai
     planTime: planTimeOf(s),
     teamsAsked: tc.asked,
     teamsCounted: count,
+    ...(isSegmentLayout(s.map.sectorsPerSide) ? { segmentMission: true } : {}),
     ...(teamsNote ? { teamsNote } : {}),
     ...(advice ? { teamAdvice: advice.lines, teamFor: advice.teamFor } : {}),
     ...(plan.length < count
@@ -1290,7 +1307,7 @@ const ONE_PLACE = (x) => `${Math.round(x * 10) / 10}`;
  * comes from here; the plan's order and its table are unchanged. Returns { lines, teamFor }.
  */
 function teamAdviceFor(s, plan, teams, hrs) {
-  const areaKm2 = sectorAreaKm2(s.map.grid, s.map.sectorsPerSide);
+  const segments = isSegmentLayout(s.map.sectorsPerSide);
   const podCap = s.scn.params.podCap ?? 1;
   // Biggest team first (unknown sizes last), to the picks by chance here now (plan order breaks ties).
   const bySize = teams.map((t, i) => ({ ...t, i })).sort((a, b) => (b.people ?? -1) - (a.people ?? -1) || a.i - b.i);
@@ -1301,6 +1318,7 @@ function teamAdviceFor(s, plan, teams, hrs) {
   const biggest = sizes.length ? Math.max(...sizes) : null;
   const smallest = sizes.length ? Math.min(...sizes) : null;
   const lines = plan.map((p, i) => {
+    const areaKm2 = sectorAreaKm2(s.map.grid, s.map.sectorsPerSide, p.sector);
     const t = teamFor[p.sector];
     const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, p.sector);
     const travelM = distanceM(s.scn.lkp, centre);
@@ -1340,7 +1358,7 @@ function teamAdviceFor(s, plan, teams, hrs) {
   lines.push(
     `Assumptions: sweep width ${ASSUMED.sweepWidthM} m per searcher (a planning figure; use the team's own when known), ${ASSUMED.searchKmh} km of search track per searcher per hour, ` +
       `walking ${ASSUMED.walkKmh} km/h straight from the last known point, ${ONE_PLACE(hrs.hours)} h available${hrs.given ? '' : ' (assumed; give the hours to change it)'}; POD = 1 - e^(-W/S). ` +
-      `Every sector is the same size, so a bigger team goes where the chance here now is highest. The pick order and the table still use ${pct(TEAM_POD_DEFAULT)} POD per team.`,
+      `${segments ? "Segments differ in size, so each pick's expected POD uses that segment's own area; a bigger team still goes where the chance here now is highest. " : "Every sector is the same size, so a bigger team goes where the chance here now is highest. "}The pick order and the table still use ${pct(TEAM_POD_DEFAULT)} POD per team.`,
   );
   return { lines, teamFor: Object.fromEntries(Object.entries(teamFor).map(([k, v]) => [k, v ? { name: v.name, people: v.people } : null])) };
 }
@@ -1421,8 +1439,12 @@ export async function startTraining(projectKey, accountId) {
 /** Start a real mission from the last known point and search area the manager entered. */
 export async function startLive(projectKey, accountId, input) {
   const geo = validateMissionInput(input);
+  // Segments from CalTopo or SARTopo: build the map once now, so a file that cannot be mapped is
+  // refused here rather than on the first read.
+  if (geo.segments) buildScenario(geo);
   await startMission(projectKey, accountId, { kind: 'live', name: geo.name, geo });
-  return { started: true };
+  const notes = geo.segments ? segmentNotes(input.segments) : [];
+  return { started: true, ...(geo.segments ? { segments: geo.segments.length, segmentNotes: notes } : {}) };
 }
 
 /**
@@ -1436,7 +1458,7 @@ export async function setConsensus(projectKey, accountId, input) {
   if (!mission) throw new Error('No mission is running in this project.');
   if (mission.kind !== 'live') throw new Error('The training mission has fixed starting chances. Start a real mission to use a consensus.');
   if (mission.found) throw new Error('The person has been found; the starting chances can no longer change.');
-  const { planners, shares } = validateConsensus(input, sectorLabels(scenarioOf(mission).sectorsPerSide));
+  const { planners, shares } = validateConsensus(input, sectorLabels(layoutOf(scenarioOf(mission))));
   const at = new Date().toISOString();
   const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
     if (latest.found) throw new Error('The person has been found; the starting chances can no longer change.');
@@ -1610,7 +1632,8 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   if (cell < 0) throw new Error('That location is outside the mapped search area.');
   const text = String(note ?? '').trim();
   if (text.length < 3 || text.length > 500) throw new Error('Describe what was seen or found in 3 to 500 characters.');
-  const sector = sectorOfCell(scn.grid, scn.sectorsPerSide, cell);
+  const sector = sectorAtPoint(scn, la, lo);
+  if (!sector) throw new Error(`That location is not inside any search segment. Segments are ${sectorNamesText(layoutOf(scn))}.`);
 
   // Allocate the next report id: its record is created only if the id is free, checked by the
   // storage itself, so two reports filed at once never share an id. It is listed on the mission
@@ -1733,8 +1756,10 @@ export async function importDetections(projectKey, accountId, text) {
   const inside = [];
   for (const r of rows) {
     const cell = cellAt(scn.grid, r.lat, r.lon);
+    const sector = cell < 0 ? null : sectorAtPoint(scn, r.lat, r.lon);
     if (cell < 0) skipped.push({ line: r.line, reason: 'outside the mapped search area' });
-    else inside.push({ ...r, cell, sector: sectorOfCell(scn.grid, scn.sectorsPerSide, cell) });
+    else if (!sector) skipped.push({ line: r.line, reason: 'not inside any search segment' });
+    else inside.push({ ...r, cell, sector });
   }
   const started = Date.now();
   const created = [];
@@ -1901,8 +1926,8 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
   const scn = scenarioOf(mission);
-  const sec = String(sector ?? '').trim().toUpperCase();
-  if (!sectorLabels(scn.sectorsPerSide).includes(sec)) throw new Error(`No sector "${sector}". Sectors are A1 to D4.`);
+  const sec = resolveSector(layoutOf(scn), sector);
+  if (!sec) throw noSector(sector, layoutOf(scn));
   const existing = await kvs.get(asgKey(projectKey, sec));
   if (isTeamOut(existing)) {
     throw new Error(`Sector ${sec} already has an open assignment: ${existing.issueKey}`);
@@ -1914,7 +1939,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const r = s.ranked.find((x) => x.sector === sec);
   const poa = s.poa[sec];
   const coverage = s.coverage[sec];
-  const centre = sectorCentre(scn.grid, scn.sectorsPerSide, sec);
+  const centre = sectorCentre(scn.grid, layoutOf(scn), sec);
   // What the team should look at: this sector's detections and reports that nobody has decided yet.
   const toReview = s.detections
     .filter((d) => d.sector === sec && d.issueKey && (d.decision === 'pending' || d.decision === 'unsure'))
@@ -1933,7 +1958,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
       version: 1,
       content: [
         ...(mission.kind === 'training' ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Practice assignment, no real search.'))] : []),
-        jira.adf.p(jira.adf.strong(`Search sector ${sec}. `), jira.adf.text(`Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}; about ${sectorAreaKm2(scn.grid, scn.sectorsPerSide).toFixed(2)} km².`)),
+        jira.adf.p(jira.adf.strong(`Search sector ${sec}. `), jira.adf.text(`Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}; about ${sectorAreaKm2(scn.grid, layoutOf(scn), sec).toFixed(2)} km².`)),
         ...(verified
           ? [jira.adf.p(jira.adf.strong('Verification search. '), jira.adf.text(`The plan rests on the earlier search of ${sec}${verified.issueKey ? ` (${verified.issueKey})` : ''}, recorded at ${pct(verified.pod)} POD. Search it again and record your own POD, so the plan does not lean on one report.`))]
           : []),
@@ -1946,7 +1971,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
           ['Field', 'Value'],
           [
             ['Division / sector', `${sec}: centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, about ${Math.round(fromLkp.distanceM)} m ${fromLkp.bearing} of the last known point`],
-            ['Area', `about ${sectorAreaKm2(scn.grid, scn.sectorsPerSide).toFixed(2)} km²`],
+            ['Area', `about ${sectorAreaKm2(scn.grid, layoutOf(scn), sec).toFixed(2)} km²${isSegmentLayout(layoutOf(scn)) ? ` (about ${Math.round(sectorAreaKm2(scn.grid, layoutOf(scn), sec) * 247.105)} acres), the segment as drawn in the CalTopo or SARTopo file` : ''}`],
             ['Work assignment', `Search sector ${sec} for the missing person${toReview.length ? `. Check the ${toReview.length} undecided detection${toReview.length > 1 ? 's' : ''} and report${toReview.length > 1 ? 's' : ''} linked to this issue first` : ''}.`],
             ['Probability when assigned', `${pct(poa)} chance the person is here; searched so far to ${pct(coverage)} POD${r ? `; a team at ${pct(r.teamPod)} POD has a ${pct(r.pos)} chance of a find` : ''}`],
             ['Special instructions', confirmedHere.length ? `A confirmed sighting or credible lead is in this sector (${confirmedHere.map((d) => d.id).join(', ')}). Search it first.` : 'None from Sightline. Add the search manager\'s own instructions in a comment.'],
@@ -2026,7 +2051,9 @@ export async function assignPlan(projectKey, sectors, accountId, via, { planId =
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
-  const wanted = [...new Set(sectors.map((x) => String(x ?? '').trim().toUpperCase()).filter(Boolean))];
+  // Each name as the mission spells it (any case); a name that is no sector is kept as typed and skipped below.
+  const L = layoutOf(scenarioOf(mission));
+  const wanted = [...new Set(sectors.map((x) => String(x ?? '').trim()).filter(Boolean).map((x) => resolveSector(L, x) ?? x.toUpperCase()))];
   if (wanted.length > MAX_PLAN_TEAMS) throw new Error(`A plan can assign at most ${MAX_PLAN_TEAMS} sectors at once.`);
   const started = Date.now();
   const created = [];
@@ -2069,7 +2096,7 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
   const text = String(note ?? '').trim();
   if (text.length > 500) throw new Error('Keep the note to 500 characters or fewer.');
   const ref = String(detectionId ?? '').trim().toUpperCase();
-  const secIn = String(sector ?? '').trim().toUpperCase();
+  const secRaw = String(sector ?? '').trim();
   let found;
   if (ref) {
     let id = ref;
@@ -2083,8 +2110,9 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
     const det = rec ? detailOf(id, rec) : null;
     if (!det) throw new Error(`No detection or report "${detectionId}" in this mission.`);
     found = { sector: det.sector, detectionId: id, issueKey: rec.issueKey ?? null };
-  } else if (secIn) {
-    if (!sectorLabels(scn.sectorsPerSide).includes(secIn)) throw new Error(`No sector "${sector}". Sectors are A1 to D4.`);
+  } else if (secRaw) {
+    const secIn = resolveSector(layoutOf(scn), secRaw);
+    if (!secIn) throw noSector(sector, layoutOf(scn));
     found = { sector: secIn, detectionId: null, issueKey: null };
   } else {
     throw new Error('Say where the person was found: pick the detection or report that led to them, or the sector.');
@@ -2132,7 +2160,7 @@ export async function recallTeams(projectKey, accountId, via) {
   if (!mission) throw new Error(NO_MISSION);
   if (!mission.found) throw new Error('Teams can be recalled only after the person is marked found. While the search is on, record each team\'s result instead.');
   const scn = scenarioOf(mission);
-  const sectors = sectorLabels(scn.sectorsPerSide);
+  const sectors = sectorLabels(layoutOf(scn));
   const records = await Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec))));
   const recalled = [];
   let alreadyClosed = 0;
@@ -2209,7 +2237,7 @@ export async function teamBriefing(projectKey, ref) {
   if (!s) return notStarted(projectKey);
   if (s.found) return { personFound: foundForAgent(s.found), message: 'The person has been found and the search is over, so there is no sector to search. Offer the after-action report instead.' };
   const r0 = String(ref ?? '').trim().toUpperCase();
-  let sector = /^[A-Z]\d{1,2}$/.test(r0) ? r0 : null;
+  let sector = resolveSector(s.map.sectorsPerSide, ref);
   if (!sector && r0.startsWith(`${projectKey}-`)) {
     const prop = await jira.getIssueProperty(r0, PROPERTY);
     if (prop?.sector) {
@@ -2218,8 +2246,10 @@ export async function teamBriefing(projectKey, ref) {
       sector = prop.sector;
     }
   }
+  // A name that is no sector of this mission is an error; an empty ref means the top recommended sector.
+  if (!sector && r0 && !r0.startsWith(`${projectKey}-`) && (isSegmentLayout(s.map.sectorsPerSide) || /^[A-Z]\d{1,2}$/.test(r0))) throw noSector(ref, s.map.sectorsPerSide);
   if (!sector) sector = s.ranked[0]?.sector ?? null;
-  if (!sector || !sectorLabels(s.map.sectorsPerSide).includes(sector)) throw new Error(`No sector "${ref}". Sectors are A1 to D4.`);
+  if (!sector || !sectorLabels(s.map.sectorsPerSide).includes(sector)) throw noSector(ref, s.map.sectorsPerSide);
   const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, sector);
   const r = s.ranked.find((x) => x.sector === sector);
   const a = s.assignments[sector];
@@ -2235,14 +2265,14 @@ export async function teamBriefing(projectKey, ref) {
     assignment: a ? { issueKey: a.issueKey, status: a.status, pod: a.pod == null ? null : pct(a.pod) } : null,
     centre: { lat: Number(centre.lat.toFixed(5)), lon: Number(centre.lon.toFixed(5)) },
     fromLastKnownPoint: `${dist} m ${dir}`,
-    areaKm2: Number(sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(2)),
+    areaKm2: Number(sectorAreaKm2(s.map.grid, s.map.sectorsPerSide, sector).toFixed(2)),
     chancePersonIsHere: pct(s.poa[sector]),
     searchedSoFarPod: pct(s.coverage[sector]),
     chanceATeamAt60PercentFindsThem: r ? pct(r.pos) : null,
     checkFirst: toCheck,
     reportBack: 'Report how thoroughly the sector was searched as a POD of 30, 50, 70 or 90 percent. Never report it as empty.',
     radioBriefing:
-      `Sector ${sector}. Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, ${dist} metres ${dir} of the last known point, about ${sectorAreaKm2(s.map.grid, s.map.sectorsPerSide).toFixed(2)} square kilometres. ` +
+      `Sector ${sector}. Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, ${dist} metres ${dir} of the last known point, about ${sectorAreaKm2(s.map.grid, s.map.sectorsPerSide, sector).toFixed(2)} square kilometres. ` +
       `${pct(s.poa[sector])} chance the subject is here, searched so far to ${pct(s.coverage[sector])}. ` +
       checkFirstLine(toCheck) +
       'Report back your POD: 30, 50, 70 or 90 percent.',
@@ -2282,8 +2312,8 @@ export async function whatIf(projectKey, sectorIn, podIn) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
   if (s.found) return { personFound: foundForAgent(s.found), message: 'The person has been found and the search is over, so there is no sector to search. Offer the after-action report instead.' };
-  const sector = String(sectorIn ?? s.ranked[0]?.sector ?? '').trim().toUpperCase();
-  if (!(sector in s.poa)) throw new Error(`"${sectorIn}" is not a sector on this map.`);
+  const sector = resolveSector(s.map.sectorsPerSide, sectorIn ?? s.ranked[0]?.sector ?? '');
+  if (!sector) throw new Error(`"${sectorIn}" is not a sector on this map. Sectors are ${sectorNamesText(s.map.sectorsPerSide)}.`);
   let pod = parseFloat(String(podIn ?? '0.7'));
   if (pod > 1) pod /= 100;
   if (!(pod > 0 && pod < 1)) throw new Error('Give the POD as a fraction or a percentage, for example 70.');
@@ -2334,7 +2364,8 @@ function planContextOf(s, { teams = DEFAULT_TEAMS, teamPod = TEAM_POD_DEFAULT, p
     teamPod,
     exclude: s.openSectors,
     first: s.ranked.filter((r) => r.confirmedSighting).map((r) => r.sector),
-    areaKm2: sectorAreaKm2(grid, sectorsPerSide),
+    // One area for equal grid sectors; each segment's own area for a segment mission.
+    areaKm2: isSegmentLayout(sectorsPerSide) ? Object.fromEntries(sectorLabels(sectorsPerSide).map((k) => [k, sectorAreaKm2(grid, sectorsPerSide, k)])) : sectorAreaKm2(grid, sectorsPerSide),
     travelKm: Object.fromEntries(Object.entries(distance).map(([k, m]) => [k, m / 1000])),
     people: people ?? PROBE_PEOPLE,
   };
@@ -2406,16 +2437,19 @@ function insightsOf(s, { teams = DEFAULT_TEAMS, teamsGiven = false, hoursGiven =
 }
 
 /** Plan id: the plan's time, sectors in order, team count and chance of a find, so a later write can record it without a read storing anything. */
-export function encodePlanId({ at, sectors, chance, teams }) {
-  return `pl1.${Buffer.from(JSON.stringify({ a: at, s: sectors, c: Math.round((chance ?? 0) * 1e4) / 1e4, t: teams ?? sectors.length })).toString('base64url')}`;
+export function encodePlanId({ at, sectors, chance, teams, named = false }) {
+  // g: 1 marks a plan of named segments (CalTopo or SARTopo), whose names are free text.
+  return `pl1.${Buffer.from(JSON.stringify({ a: at, s: sectors, c: Math.round((chance ?? 0) * 1e4) / 1e4, t: teams ?? sectors.length, ...(named ? { g: 1 } : {}) })).toString('base64url')}`;
 }
 export function decodePlanId(id) {
   try {
     const m = /^pl1\.([A-Za-z0-9_-]{8,600})$/.exec(String(id ?? '').trim());
     if (!m) return null;
     const o = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8'));
-    const sectors = Array.isArray(o.s) ? o.s.map((x) => String(x).toUpperCase()) : [];
-    if (!sectors.length || sectors.length > MAX_PLAN_TEAMS || !sectors.every((x) => /^[A-Z]\d{1,2}$/.test(x))) return null;
+    // Grid labels (A1 .. D4) in capitals; in a plan of named segments (g), the names as written.
+    const sectors = Array.isArray(o.s) ? o.s.map((x) => (o.g ? String(x) : String(x).toUpperCase())) : [];
+    const ok = (x) => /^[A-Z]\d{1,2}$/.test(x) || (o.g === 1 && x.trim() !== '' && x.length <= 24);
+    if (!sectors.length || sectors.length > MAX_PLAN_TEAMS || !sectors.every(ok)) return null;
     if (!Number.isFinite(Date.parse(o.a))) return null;
     const chance = Number(o.c);
     return { at: new Date(o.a).toISOString(), sectors, chance: chance >= 0 && chance <= 1 ? chance : null, teams: Number(o.t) || sectors.length };
@@ -2430,7 +2464,7 @@ async function planIdFor(projectKey, sectors) {
   if (!s || !sectors.length) return null;
   const ctx = planContextOf(s, { teams: sectors.length });
   const p = planOn(ctx, { state: s.map.state, missed: s.map.missed }, { first: sectors, exclude: s.openSectors.filter((x) => !sectors.includes(x)) });
-  return encodePlanId({ at: planTimeOf(s), sectors, chance: p.at(-1)?.cumulativePos ?? 0, teams: sectors.length });
+  return encodePlanId({ at: planTimeOf(s), sectors, chance: p.at(-1)?.cumulativePos ?? 0, teams: sectors.length, named: isSegmentLayout(s.map.sectorsPerSide) });
 }
 
 /**
@@ -2776,7 +2810,7 @@ export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAv
   const teamsBack = todo.steps.filter((x) => x.action === 'record-search-result').map((x) => ({ sector: x.sector, issueKey: x.issueKey, what: x.what }));
   const teamsOverdue = todo.steps.filter((x) => x.action === 'brief-team' && x.issueKey).map((x) => ({ sector: x.sector, issueKey: x.issueKey, what: x.what }));
   // The plan's id travels with each write, so the first approved create records the plan for check-plan.
-  const planId = plan.length ? encodePlanId({ at: planTimeOf(s), sectors: plan.map((p) => p.sector), chance: planned.plan.at(-1)?.cumulativePos ?? 0, teams: plan.length }) : null;
+  const planId = plan.length ? encodePlanId({ at: planTimeOf(s), sectors: plan.map((p) => p.sector), chance: planned.plan.at(-1)?.cumulativePos ?? 0, teams: plan.length, named: isSegmentLayout(s.map.sectorsPerSide) }) : null;
   const sizes = (planned.teamFor ? Object.values(planned.teamFor) : []).map((t) => t?.people).filter(Boolean);
   const ins = plan.length
     ? insightsOf(s, {
@@ -2903,7 +2937,10 @@ export async function handover(projectKey, since) {
 /** The open assignment for a sector label ("B2") or an assignment issue key ("MOBL-130"). */
 export async function resolveAssignment(projectKey, ref) {
   const r = String(ref ?? '').trim().toUpperCase();
-  let sector = /^[A-Z]\d{1,2}$/.test(r) ? r : null;
+  // A sector name of the running mission (any case), else an assignment issue key.
+  const running = await kvs.get(missionKey(projectKey));
+  let sector = (running && !running.resetting ? resolveSector(layoutOf(scenarioOf(running)), ref) : null) ?? (/^[A-Z]\d{1,2}$/.test(r) ? r : null);
+  const byName = !!sector;
   if (!sector) {
     // Only an issue of this project: the property is read as the app, so never look outside it.
     const prop = /^[A-Z][A-Z0-9_]+-\d+$/.test(r) && r.startsWith(`${projectKey}-`) ? await jira.getIssueProperty(r, PROPERTY) : null;
@@ -2915,7 +2952,7 @@ export async function resolveAssignment(projectKey, ref) {
   const a = await kvs.get(asgKey(projectKey, sector));
   if (!a) throw new Error(`Sector ${sector} has no team assignment in this mission. Create one first.`);
   if (a.status === 'recalled') throw new Error(`The team for sector ${sector} was recalled after the person was found (${a.issueKey}). No search result can be recorded for it.`);
-  if (r !== sector && a.issueKey !== r) throw new Error(`${r} is an earlier assignment for sector ${sector}; the open one is ${a.issueKey}.`);
+  if (!byName && a.issueKey !== r) throw new Error(`${r} is an earlier assignment for sector ${sector}; the open one is ${a.issueKey}.`);
   if (a.status === 'searched') throw new Error(`Sector ${sector} was already recorded as searched (${a.issueKey}). Assign a new team to search it again.`);
   return { sector, issueKey: a.issueKey };
 }
@@ -3034,6 +3071,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
   const base = await jira.siteUrl();
   const issueLink = (k) => (k ? jira.adf.text(k, [{ type: 'link', attrs: { href: `${base}/browse/${k}` } }]) : jira.adf.text('-'));
   const sectors = sectorLabels(map.sectorsPerSide).sort((a, b) => poa[b] - poa[a]);
+  const segmentMission = isSegmentLayout(map.sectorsPerSide);
   const top = s.ranked[0];
   const score = scorecardOf(scn, detections);
   const accountability = agentAccountability({ mission, decisions: s.decisions, assignments, thisReport: { by: accountId, via } });
@@ -3070,7 +3108,13 @@ export async function createAfterActionReport(projectKey, accountId, via) {
         ),
     ADF.heading(2, 'Summary'),
     ADF.bullets([
-      [jira.adf.text(`Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; mapped area ${(sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2).toFixed(2)} km² in ${map.sectorsPerSide ** 2} sectors.`)],
+      [
+        jira.adf.text(
+          segmentMission
+            ? `Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; ${sectors.length} search segments imported from a CalTopo or SARTopo file, ${mappedAreaKm2(map.grid, map.sectorsPerSide).toFixed(2)} km² in all.`
+            : `Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; mapped area ${(sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2).toFixed(2)} km² in ${map.sectorsPerSide ** 2} sectors.`,
+        ),
+      ],
       ...(scn.waves.length ? [[jira.adf.text(`Drone sweep: ${mission.wavesReleased} of ${scn.waves.length} waves flown.`)]] : []),
       [jira.adf.text(`${detections.length} detections and reports: ${count('confirmed')} confirmed, ${count('dismissed')} dismissed, ${count('unsure')} unsure, ${count('pending')} still need review.`)],
       [jira.adf.text(`${s.teamsSent} sector assignment${s.teamsSent === 1 ? '' : 's'}, ${searchCount} searched with results recorded.`)],
@@ -3078,11 +3122,12 @@ export async function createAfterActionReport(projectKey, accountId, via) {
       [jira.adf.text(`Probability the person is outside the mapped area: ${pct(map.state.outside)}${map.state.outside > 0.2 ? ' — consider widening the search area.' : '.'}`)],
       ...(top && !found ? [[jira.adf.strong('Next recommended sector: '), jira.adf.text(`${top.sector}. ${reasonFor(top, s.ranked)}`)]] : []),
     ]),
-    ADF.heading(2, 'Sectors'),
+    ADF.heading(2, segmentMission ? 'Segments' : 'Sectors'),
     ADF.table(
-      ['Sector', 'Chance person is here (POA)', 'Searched so far (POD)', 'Assignment'],
+      segmentMission ? ['Segment', 'Area', 'Chance person is here (POA)', 'Searched so far (POD)', 'Assignment'] : ['Sector', 'Chance person is here (POA)', 'Searched so far (POD)', 'Assignment'],
       sectors.map((sec) => [
         sec,
+        ...(segmentMission ? [`${sectorAreaKm2(map.grid, map.sectorsPerSide, sec).toFixed(2)} km²`] : []),
         pct(poa[sec]),
         pct(coverage[sec]),
         assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}${podNoteSuffix(assignments[sec])}${assignments[sec].debrief ? `. Debrief: ${debriefText(assignments[sec].debrief)}` : ''}` :assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
@@ -3133,6 +3178,9 @@ export async function createAfterActionReport(projectKey, accountId, via) {
     ADF.bullets([
       [jira.adf.text('The map starts from a prior that falls off with distance from the last known point and is updated with Bayes’ rule after every search that finds nobody: flown photo coverage, photo reviews that found no person, and team searches at their reported POD.')],
       ...(scn.priorNote ? [[jira.adf.text(scn.priorNote)]] : []),
+      ...(segmentMission
+        ? [[jira.adf.text(`The segments are the ones drawn in the imported CalTopo or SARTopo file. The map works on cells about ${Math.round(map.grid.cellM)} m across, each counted in the segment that holds its centre, so a segment's edge on the map can be off by up to one cell. Ground outside every segment starts with no chance; it is part of the probability outside the mapped area.`)]]
+        : []),
       [jira.adf.text('POD values are estimates entered by people. The map is only as good as those estimates and the prior.')],
       [jira.adf.text('Where a team also gave its track spacing and sweep width, coverage POD = 1 - e^(-W/S) (Koopman) is kept next to the team’s estimate, and the map credits the lower of the two so no sector is credited with more searching than either figure supports. The sweep width is the team’s own estimate for the terrain and subject.')],
       [jira.adf.text('Sightline never declares an area empty. A sector searched at high POD can still hold the person.')],
@@ -3194,7 +3242,7 @@ export async function resetMission(projectKey, accountId) {
     return [...listed, ...found, ...Array.from({ length: top + 5 }, (_, i) => `${prefix}-${String(i + 1).padStart(2, '0')}`)];
   };
   const detIds = [...new Set([...trainingDetections.keys(), ...idsFor('R', mission?.reportIds ?? []), ...idsFor('I', mission?.importIds ?? [])])];
-  const sectors = sectorLabels(mission ? scenarioOf(mission).sectorsPerSide : training.sectorsPerSide);
+  const sectors = sectorLabels(mission ? layoutOf(scenarioOf(mission)) : training.sectorsPerSide);
   const [dets, asgs] = await Promise.all([
     Promise.all(detIds.map((id) => kvs.get(detKey(projectKey, id)))),
     Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec)))),

@@ -5,7 +5,13 @@
  * so the map has real terrain under it.
  *
  * Detections are placed 380 to 1,050 m from the last known point, inside the 1,500 m search radius.
+ *
+ * The form also carries 12 sample search segments in the shape CalTopo and SARTopo export (see
+ * src/data/sample-segments.js): synthetic outlines around made-up features, so the sample shows a
+ * segment mission. Every sample detection lies inside one of them.
  */
+import { SAMPLE_SEGMENTS } from '../data/sample-segments.js';
+
 export const SAMPLE = {
   form: {
     name: 'Sample search (no real person), Lynn Headwaters',
@@ -13,6 +19,7 @@ export const SAMPLE = {
     lon: -123.0244,
     radiusM: 1500,
     priorScaleM: 500,
+    segments: SAMPLE_SEGMENTS,
   },
   detectionsCsv: [
     'lat,lon,confidence,note',

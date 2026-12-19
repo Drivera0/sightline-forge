@@ -24,13 +24,14 @@ import {
   rankSectors,
   recordMissed,
 } from './searchmap.js';
-import { sectorCentre, distanceM, sectorAreaKm2 } from './scenario.js';
+import { sectorCentre, distanceM, sectorAreaKm2, layoutOf } from './scenario.js';
 
 export const STRATEGY_NAMES = ['sightline', 'static', 'sweep', 'rerankPoa'];
 
 /** P(found by n) for n = 1..teams when `chooseNext(state, missed, n)` picks each team's sector. */
 export function runStrategy(scn, chooseNext, teams, teamPod) {
-  const { grid, sectorsPerSide, prior } = scn;
+  const { grid, prior } = scn;
+  const sectorsPerSide = layoutOf(scn);
   let state = initialState(scn);
   let missed = prior.map(() => 1);
   const foundBy = [];
@@ -74,7 +75,8 @@ export function diffuse(q, grid, rate) {
  * strategies choose from does not model movement (neither does the app). Starts from the prior.
  */
 export function runStrategyWithDrift(scn, chooseNext, teams, teamPod, drift) {
-  const { grid, sectorsPerSide, prior } = scn;
+  const { grid, prior } = scn;
+  const sectorsPerSide = layoutOf(scn);
   let state = initialState(scn);
   let missed = prior.map(() => 1);
   let q = prior.slice(); // where the person really is and not yet found (sums to the on-map share still unfound)
@@ -97,7 +99,8 @@ export function runStrategyWithDrift(scn, chooseNext, teams, teamPod, drift) {
 
 /** The sector-choosing rules, keyed by STRATEGY_NAMES. */
 export function strategies(scn, teamPod) {
-  const { grid, sectorsPerSide, prior } = scn;
+  const { grid, prior } = scn;
+  const sectorsPerSide = layoutOf(scn);
   const labels = sectorLabels(sectorsPerSide);
   const poa0 = sectorProbabilities(initialState(scn), grid, sectorsPerSide);
   const staticOrder = [...labels].sort((a, b) => poa0[b] - poa0[a] || a.localeCompare(b));
@@ -167,10 +170,12 @@ export const HOUR_STRATEGY_NAMES = ['sightline', 'static', 'sweep', 'effort'];
 /** Hours one team spends on each sector: { [label]: { travelOneWay, search, total } }. */
 export function sectorCosts(scn, { walkKmh = EFFORT_DEFAULTS.walkKmh, searchKm2PerHour = EFFORT_DEFAULTS.searchKm2PerHour } = {}) {
   if (!(walkKmh > 0) || !(searchKm2PerHour > 0)) throw new Error('walkKmh and searchKm2PerHour must be positive');
-  const { grid, sectorsPerSide, lkp } = scn;
-  const search = sectorAreaKm2(grid, sectorsPerSide) / searchKm2PerHour;
+  const { grid, lkp } = scn;
+  const sectorsPerSide = layoutOf(scn);
   return Object.fromEntries(
     sectorLabels(sectorsPerSide).map((s) => {
+      // Grid sectors are equal squares; a segment searches in proportion to its own area.
+      const search = sectorAreaKm2(grid, sectorsPerSide, s) / searchKm2PerHour;
       const travelOneWay = distanceM(lkp, sectorCentre(grid, sectorsPerSide, s)) / 1000 / walkKmh;
       return [s, { travelOneWay, search, total: 2 * travelOneWay + search }];
     }),
@@ -179,7 +184,8 @@ export function sectorCosts(scn, { walkKmh = EFFORT_DEFAULTS.walkKmh, searchKm2P
 
 /** Chooser: the sector with the highest POA × POD / hours on the current map (ties by label). */
 export function effortChooser(scn, { teamPod = EFFORT_DEFAULTS.teamPod, ...rates } = {}) {
-  const { grid, sectorsPerSide } = scn;
+  const { grid } = scn;
+  const sectorsPerSide = layoutOf(scn);
   const costs = sectorCosts(scn, rates);
   return (state) => {
     const poa = sectorProbabilities(state, grid, sectorsPerSide);
@@ -202,7 +208,8 @@ export function effortChooser(scn, { teamPod = EFFORT_DEFAULTS.teamPod, ...rates
  * gain is spread evenly over the search phase. Also returns the sequence of assignments.
  */
 export function runStrategyByHours(scn, chooseNext, { hours = 24, teamPod = EFFORT_DEFAULTS.teamPod, ...rates } = {}) {
-  const { grid, sectorsPerSide, prior } = scn;
+  const { grid, prior } = scn;
+  const sectorsPerSide = layoutOf(scn);
   const costs = sectorCosts(scn, rates);
   let state = initialState(scn);
   let missed = prior.map(() => 1);
