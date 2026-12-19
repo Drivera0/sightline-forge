@@ -87,7 +87,7 @@ test("a real mission reports what its first search was worth, and the found stor
   assert.equal(m.found.story.sectors, 25);
 });
 
-test("the brief leads with the radio call, never with a nobody-found result for that sector", async () => {
+test("a radio call never asks for a nobody-found result from that team, and never replaces the guide's own step", async () => {
   const { briefCopy, outcomeWords, ordinal } = await import("../ui/src/format.js");
   const data = {
     queueIds: [],
@@ -97,10 +97,16 @@ test("the brief leads with the radio call, never with a nobody-found result for 
     radio: { sector: "C3", detectionId: "D-22" },
     found: null,
   };
+  // The radio call has its own banner (Mark person found). The guide points at it and offers the next
+  // assignment, so a walkthrough can go on; it never asks that team for a "nobody found" result.
   const c = briefCopy(data, { go: "pod" });
-  assert.match(c.job, /Radio from the team in C3/);
-  assert.deepEqual(c.cta, { label: "Mark person found", act: "radio", detectionId: "D-22", sector: "C3" });
-  assert.match(c.context, /simulated/i);
+  assert.match(c.context, /The team in C3 has radioed in/);
+  assert.equal(c.cta.act, "assign");
+  assert.doesNotMatch(c.job, /record how thoroughly/);
+  // Another team out is still asked for its result; other steps keep their own button.
+  const two = { ...data, sectors: [{ sector: "B3", assignment: { issueKey: "T-2", status: "open" } }, ...data.sectors] };
+  assert.deepEqual(briefCopy(two, { go: "pod" }).cta, { label: "Record B3's result", act: "pod", sector: "B3" });
+  assert.equal(briefCopy(data, { go: "plan" }).cta.act, "plan");
   // Without a radio call the same step asks for the result as before.
   assert.equal(briefCopy({ ...data, radio: null }, { go: "pod" }).cta.act, "pod");
   assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd"]);

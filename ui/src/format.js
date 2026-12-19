@@ -316,16 +316,14 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
   else context.push('No photos or reports yet.');
 
   const first = !data.detections.some((d) => d.decision !== 'pending') && !data.sectors.some((s) => s.assignment);
-  const lead = first ? 'Your first job' : 'Next';
-  // Training only: a team that reached a confirmed person radios in. That is the job now, whatever
-  // step the guide was on, and never a "nobody found" result for that sector.
-  if (data.radio && !data.found) {
-    return {
-      context: `${context.join(' ')} This radio call is simulated: it is a training mission.`,
-      job: `Radio from the team in ${data.radio.sector}: “We have reached the person seen in ${data.radio.detectionId}.”`,
-      cta: { label: 'Mark person found', act: 'radio', detectionId: data.radio.detectionId, sector: data.radio.sector },
-    };
-  }
+  const lead = first ? 'Your first job' : data.radio && !data.found ? 'Meanwhile' : 'Next';
+  // Training only: a team that reached a confirmed person radios in. The radio call has its own banner
+  // with Mark person found (App.jsx); the guide keeps its own next step, so a walkthrough is never cut
+  // short. The one change: never ask for a "nobody found" result from the team that radioed, so the
+  // guide offers the next assignment instead.
+  const radioed = data.radio && !data.found ? data.radio.sector : null;
+  if (radioed) context.push(`The team in ${radioed} has radioed in: see the radio call above.`);
+  if (radioed && go === 'pod' && (!out || out.sector === radioed)) go = 'assign';
   let job;
   let cta = null;
   switch (go) {
@@ -374,7 +372,7 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
       break;
     case 'found':
       job = 'When a team finds the person, mark it here to stop the search.';
-      cta = { label: 'Person found', act: 'found' };
+      cta = { label: 'Mark person found', act: 'found' };
       break;
     case 'report':
       job = 'The person is found. Write the after-action report for the record.';

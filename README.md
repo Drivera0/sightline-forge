@@ -124,7 +124,7 @@ statistics.
    - On a fresh training mission, after steps 2 and 3: the list starts with D-07 and the next sector is C2.
    - Without Rovo: click **Full to-do list** in **Needs you now** for the same to-do list, then **Assign a
      team to** on the page. Same result.
-5. **Person found and the report.** Click **Person found**, choose a confirmed detection (or a sector),
+5. **Person found and the report.** Click **Mark person found**, choose a confirmed detection (or a sector),
    click **Mark person found**. Then click **Write after-action report** on the banner and open the issue
    it links to.
    - Expect: a banner "Person found in sector ..." with the time from mission start. The clock next to
@@ -237,8 +237,8 @@ this app.
 | Verification searches | **Verify this search** (the agent's `create-assignment` with `verify`) creates a new assignment for a sector already searched, labelled `sightline-verify` and linked to the earlier assignment. A sector with no recorded search is refused. |
 | Field reports by comment | Forge panels do not show in the Jira mobile app, but comments do. On an assignment issue: "POD 70" (or "searched 70%"), "spacing 20 sweep 25", both together, "clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen"; on other issues the line starts with "sightline" or "#sl". Sightline records it as that person and answers with one comment. Only someone with Create issues, Edit issues and Transition issues can record; comments on an earlier mission's issues are refused; a comment delivered twice is recorded once; comments by apps are ignored; a POD other than 30, 50, 70 or 90 gets help, never a rounded value. |
 | Field reports in plain words | A comment with no command is read by Claude through the Forge LLMs `llm` module (the app picks the cheapest active Haiku in Forge's model list). Sightline records nothing yet: it replies "Sightline read this as: ... Reply "confirm" to record it". A "confirm" from someone who may change the mission records it through the same code as the commands. A number not written in the comment is dropped. A comment never marks the person found. At most one model call per issue per minute; a reading expires after 6 hours. If the model fails or is out of quota, a comment that reads like a report (a report word and a number) gets one reply saying it could not be read, nothing was recorded, and how to write it as a command; any other comment is left alone. |
-| Probability map | A pre-rendered basemap (training) or a plain grid, a canvas heat layer with one pixel per cell of the 40 × 40 grid, sector lines, detections, reports, the last known point, distance rings, a scale bar and a north arrow. Layers: **Where they may be** and **What was searched**. |
-| Person found and report | **Person found** records who marked it, the sector, the lead, the time from mission start, the teams sent and the effort so far, and ends the search. **Recall N teams** comments on each open assignment and moves it to done without recording a result. **Write after-action report** creates an issue with the outcome, a sector table, leads, the training score, the last 60 log entries with who and when, agent accountability, and the method and its limits. |
+| Probability map | A pre-rendered basemap (training) or a plain grid, terrain relief and elevation contours, a smooth heat layer resampled from the 40 × 40 cell grid with outlines round the smallest areas holding 50% and 80% of the chance, sector lines, detections, reports, the last known point, distance rings, a scale bar and a north arrow. Layers: **Where they may be** and **What was searched**. |
+| Person found and report | **Mark person found** records who marked it, the sector, the lead, the time from mission start, the teams sent and the effort so far, and ends the search. **Recall N teams** comments on each open assignment and moves it to done without recording a result. **Write after-action report** creates an issue with the outcome, a sector table, leads, the training score, the last 60 log entries with who and when, agent accountability, and the method and its limits. |
 | Training score | Each training detection carries its HERIDAL label, kept on the server until someone decides. Then the page says whether the call matches, and **Insights > Training score** gives correct decisions, people missed, false alarms, precision and recall. A reference from a different study is shown for comparison: about 59% precision and 68% recall for an average person searching whole photos by eye (quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). Reviewers here judge the detector's candidates, so it is not like-for-like. Recall covers only people the detector flagged. Only each detection's first call counts. |
 | Does re-ranking help? | A tab of **Insights** compares, exactly on this mission's starting map, re-ranking before each team against a plan ranked once and a grid sweep. It says the ranking rule is textbook and that this is a simulation, not field evidence. |
 | Agent log | A tab of **Insights** lists every write made through the Search Coordinator agent, newest first: the time, the person who approved it in Rovo (the action runs as them), what it changed and its Jira issue. It also lists each write the agent was **held back** from, with the rule enforced in code that stopped it (for example "The search has ended" or "Sightline reports how well an area was searched, never that nobody is there"), under a summary such as "5 approved writes · 4 held back". A write declined on Rovo's approval card never reaches the app, so it is not listed. On Dec 19, 2026 a refused write (a second team for a sector that already had one) was stopped by the code as described; its row in this tab has not been seen live. |
@@ -265,7 +265,7 @@ best effort: where one is not possible, it is skipped and the mission carries on
 
 ### The Search Coordinator agent
 
-One row per Rovo action in `manifest.yml` (19). Six actions write; thirteen only read. Each has a button or view
+One row per Rovo action in `manifest.yml` (20). Seven actions write; thirteen only read. Each has a button or view
 on the Sightline page. Every action is also run by the permission and wording checks in
 `test/agent-eval.test.js`; the last column names the test files that check what the action returns
 (files in `test/`, without `.test.js`).
@@ -319,9 +319,9 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
                                                             +--> searchmap.js / scenario.js (pure functions)
 ```
 
-- Everything runs inside Forge, with no remote backend. The manifest declares no `permissions.external`
-  addresses; its one outside URL is the issue panel's icon, Atlassian's standard Forge icon on
-  developer.atlassian.com, which Jira loads.
+- Everything runs inside Forge, with no remote backend. The manifest declares one `permissions.external`
+  address, the public terrain tiles the page downloads for a real mission's map (see Privacy below); the
+  issue panel's icon is Atlassian's standard Forge icon on developer.atlassian.com, which Jira loads.
   Plain-words field reports are read through Forge LLMs, which the Forge platform provides.
 - The project page is a Custom UI React app in `ui/`, built with Vite to `ui/dist`, which is committed.
   The training basemap is two pre-rendered images bundled with the page, so no map tiles are fetched.
@@ -500,7 +500,7 @@ site admin, and Reset. The unit tests cover their backend logic.
   reviewer on a sharp photo. Under trees or in poor light a real review is worth less.
 - The training drone sweep's POD (0.864 × coverage) is optimistic; see the search model.
 - POD values are estimates entered by people. Without imported segments a real mission is a square grid
-  (40 × 40 cells in 16 equal sectors); with them, chance is still counted per map cell, so a segment's edge
+  (40 × 40 cells in 25 equal sectors, A1 to E5; the training mission has 16, A1 to D4); with them, chance is still counted per map cell, so a segment's edge
   is accurate to about one cell. The starting map falls off with distance (or follows distance rings),
   optionally weighted by the planners' ratings. The built-in rings cover seven subject categories in
   temperate terrain only, from published tables (not the full ISRID database), and treat distance alone, not

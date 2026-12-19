@@ -1354,7 +1354,7 @@ export default function App() {
           <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
           {!found && (
             <Btn kind="found-quiet" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
-              Person found
+              Mark person found
             </Btn>
           )}
         </div>
@@ -1364,7 +1364,7 @@ export default function App() {
       <Toasts items={toasts} dismiss={dismiss} />
 
       {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount} onRecall={recallTeams} />}
-      {data.radio && !found && !brief && (
+      {data.radio && !found && (
         <div className="radio-found" role="alert">
           <div className="grow">
             <b>Radio from the team in {data.radio.sector}:</b> “We have reached the person seen in {data.radio.detectionId}.” <span className="muted">Simulated: this is a training mission.</span>

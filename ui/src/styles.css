@@ -4667,3 +4667,30 @@ html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
   border-color: var(--text-3);
   font-weight: 600;
 }
+
+/* The outcome strip is one line until opened. */
+details.outcome > summary {
+  cursor: pointer;
+  list-style: none;
+  flex-wrap: wrap;
+  font-weight: 400;
+}
+details.outcome > summary::-webkit-details-marker {
+  display: none;
+}
+details.outcome > summary::after {
+  content: 'Details';
+  color: var(--primary-text);
+  font-size: 12px;
+  margin-left: auto;
+}
+details.outcome[open] > summary::after {
+  content: 'Hide';
+}
+details.outcome:not([open]) {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+details.outcome[open] > summary {
+  margin-bottom: 8px;
+}

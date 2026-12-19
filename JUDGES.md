@@ -13,7 +13,7 @@ checked by `test/demo-replay.test.js`. No real person is missing in the training
 | 4 | Click B3's chance under the map | Where the number came from, step by step, each step with the Jira issue behind it |
 | 5 | **Ask the Coordinator: what needs doing now?** Then "Assign a team to C2" and approve the card | Nothing is written before you approve; then a "Search sector C2" issue. |
 | 6 | Optional, in another project: **Try a sample real mission**, then **More > Starting chances** (rate one segment 9, **Use the average**), then **More > Analyse a photo > Try it on a sample aerial photo** | The map is 12 named sample segments in the shape CalTopo exports (made up, not a real plan); the rated segment rises to the top; a real detector runs in your browser (about 20 s) and each box you pick becomes a detection to review |
-| 7 | **Person found** (choose D-22) > **Recall 2 teams** > **Write after-action report** | A report issue with the outcome, sectors, decisions with who and when, and the method's limits |
+| 7 | **Mark person found** on the radio call from C3 (it arrives about 20 seconds after step 2 and waits), or **Mark person found** in the header and choose D-22 > **Recall 2 teams** > **Write after-action report** | A report issue with the outcome, sectors, decisions with who and when, and the method's limits |
 
 To undo everything: **More > Reset mission** deletes the issues the app created for it.
 

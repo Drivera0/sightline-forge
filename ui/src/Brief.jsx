@@ -208,7 +208,7 @@ export function MapHelp({ data, layer }) {
           <li>
             <span className="dot" style={{ background: 'var(--dismiss)' }} /> dismissed
           </li>
-          <li>◆ field report · ▲ last known point (LKP)</li>
+          <li>◆ field report · ▲ where the person was last seen (the last known point)</li>
           {(data.map.scenarioFeatures ?? []).map((f) => (
             <li key={f.kind}>
               <span className={`scenario-key ${f.kind}`} /> {f.kind === 'trail' ? 'trail corridor (scenario)' : 'creek drainage (scenario)'}
@@ -216,7 +216,7 @@ export function MapHelp({ data, layer }) {
           ))}
         </ul>
         <p className="hint">
-          LKP <span className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</span> · {data.areaKm2.toFixed(2)} km² · {data.sectors.length} sectors · outside the map{' '}
+          Last seen <span className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</span> · {data.areaKm2.toFixed(2)} km² · {data.sectors.length} sectors · outside the map{' '}
           <b className={data.outside > 0.2 ? 'warn-text' : undefined}>{pct(data.outside)}</b>
           {data.outside > 0.2 ? ' (high: consider a wider search area)' : ''}
         </p>
@@ -249,15 +249,19 @@ export function OutcomeStrip({ outcome, found = false }) {
   if (!w) return null;
   const top = Math.max(w.yours, w.grid, 0.0001);
   const bar = (v) => ({ width: `${Math.max(2, (v / top) * 100)}%` });
+  // One line by default (the map stays in view); the bars and the caveat open on click.
   return (
-    <section className="outcome" aria-label="What the team searches so far were worth">
-      <div className="outcome-head">
-        <b>{found ? 'What the team searches were worth' : 'What the team searches so far are worth'}</b>
+    <details className="outcome" aria-label="What the team searches so far were worth">
+      <summary className="outcome-head">
+        <span>
+          {found ? 'Team searches' : 'Team searches so far'}: <b>{pct(w.yours)}</b> chance of a find where the {w.searches === 1 ? 'team was' : `${w.searches} teams were`} sent, <b>{pct(w.grid)}</b> for the same effort in
+          map order
+        </span>
         <span className="outcome-verdict">{w.verdict}</span>
-      </div>
+      </summary>
       <div className="outcome-rows">
         <div className="outcome-row">
-          <span className="outcome-k">Where Sightline sent {w.searches === 1 ? 'the team' : `the ${w.searches} teams`}</span>
+          <span className="outcome-k">Where {w.searches === 1 ? 'the team was' : `the ${w.searches} teams were`} sent</span>
           <span className="outcome-bar" aria-hidden="true">
             <i className="yours" style={bar(w.yours)} />
           </span>
@@ -272,9 +276,10 @@ export function OutcomeStrip({ outcome, found = false }) {
         </div>
       </div>
       <p className="hint">
-        Chance of finding the person, measured on the starting map. A model figure for this mission, not field evidence; drone sweeps and photo review are left out of both rows.
+        Chance of finding the person, measured on the starting map. Map order (A1, A2, …) is a simple yardstick, not how a search manager would plan. A model figure for this mission, not field evidence; drone sweeps and
+        photo review are left out of both rows.
       </p>
-    </section>
+    </details>
   );
 }
 

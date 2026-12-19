@@ -448,7 +448,9 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
       <div className="body">
         {items.length === 0 ? (
           compact ? (
-            <div className="needs-quiet">No team is waiting for a result.</div>
+            <div className="needs-quiet">
+              No team is waiting for a result.{all.length > 0 ? ` ${all.length} other ${all.length === 1 ? 'item is' : 'items are'} in the full to-do list.` : ''}
+            </div>
           ) : (
             <div className="empty">Nothing is waiting on you right now.</div>
           )

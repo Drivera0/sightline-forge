@@ -442,7 +442,10 @@ export default function MapView({
             walk.levels.map((lv) => {
               const longest = lv.lines.reduce((a, b) => (pathLength(b) > pathLength(a) ? b : a));
               // Labelled at its southernmost point: sector names sit at the top of their cells.
-              const tag = longest.reduce((a, pt) => (pt[1] > a[1] ? pt : a));
+              // (Not over the scale bar in the bottom-left corner: its easternmost point is used there.)
+              const south = longest.reduce((a, pt) => (pt[1] > a[1] ? pt : a));
+              const east = longest.reduce((a, pt) => (pt[0] > a[0] ? pt : a));
+              const tag = south[0] < 0.5 && south[1] > 0.86 ? [east[0] - 0.02, east[1] - 0.03] : south;
               return (
                 <g key={`w${lv.minutes}`}>
                   {lv.lines.map((l, k) => (
@@ -538,7 +541,7 @@ export default function MapView({
         <g transform={`translate(${lx * 1000} ${ly * 1000})`}>
           <path d="M0 -17 L15 12 L-15 12 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />
           <text x="20" y="9" fontSize="21" fontWeight="700">
-            LKP
+            Last seen
           </text>
         </g>
         {data.detections.map((d) => {
@@ -597,7 +600,8 @@ export default function MapView({
               if (!g) return null;
               const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
               const name = shortName(s.sector);
-              const poa = pct(s.poa);
+              // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
+            const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
               const w = Math.max(name.length * 18 * 0.6, poa.length * 20 * 0.6, status ? status.length * 15 * 0.6 : 0) + 20;
               const h = status ? 74 : 54;
               const [cx, cy] = [g.centre[0] * 1000, g.centre[1] * 1000];
@@ -635,7 +639,8 @@ export default function MapView({
           {!shapes && data.sectors.map((s) => {
             const b = sectorBox(n, s.sector);
             const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : s.assignment.returned ? 'result needed' : 'team out') : null;
-            const poa = pct(s.poa);
+            // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
+            const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
             // One compact line, "B2  13%", with the team state under it when there is one. Rough text
             // width in viewBox units: about 0.6 em a character at the font sizes below.
             const w = Math.max((s.sector.length * 24 + poa.length * 20) * 0.6 + 12, status ? status.length * 17 * 0.6 : 0) + 18;
