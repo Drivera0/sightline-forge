@@ -12,6 +12,36 @@ had a 20% chance before such a search still has about a 9% chance after it (0.2 
 
 Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonus: Best Agents.
 
+## Why this matters
+
+SARVAC's Wright and Smith wrote that cumulative POD and shifting POA for ten segments "can take hours" by hand
+([2020](https://journalofsar.com/wp-content/uploads/2020/04/v4-9bTHE-SAR-PLANNING-P-181101-Smith-and-Wright.pdf.pdf)).
+The Washington State SAR Planning Unit finds teams' POD estimates often inaccurate
+([Mansfield et al., 2020](https://journalofsar.com/wp-content/uploads/2020/04/pragmatic-approach-sar.pdf)). Given
+track spacing and sweep width, Sightline checks a team's POD and uses the lower.
+
+Two NSW coroner's findings describe searches that stopped short. In the Lloyd inquest (Sept 2025), the person
+was found 1.84 km from where their car was left after the search was suspended, inside the 4.7 km lost-person-behaviour boundary
+it had not covered ([findings](https://coroners.nsw.gov.au/documents/findings/2025/Inquest_into_the_death_of_Rohan_Lloyd.pdf)).
+In the Kuo inquest (Sept 2026), the person was found inside the search radius for their profile; lacking contemporaneous
+records, the court could not tell how search areas were defined ([findings](https://coroners.nsw.gov.au/documents/findings/2026/Inquest_into_the_death_of_Hsiu_Kuo.pdf)).
+The court found both died before the land search began; nothing suggests a tool would have changed that.
+Sightline keeps that record: what was searched, how thoroughly and why.
+
+## Who it is for, first
+
+The first realistic user is search-management training: courses, exercises and after-action reviews. The
+training mission scores each photo call against the dataset's labels, logs every decision with a name and a time,
+and ends in an after-action report. A trainer needs one Jira site and no change to how a team runs live searches.
+
+Next come the planning sections of volunteer search teams, for searches that run past the first shift.
+Atlassian gives eligible nonprofits Jira, with Rovo, at no cost for up to 25 users
+([Atlassian, Feb 2026](https://www.atlassian.com/blog/announcements/new-nonprofit-discounts)). The closest known
+crisis use of Jira is Salvation Army Australia, which coordinated field contacts in Jira Service Desk during the
+2019–20 bushfires ([Twilio](https://twilio.com/blog/twilio-atlassian-the-salvation-army-support-australians-during-crises)).
+
+No SAR team is known to run searches in Jira today, and no search practitioner has reviewed Sightline yet.
+
 ## Judge quick start (about 5 minutes)
 
 Rovo is needed only for the chat part of step 4. Every step, step 4 included, also works from a button on
