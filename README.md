@@ -222,6 +222,7 @@ this app.
 | What the searches were worth | Once a team search is recorded, a strip under the status line shows the chance those searches would have found the person, measured on the starting map, beside the same searches sent out in map order (A1, A2, …): for example 9% against 0.8%. After the find, the banner adds which team went to the sector and which team map order would have sent there. A model figure for the mission's own map, not field evidence; drone sweeps and photo review are left out of both. |
 | Training radio call | Training mission only: about 20 seconds after a team is sent to a sector holding a detection the reviewer confirmed and the training data labels a real person, the page shows a simulated radio call from that team with one button, **Mark person found**. It is labelled as simulated. |
 | POD from a GPS track | Where a team's result is recorded, **Choose a GPX or GeoJSON track** (or the sample track) credits the search cell by cell along the path walked: each step sweeps a strip one sweep width wide, and a cell's POD is 1 − e^(−coverage), held at the 95% cap. Ground the team did not reach keeps its chance, GPS jitter while standing still is dropped, and a jump in the recording counts as a gap, not as ground walked. |
+| Walking-time outlines | Under the map, **Rings: walking time** swaps the distance rings for outlines of how far an average walker gets from the last known point, off path, over the real terrain (5, 10 and 20 minutes on a small map; hours on a large one). Hovering a spot adds the walking time to it. Tobler's hiking function (speed 6·e^(−3.5·\|slope + 0.05\|) km/h, 0.6 of that off path, ground over 31° not walkable), quickest route over the elevation grid in sixteen directions: `src/lib/terrain.js`, tested in `test/terrain.test.js`. A model of open ground: it knows nothing of vegetation, water, injury or darkness, and it does not change the probability map. |
 | Detections | Each drone detection is a Jira task with the photo crop attached, its id, sector and mission kind in an issue property, and the labels `sightline` and `sightline-detection`. |
 | Review | Person / Not a person / Unsure from the **Review** card (buttons or P, N, U), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue: confirmed and dismissed to a done status, unsure to in progress. The card says what a call does before it is made ("Not a person moves B3 from 13% to 9.8%"). |
 | Field reports | Sightings and clues become issues, placed by clicking the map or typing coordinates. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
@@ -378,7 +379,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 458 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 459 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known

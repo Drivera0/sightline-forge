@@ -118,3 +118,37 @@ test("the training mission's elevation is a file in the app, so its terrain need
   assert.ok(lines(dem).levels.length >= 6);
   assert.equal(decodeBundledDem(new ArrayBuffer(10), training.grid), null);
 });
+
+test("walking time: Tobler on flat ground, slower uphill, blocked by ground too steep to walk", async () => {
+  const { walkingMinutes, walkOutlines, walkMinutesAt, walkWords, toblerKmh, OFF_PATH_FACTOR } = await import("../src/lib/terrain.js");
+  assert.ok(Math.abs(toblerKmh(0) - 5.037) < 0.01);
+  assert.ok(Math.abs(toblerKmh(-0.05) - 6) < 1e-9);
+  const size = 64;
+  const cellM = 10;
+  const flat = { dem: new Float32Array(size * size).fill(100), size, cellM };
+  const t = walkingMinutes(flat, 0.5, 0.5);
+  const at = (i, j) => t[j * size + i];
+  const perM = 60 / (toblerKmh(0) * OFF_PATH_FACTOR * 1000); // minutes a metre on flat ground
+  assert.ok(Math.abs(at(52, 32) - 200 * perM) < 0.01, "20 cells east");
+  // Any direction is within 3% of the straight-line time (sixteen directions).
+  for (const [i, j] of [[50, 45], [12, 40], [45, 10], [20, 20]]) {
+    const straight = Math.hypot(i - 32, j - 32) * cellM * perM;
+    assert.ok(at(i, j) >= straight - 1e-3 && at(i, j) <= straight * 1.03, `${i},${j}: ${at(i, j)} vs ${straight}`);
+  }
+  // A steady 20% climb to the east: going up it is slower than going down it, and both are slower than flat.
+  const ramp = { dem: Float32Array.from({ length: size * size }, (_, k) => (k % size) * cellM * 0.2), size, cellM };
+  const r = walkingMinutes(ramp, 0.5, 0.5);
+  assert.ok(r[32 * size + 52] > r[32 * size + 12] && r[32 * size + 12] > at(52, 32));
+  // A wall across the map (60 m in one 10 m cell) cannot be walked: the far side has no route.
+  const wall = { dem: Float32Array.from({ length: size * size }, (_, k) => (k % size >= 40 ? 400 : 100)), size, cellM };
+  const w = walkingMinutes(wall, 0.5, 0.5);
+  assert.equal(w[32 * size + 50], Infinity);
+  assert.ok(Number.isFinite(w[32 * size + 38]));
+  // Outlines: round times, the longest inside the map; the time at a point reads back from the field.
+  const o = walkOutlines(flat, 0.5, 0.5);
+  assert.deepEqual(o.levels.map((l) => l.minutes), [5]);
+  assert.ok(o.levels[0].lines.length === 1);
+  assert.ok(Math.abs(walkMinutesAt(o, size, 52.5 / size, 32.5 / size) - 200 * perM) < 0.01);
+  assert.equal(walkMinutesAt(walkOutlines(wall, 0.5, 0.5), size, 50.5 / size, 0.5), null);
+  assert.deepEqual([4.6, 45, 60, 150].map(walkWords), ["5 min", "45 min", "1 h", "2 h 30 min"]);
+});

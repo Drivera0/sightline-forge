@@ -51,6 +51,7 @@
   --searched: #1d7afc;
   --map-ink: #101214;
   --map-halo: #ffffff;
+  --walk: #5e4db2; /* walking-time outlines: not the blue of a picked sector or a trail */
   --shadow: 0 1px 1px #091e4214, 0 0 1px #091e424f;
   --shadow-pop: 0 8px 24px -6px #091e4233, 0 0 1px #091e424f;
   --radius: var(--ds-border-radius-200, 8px);
@@ -98,6 +99,7 @@ html[data-color-mode='dark'] {
   --searched: #579dff;
   --map-ink: #f1f2f4;
   --map-halo: #101214;
+  --walk: #b8acf6;
   --shadow: 0 1px 1px #03040480, 0 0 1px #03040480;
   --shadow-pop: 0 8px 24px -6px #030404cc, 0 0 1px #a6c5e229;
   color-scheme: dark;
@@ -4629,4 +4631,39 @@ html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
 }
 .found .found-story {
   margin: 8px 0 0;
+}
+
+/* Walking-time outlines (Tobler) drawn in place of the distance rings, and the switch between them. */
+.map-furniture .ring.walk {
+  stroke: var(--walk);
+  stroke-opacity: 0.95;
+  stroke-width: 2.4;
+  stroke-dasharray: 9 5;
+  stroke-linecap: round;
+}
+.map-wrap svg text.ring-label.walk {
+  fill: var(--walk);
+  fill-opacity: 1;
+  font-weight: 700;
+}
+.ring-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.ring-switch button {
+  font: inherit;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.ring-switch button[aria-pressed='true'] {
+  background: var(--card);
+  color: var(--text);
+  border-color: var(--text-3);
+  font-weight: 600;
 }

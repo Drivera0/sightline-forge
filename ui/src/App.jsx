@@ -138,6 +138,8 @@ export default function App() {
   const [busy, setBusy] = useState(null);
   const [deciding, setDeciding] = useState(null);
   const [layer, setLayer] = useState('probability');
+  const [ringMode, setRingMode] = useState('distance'); // rings round the last known point: metres or walking time
+  const [walkReady, setWalkReady] = useState(false);
   const [selSector, setSelSector] = useState(null);
   const [hoverSector, setHoverSector] = useState(null);
   const [selId, setSelId] = useState(null);
@@ -902,6 +904,8 @@ export default function App() {
               scanning={sweeping && !found && !sweepStalled}
               plan={plan?.plan}
               drained={callout?.sector ?? null}
+              ringMode={ringMode}
+              onWalkReady={setWalkReady}
             />
             <div className="map-foot">
               {layer === 'probability' ? (
@@ -916,6 +920,22 @@ export default function App() {
               ) : (
                 <span className="ramp">
                   not searched <i style={{ background: 'linear-gradient(90deg, transparent, var(--searched))' }} /> searched thoroughly
+                </span>
+              )}
+              {walkReady && (
+                <span className="ring-switch" role="group" aria-label="Rings round the last known point">
+                  Rings:
+                  <button type="button" aria-pressed={ringMode === 'distance'} onClick={() => setRingMode('distance')}>
+                    distance
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={ringMode === 'walk'}
+                    onClick={() => setRingMode('walk')}
+                    title="How far an average walker gets from the last known point, off path, over this terrain (Tobler's hiking function). A model: it knows nothing of vegetation, water, injury or darkness."
+                  >
+                    walking time
+                  </button>
                 </span>
               )}
             </div>

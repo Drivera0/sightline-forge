@@ -234,7 +234,7 @@ export function statusParts(c, { minutes = null, found = null } = {}) {
     const noun = c.toReview === 0 ? null : photos === c.toReview ? (c.toReview === 1 ? 'photo' : 'photos') : photos === 0 ? (c.toReview === 1 ? 'report' : 'reports') : null;
     parts.push({ key: 'review', text: c.toReview === 0 ? 'nothing to check' : `${c.toReview}${noun ? ` ${noun}` : ''} to check`, tone: c.toReview > 0 ? 'info' : '' });
   }
-  if (c.leadsToVerify > 0) parts.push({ key: 'leads', text: `${nWord(c.leadsToVerify, 'lead')} to verify`, tone: 'lead' });
+  if (!found && c.leadsToVerify > 0) parts.push({ key: 'leads', text: `${nWord(c.leadsToVerify, 'lead')} to verify`, tone: 'lead' });
   if (found) parts.push({ key: 'found', text: `found in ${found.sector}`, tone: 'lead' });
   return parts;
 }

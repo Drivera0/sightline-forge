@@ -13,7 +13,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords, segmentShapes, segmentAt, shortName } from './format.js';
 import { animate } from './motion.js';
 import { upsample, chanceContours } from '../../src/lib/contours.js';
-import { elevationAt, pathLength } from '../../src/lib/terrain.js';
+import { elevationAt, pathLength, walkOutlines, walkMinutesAt, walkWords } from '../../src/lib/terrain.js';
 import { useTerrain, paintShade } from './terrain.js';
 
 /** Pixels per cell on the heat canvas: the cell grid is resampled smoothly to about 320 px a side. */
@@ -118,6 +118,8 @@ export default function MapView({
   scanning = false,
   plan = null,
   drained = null, // sector whose team result just landed: its badge is the one to notice
+  ringMode = 'distance', // 'distance': rings in metres round the last known point; 'walk': walking-time outlines
+  onWalkReady = null, // told whether walking-time outlines exist for this map (terrain loaded)
 }) {
   // n: sectors per side of a grid mission; null for a mission started from segments (see `shapes`).
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
@@ -303,6 +305,14 @@ export default function MapView({
   const sectorLabel = (s) => `${shapes ? 'Segment' : 'Sector'} ${s.sector}: ${pct(s.poa)} chance here, searched ${pct(s.coverage)}, ${teamWords(s.assignment)}${bestSector === s.sector ? ', recommended next' : ''}`;
 
   const [lx, ly] = toXY(grid, data.lkp.lat, data.lkp.lon);
+  // Walking time from the last known point over the terrain (Tobler's hiking function, off path).
+  const walk = useMemo(() => (terrain ? walkOutlines(terrain, lx, ly) : null), [terrain, lx, ly]);
+  const walkReady = Boolean(walk?.levels.length);
+  useEffect(() => {
+    onWalkReady?.(walkReady);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [walkReady]);
+  const walkOn = ringMode === 'walk' && walkReady;
   const lines = shapes ? [] : Array.from({ length: n + 1 }, (_, k) => (k / n) * 1000);
   const hovered = tip?.kind === 'sector' ? tip.sector : hoverSector;
   const src = basemap && BASEMAPS[basemap]?.[mode];
@@ -428,7 +438,23 @@ export default function MapView({
           </g>
         )}
         <g className="map-furniture" aria-hidden="true">
-          {rings.map((m) => (
+          {walkOn &&
+            walk.levels.map((lv) => {
+              const longest = lv.lines.reduce((a, b) => (pathLength(b) > pathLength(a) ? b : a));
+              // Labelled at its southernmost point: sector names sit at the top of their cells.
+              const tag = longest.reduce((a, pt) => (pt[1] > a[1] ? pt : a));
+              return (
+                <g key={`w${lv.minutes}`}>
+                  {lv.lines.map((l, k) => (
+                    <path key={k} className="ring walk" d={'M' + l.map(([x, y]) => `${(x * 1000).toFixed(1)},${(y * 1000).toFixed(1)}`).join('L')} />
+                  ))}
+                  <text className="ring-label walk" x={Math.min(950, Math.max(50, tag[0] * 1000))} y={Math.min(985, tag[1] * 1000 + 22)} fontSize="18" textAnchor="middle">
+                    {walkWords(lv.minutes)}
+                  </text>
+                </g>
+              );
+            })}
+          {!walkOn && rings.map((m) => (
             <g key={m}>
               <circle className="ring" cx={lx * 1000} cy={ly * 1000} r={m * unit} />
               <text className="ring-label" x={lx * 1000 + m * unit * 0.7071 + 4} y={ly * 1000 - m * unit * 0.7071 - 4} fontSize="17">
@@ -669,6 +695,7 @@ export default function MapView({
           <b>{tip.sector}</b> · {pct(sectors[tip.sector].poa)} chance · {sectors[tip.sector].coverage > 0 ? `searched ${pct(sectors[tip.sector].coverage)}` : 'not searched yet'}
           {features[tip.sector] ? ` · ${features[tip.sector]}` : ''}
           {terrain && elevationAt(terrain, tip.fx, tip.fy) != null ? ` · elevation ${Math.round(elevationAt(terrain, tip.fx, tip.fy))} m` : ''}
+          {walkOn && walkMinutesAt(walk, terrain.size, tip.fx, tip.fy) != null ? ` · about ${walkWords(walkMinutesAt(walk, terrain.size, tip.fx, tip.fy))} on foot` : ''}
           {sectors[tip.sector].assignment ? teamOutWords(sectors[tip.sector].assignment) : ''}
         </div>
       )}

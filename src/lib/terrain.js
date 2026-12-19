@@ -10,7 +10,7 @@
  * Elevation data: the tiles combine SRTM, USGS 3DEP/NED, GMTED, ETOPO1 and other sources; about 30 m
  * resolution in most of the world, finer where national lidar exists. See TERRAIN_CREDIT.
  */
-import { isoLines, joinLines, roundCorners } from './contours.js';
+import { isoLines, joinLines, roundCorners, blur } from './contours.js';
 
 export const TERRAIN_HOST = 'https://elevation-tiles-prod.s3.amazonaws.com';
 export const tileUrl = (z, x, y) => `${TERRAIN_HOST}/terrarium/${z}/${x}/${y}.png`;
@@ -192,4 +192,153 @@ export function decodeBundledDem(buffer, grid, size = TRAINING_DEM_SIZE) {
     if (v > max) max = v;
   }
   return { dem, size, min, max, cellM: squareBounds(grid).sideM / size };
+}
+
+/**
+ * Walking time over the terrain, from Tobler's hiking function (Tobler 1993, "Three presentations on
+ * geographical analysis and modeling"): walking speed in km/h on a path is 6·exp(−3.5·|slope + 0.05|),
+ * slope as rise over run, fastest on a gentle downhill; off a path it is 0.6 of that. Ground steeper
+ * than 31 degrees is treated as not walkable. A model of an average walker on open ground: it knows
+ * nothing of vegetation, water, cliffs smaller than the elevation data, injury or darkness.
+ */
+export const toblerKmh = (slope) => 6 * Math.exp(-3.5 * Math.abs(slope + 0.05));
+export const OFF_PATH_FACTOR = 0.6;
+export const MAX_WALK_SLOPE = Math.tan((31 * Math.PI) / 180);
+
+// Sixteen directions (king and knight moves), so a time outline on flat ground is close to a circle.
+const WALK_MOVES = [
+  [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1],
+  [2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [1, -2], [-1, 2], [-1, -2],
+].map(([dx, dy]) => ({ dx, dy, len: Math.hypot(dx, dy) }));
+
+/**
+ * Minutes on foot, off path, from map fractions (fx, fy) to every elevation sample: the quickest route
+ * over the terrain (Dijkstra over the sample grid). Infinity where no walkable route exists or the
+ * elevation is unknown. Returns a Float32Array, size × size, rows north to south.
+ */
+export function walkingMinutes({ dem, size, cellM }, fx, fy) {
+  const n = size * size;
+  const time = new Float32Array(n).fill(Infinity);
+  const si = Math.min(size - 1, Math.max(0, Math.floor(fx * size)));
+  const sj = Math.min(size - 1, Math.max(0, Math.floor(fy * size)));
+  const start = sj * size + si;
+  if (Number.isNaN(dem[start])) return time;
+  // Binary heap of [time, node] pairs in two parallel arrays; stale entries are skipped on pop.
+  const hT = [0];
+  const hN = [start];
+  time[start] = 0;
+  const push = (t, k) => {
+    let i = hT.length;
+    hT.push(t);
+    hN.push(k);
+    while (i > 0) {
+      const up = (i - 1) >> 1;
+      if (hT[up] <= t) break;
+      hT[i] = hT[up];
+      hN[i] = hN[up];
+      i = up;
+    }
+    hT[i] = t;
+    hN[i] = k;
+  };
+  const pop = () => {
+    const top = hN[0];
+    const t = hT.pop();
+    const k = hN.pop();
+    const len = hT.length;
+    if (len) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= len) break;
+        if (c + 1 < len && hT[c + 1] < hT[c]) c++;
+        if (hT[c] >= t) break;
+        hT[i] = hT[c];
+        hN[i] = hN[c];
+        i = c;
+      }
+      hT[i] = t;
+      hN[i] = k;
+    }
+    return top;
+  };
+  const done = new Uint8Array(n);
+  while (hT.length) {
+    const k = pop();
+    if (done[k]) continue;
+    done[k] = 1;
+    const i = k % size;
+    const j = (k - i) / size;
+    const e = dem[k];
+    for (const m of WALK_MOVES) {
+      const x = i + m.dx;
+      const y = j + m.dy;
+      if (x < 0 || y < 0 || x >= size || y >= size) continue;
+      const q = y * size + x;
+      if (done[q]) continue;
+      const eq = dem[q];
+      if (Number.isNaN(eq)) continue;
+      const run = m.len * cellM;
+      const slope = (eq - e) / run;
+      if (Math.abs(slope) > MAX_WALK_SLOPE) continue;
+      const t = time[k] + (run / 1000 / (toblerKmh(slope) * OFF_PATH_FACTOR)) * 60;
+      if (t < time[q]) {
+        time[q] = t;
+        push(t, q);
+      }
+    }
+  }
+  return time;
+}
+
+const WALK_LEVELS = [5, 10, 20, 30, 60, 120, 240, 480];
+
+/** "20 min", "1 h", "2 h 30 min": a walking time in words. */
+export const walkWords = (minutes) => {
+  const m = Math.round(minutes);
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+};
+
+/**
+ * Walking-time outlines from the last known point: { minutes (per sample), levels: [{ minutes, lines }] },
+ * lines in map fractions. Up to three round times are drawn, the longest being the largest whose
+ * outline still holds at most 80% of the map, so the outlines suit a 1 km map and a 20 km one alike.
+ * Null when nothing can be walked from the start.
+ */
+export function walkOutlines(terrain, fx, fy) {
+  const { size } = terrain;
+  const minutes = walkingMinutes(terrain, fx, fy);
+  const share = (lv) => {
+    let c = 0;
+    for (let k = 0; k < minutes.length; k++) if (minutes[k] <= lv) c++;
+    return c / minutes.length;
+  };
+  let top = -1;
+  WALK_LEVELS.forEach((lv, k) => {
+    const s = share(lv);
+    if (s > 0.01 && s <= 0.8) top = k;
+  });
+  if (top === -1) return minutes.some((v) => v > 0 && Number.isFinite(v)) ? { minutes, levels: [] } : null;
+  const picked = WALK_LEVELS.slice(Math.max(0, top - 2), top + 1);
+  // Unreachable ground counts as far away, not infinitely so, so the line can be traced beside it.
+  const cap = WALK_LEVELS[top] * 2;
+  const field = blur(Float64Array.from(minutes, (v) => Math.min(v, cap)), size, size);
+  const levels = picked
+    .map((lv) => ({
+      minutes: lv,
+      lines: joinLines(isoLines(field, size, size, lv, { open: true }))
+        .filter((l) => pathLength(l) >= 0.08)
+        .map((l) => roundCorners(l, 2)),
+    }))
+    .filter((l) => l.lines.length);
+  return { minutes, levels };
+}
+
+/** Minutes on foot to map fractions (fx, fy), from walkOutlines' field; null where no route is known. */
+export function walkMinutesAt({ minutes }, size, fx, fy) {
+  const i = Math.min(size - 1, Math.max(0, Math.floor(fx * size)));
+  const j = Math.min(size - 1, Math.max(0, Math.floor(fy * size)));
+  const v = minutes[j * size + i];
+  return Number.isFinite(v) ? v : null;
 }
