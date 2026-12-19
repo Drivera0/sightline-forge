@@ -168,3 +168,28 @@ export function elevationAt({ dem, size }, fx, fy) {
   const v = dem[j * size + i];
   return Number.isNaN(v) ? null : v;
 }
+
+/**
+ * The training mission's elevation ships inside the app (ui/public/terrain/training-dem.bin, built by
+ * scripts/build-training-terrain.mjs), so its map shows terrain without the page fetching anything:
+ * TRAINING_DEM_SIZE squared little-endian Int16, elevation times TRAINING_DEM_SCALE, rows north to south.
+ */
+export const TRAINING_DEM_SIZE = 256;
+export const TRAINING_DEM_SCALE = 2;
+export const TRAINING_DEM_FILE = 'terrain/training-dem.bin';
+
+/** Decode a bundled elevation file for `grid` into the shape `sampleDem` returns; null if it is the wrong size. */
+export function decodeBundledDem(buffer, grid, size = TRAINING_DEM_SIZE) {
+  if (!buffer || buffer.byteLength !== size * size * 2) return null;
+  const view = new DataView(buffer);
+  const dem = new Float32Array(size * size);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let k = 0; k < dem.length; k++) {
+    const v = view.getInt16(k * 2, true) / TRAINING_DEM_SCALE;
+    dem[k] = v;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return { dem, size, min, max, cellM: squareBounds(grid).sideM / size };
+}

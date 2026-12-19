@@ -218,6 +218,8 @@ this app.
 
 | Piece | What happens in Jira |
 |---|---|
+| Search map | A smooth heat surface of where the person may be, with two outlines: the smallest area holding 50% and 80% of the chance on the map. Under it, the ground: hillshade and elevation contour lines (every fifth line labelled in metres), and the elevation under the pointer. A real mission's terrain comes from public elevation tiles the page downloads (see Privacy and security); the training mission's comes from a file in the app. **What was searched** switches the surface to search coverage. |
+| POD from a GPS track | Where a team's result is recorded, **Choose a GPX or GeoJSON track** (or the sample track) credits the search cell by cell along the path walked: each step sweeps a strip one sweep width wide, and a cell's POD is 1 − e^(−coverage), held at the 95% cap. Ground the team did not reach keeps its chance, GPS jitter while standing still is dropped, and a jump in the recording counts as a gap, not as ground walked. |
 | Detections | Each drone detection is a Jira task with the photo crop attached, its id, sector and mission kind in an issue property, and the labels `sightline` and `sightline-detection`. |
 | Review | Person / Not a person / Unsure from the **Review** card (buttons or P, N, U), the issue panel or the agent. Each decision adds a comment saying who decided and the effect on the map, sets a decision label, and moves the issue: confirmed and dismissed to a done status, unsure to in progress. The card says what a call does before it is made ("Not a person moves B3 from 13% to 9.8%"). |
 | Field reports | Sightings and clues become issues, placed by clicking the map or typing coordinates. A credible lead puts its sector first; a dismissed report gives no search credit, because nobody searched there. |
@@ -374,7 +376,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 424 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 449 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known

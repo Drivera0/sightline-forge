@@ -253,7 +253,7 @@ export function Credits({ data }) {
         Source code (AGPL-3.0)
       </a>
       <p className="credits-full">
-        {data.map.basemap && <>Basemap © OpenStreetMap contributors, Protomaps. </>}
+        {data.map.basemap && <>Basemap © OpenStreetMap contributors, Protomaps. {TERRAIN_CREDIT}, bundled with the app. </>}
         {!data.map.basemap && <>{TERRAIN_CREDIT}; the page fetches only the public tiles covering this map. </>}
         {data.attribution ? <>{data.attribution} </> : null}
         Sightline for Jira is free software under the GNU AGPL v3 or later. The person detector model is derived from

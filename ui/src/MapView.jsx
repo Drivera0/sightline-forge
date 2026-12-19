@@ -123,8 +123,9 @@ export default function MapView({
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
   const mode = useColorMode();
   const canvasRef = useRef(null);
-  // Real missions (no bundled basemap): hillshade and contour lines from public elevation tiles.
-  const terrain = useTerrain(grid, !basemap);
+  // Hillshade and contour lines: from public elevation tiles on a real mission, from the app's own
+  // bundled elevation file on the training mission (which fetches nothing from outside).
+  const terrain = useTerrain(grid, Boolean(basemap));
   const shadeRef = useRef(null);
   useEffect(() => {
     const cv = shadeRef.current;
@@ -338,9 +339,9 @@ export default function MapView({
       aria-label="Search probability map. Click a sector, or Tab to the sectors and use the arrow keys, for its numbers and actions."
     >
       {src ? <img className="base" src={src} alt="" draggable="false" /> : <div className={terrain ? 'plain faint' : 'plain'} />}
-      {!src && terrain && <canvas ref={shadeRef} className="terrain-shade" aria-hidden="true" />}
-      {!src && terrain && (
-        <svg className="topo" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+      {terrain && <canvas ref={shadeRef} className="terrain-shade" aria-hidden="true" />}
+      {terrain && (
+        <svg className={src ? 'topo over-base' : 'topo'} viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
           {terrain.contours.levels.map((lv) =>
             lv.lines.map((l, k) => <path key={`${lv.level}-${k}`} className={lv.index ? 'topo-index' : 'topo-line'} d={'M' + l.map(([x, y]) => `${(x * 1000).toFixed(1)},${(y * 1000).toFixed(1)}`).join('L')} />),
           )}

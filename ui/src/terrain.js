@@ -4,7 +4,7 @@
  * missing) leaves the map on its plain grid: terrain is a backdrop, never needed for a number.
  */
 import { useEffect, useState } from 'react';
-import { pickZoom, tilesFor, tileUrl, sampleDem, hillshade, elevationContours, TILE } from '../../src/lib/terrain.js';
+import { pickZoom, tilesFor, tileUrl, sampleDem, hillshade, elevationContours, decodeBundledDem, TILE, TRAINING_DEM_FILE } from '../../src/lib/terrain.js';
 
 const SIZE = 256; // samples per side over the map square
 const cache = new Map(); // map square -> Promise of terrain
@@ -19,6 +19,17 @@ async function tilePixels(url) {
   return ctx.getImageData(0, 0, TILE, TILE).data;
 }
 
+const finish = (dem, zoom) => ({ ...dem, zoom, shade: hillshade(dem.dem, dem.size, dem.cellM), contours: elevationContours(dem) });
+
+/** The training mission's elevation, a file in the app's own bundle: nothing is fetched from outside. */
+async function loadBundled(grid) {
+  const res = await fetch(TRAINING_DEM_FILE);
+  if (!res.ok) throw new Error(`bundled terrain ${res.status}`);
+  const dem = decodeBundledDem(await res.arrayBuffer(), grid);
+  if (!dem) throw new Error('bundled terrain has the wrong size');
+  return finish(dem, null);
+}
+
 async function loadTerrain(grid) {
   const z = pickZoom(grid, SIZE);
   const list = tilesFor(grid, z);
@@ -26,12 +37,15 @@ async function loadTerrain(grid) {
   const tiles = new Map(list.map((t, k) => [`${t.z}/${t.x}/${t.y}`, pixels[k]]));
   const dem = sampleDem(grid, z, tiles, SIZE);
   if (!Number.isFinite(dem.min) || !Number.isFinite(dem.max)) throw new Error('no elevation data here');
-  return { ...dem, zoom: z, shade: hillshade(dem.dem, SIZE, dem.cellM), contours: elevationContours(dem) };
+  return finish(dem, z);
 }
 
-/** Terrain for a real mission's map (null while loading, on failure, or when there is a basemap). */
-export function useTerrain(grid, enabled) {
-  const key = enabled && grid ? `${grid.originNW.lat.toFixed(6)},${grid.originNW.lon.toFixed(6)},${grid.cellM * grid.cols}` : null;
+/**
+ * Terrain for the map (null while loading or on failure). `bundled` is the training mission: its
+ * elevation comes from the app's own files; a real mission's comes from the public tiles.
+ */
+export function useTerrain(grid, bundled) {
+  const key = grid ? `${bundled ? 'bundled' : 'tiles'},${grid.originNW.lat.toFixed(6)},${grid.originNW.lon.toFixed(6)},${grid.cellM * grid.cols}` : null;
   const [terrain, setTerrain] = useState(null);
   useEffect(() => {
     if (!key) {
@@ -39,7 +53,7 @@ export function useTerrain(grid, enabled) {
       return undefined;
     }
     let live = true;
-    if (!cache.has(key)) cache.set(key, loadTerrain(grid).catch((e) => {
+    if (!cache.has(key)) cache.set(key, (bundled ? loadBundled(grid) : loadTerrain(grid)).catch((e) => {
       console.warn(`Terrain not shown: ${e.message}`);
       cache.delete(key);
       return null;

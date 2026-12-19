@@ -104,3 +104,17 @@ test("the tile host is declared in the manifest, marked as carrying no end-user 
   const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
   assert.match(text, /external:\n\s+fetch:\n\s+client:\n\s+- address: ['"]?https:\/\/elevation-tiles-prod\.s3\.amazonaws\.com['"]?\n\s+inScopeEUD: false/);
 });
+
+test("the training mission's elevation is a file in the app, so its terrain needs no fetch", async () => {
+  const { decodeBundledDem, hillshade: shade, elevationContours: lines, TRAINING_DEM_FILE, TRAINING_DEM_SIZE } = await import("../src/lib/terrain.js");
+  const training = (await import("../src/data/training-mission.js")).default;
+  const file = readFileSync(new URL(`../ui/public/${TRAINING_DEM_FILE}`, import.meta.url));
+  const dem = decodeBundledDem(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), training.grid);
+  assert.equal(dem.size, TRAINING_DEM_SIZE);
+  // Mount Seymour's upper slopes: roughly 900 to 1,250 m across this one-kilometre square.
+  assert.ok(dem.min > 850 && dem.max < 1300 && dem.max - dem.min > 100, `${dem.min}..${dem.max}`);
+  assert.ok(Math.abs(dem.cellM - (training.grid.cellM * training.grid.cols) / TRAINING_DEM_SIZE) < 0.05);
+  assert.ok(shade(dem.dem, dem.size, dem.cellM).every((v) => v >= 0 && v <= 1));
+  assert.ok(lines(dem).levels.length >= 6);
+  assert.equal(decodeBundledDem(new ArrayBuffer(10), training.grid), null);
+});
