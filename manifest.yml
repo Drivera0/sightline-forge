@@ -561,7 +561,7 @@ modules:
       name: Recall the teams still out
       function: recall-teams-fn
       actionVerb: UPDATE
-      description: After the person is marked found, recalls every team still out: each open assignment gets a comment and is closed where the workflow allows. No search result is recorded for them, so the map does not change. Refused while the search is on.
+      description: After the person is marked found, recalls every team still out. Each open assignment gets a comment and is closed where the workflow allows. No search result is recorded for them, so the map does not change. Refused while the search is on.
       inputs:
         projectKey:
           title: Project key
