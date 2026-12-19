@@ -145,7 +145,7 @@ this app.
 | Training score | Each training detection carries its HERIDAL label, kept on the server until someone decides. Then the page says whether the call matches, and **Insights > Training score** gives correct decisions, people missed, false alarms, precision and recall. A reference from a different study is shown for comparison: about 59% precision and 68% recall for an average person searching whole photos by eye (quoted by Pyrrö, Naseri and Jung 2021, arXiv:2111.09406). Reviewers here judge the detector's candidates, so it is not like-for-like. Recall covers only people the detector flagged. Only each detection's first call counts. |
 | Does re-ranking help? | A tab of **Insights** compares, exactly on this mission's starting map, re-ranking before each team against a plan ranked once and a grid sweep. It says the ranking rule is textbook and that this is a simulation, not field evidence. |
 | Agent log | A tab of **Insights** lists every write made through the Search Coordinator agent, newest first: the time, the person who approved it in Rovo (the action runs as them), what it changed and its Jira issue. Empty until the agent has made a write. |
-| Who can go | **Who can go** and the agent's `get-available-searchers` list people the search manager could send, with their open Sightline assignments, from the user's Atlassian teams in the Teamwork Graph or, failing that, Jira's assignable users, and say which. App and bot accounts are left out. It never says someone is free or on shift. |
+| Who can go | **Who can go** and the agent's `get-available-searchers` list people the search manager could send, with their open Sightline assignments, from the user's Atlassian teams in the Teamwork Graph or, failing that, Jira's assignable users, and say which. App and bot accounts are left out, and so are team members Jira cannot assign issues to in the project (named in a note; if that check fails, the list is shown unchanged). It never says someone is free or on shift. |
 | Handover, export, import | **Handover** shows what happened in the last 2, 6, 12 or 24 hours. **Export map** gives GeoJSON (sectors with POA, POD and assignment, last known point, detections, reports, find), built in the page. **Import detections** (real missions) takes CSV or JSON from any person detector, or GeoJSON from CalTopo, SARTopo or a GIS tool, up to 50 at a time; bad rows are skipped with a reason. A one-click sample real mission at a public trailhead imports 8 sample detections the same way. |
 | Distance rings | On a real mission the manager can enter the distances within which 25%, 50%, 75% and 95% of subjects of this kind are found, from their own reference. Sightline ships no lost-person statistics. |
 | Pre-flight check | The start screen checks that you can browse, create and transition issues, that the project has a usable issue type and a Done status, and gives one fix for anything missing. |
@@ -155,8 +155,9 @@ this app.
 | Reusable pieces | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows. Two read actions are offered to Jira Automation (experimental, not checked live; refuses when the rule has no user); see [Using the Search Coordinator from Jira Automation](docs/AGENT_EVAL.md#using-the-search-coordinator-from-jira-automation). |
 
 Every action on the page and the issue panel first checks the signed-in user's permissions in the
-project, as that user: viewing needs Browse projects, changing the mission needs Create issues, and
-resetting a training mission needs Delete issues. Workflow steps (assignee, status changes, links) are
+project, as that user: viewing needs Browse projects, changing the mission needs Create issues and Transition issues
+(recording a decision or a search moves an issue between statuses), and resetting a training mission
+also needs Delete issues. Workflow steps (assignee, status changes, links) are
 best effort: where one is not possible, it is skipped and the mission carries on.
 
 ### The Search Coordinator agent
@@ -297,7 +298,9 @@ exactly from the map, not sampled:
 | 1 km radius, 150 m travel distance | 67.2% / 50.7% / 27.0% | 5 / 7 / 11 |
 | 2 km radius, 1500 m travel distance | 33.4% / 33.4% / 27.0% | 15 / 15 / 15 |
 
-In these scenarios re-ranking never fell behind either fixed plan. It helps most when the subject
+The static plan never searches a sector twice (it works down its list once), while re-ranking
+may send a team back to a central sector that was already searched; much of Sightline's gain comes from
+those repeat searches. In these scenarios re-ranking never fell behind either fixed plan. It helps most when the subject
 probably stayed close, and hardly at all when the starting map is nearly flat. 10% of the probability
 is outside the map, which no plan can find. This is a simulation, not field evidence. With the person
 drifting 10% per team into neighbouring sectors, which the map does not model, Sightline was at most

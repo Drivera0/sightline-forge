@@ -152,7 +152,7 @@ export default function App() {
   const mode = useColorMode();
   const [rootEl, setRootEl] = useState(null);
   const wide = useWide(rootEl, WIDE_MIN);
-  // Who can go: one shared list for the status strip (people free) and the Who can go fold. The key
+  // Who can go: one shared list for the status strip (people with no open assignment) and the Who can go fold. The key
   // changes with the assignments, so counts reload by themselves.
   const whoKey = data?.started
     ? `${data.teamsSent ?? ''}|${data.sectors

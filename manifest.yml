@@ -480,7 +480,7 @@ modules:
       name: Write after-action report
       function: write-aar-fn
       actionVerb: CREATE
-      description: Writes the mission's after-action report as a Jira issue, with a summary, a sector table with POA and POD, confirmed sightings, the full decision log with who decided what and when, and the method and its limits.
+      description: Writes the mission's after-action report as a Jira issue, with a summary, a sector table with POA and POD, confirmed sightings, the decision log (its last 60 entries) with who decided what and when, and the method and its limits.
       inputs:
         projectKey:
           title: Project key
@@ -628,7 +628,7 @@ modules:
       name: Write after-action report (MCP)
       function: mcp-aar-fn
       actionVerb: CREATE
-      description: Writes the mission's after-action report as a Jira issue, with a summary, a sector table with POA and POD, confirmed sightings, the full decision log with who decided what and when, and the method and its limits.
+      description: Writes the mission's after-action report as a Jira issue, with a summary, a sector table with POA and POD, confirmed sightings, the decision log (its last 60 entries) with who decided what and when, and the method and its limits.
       inputs:
         projectKey:
           title: Project key

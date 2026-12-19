@@ -120,7 +120,14 @@ export function install(projectKey = "SAR") {
       const u = site.users[id];
       return u ? respond(200, { accountId: id, accountType: "atlassian", active: true, ...u }) : respond(404, { errorMessages: [`Specified user does not exist or you do not have required permissions`] });
     }
-    if (path.startsWith("/rest/api/3/user/assignable/search?")) return respond(200, site.assignableUsers);
+    if (path.startsWith("/rest/api/3/user/assignable/search?")) {
+      // With accountId: that one person if assignable (everyone is, unless listed in site.notAssignable).
+      // site.failAssignable makes every call fail.
+      if (site.failAssignable) return respond(500, { errorMessages: ["assignable lookup failed"] });
+      const one = new URL(path, "https://x").searchParams.get("accountId");
+      if (one) return respond(200, (site.notAssignable ?? []).includes(one) ? [] : [{ accountId: one, active: true, accountType: "atlassian" }]);
+      return respond(200, site.assignableUsers);
+    }
     if (path.startsWith("/rest/api/3/user/bulk?")) {
       // Only the accounts site.users knows come back, like Jira; site.failBulk makes the lookup fail.
       if (site.failBulk) return respond(500, { errorMessages: ["bulk lookup failed"] });

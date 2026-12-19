@@ -242,3 +242,54 @@ test("a graph list that is all app accounts falls back to Jira's assignable user
   assert.equal(r.source, "jira-fallback");
   assert.deepEqual(r.people.map((p) => p.accountId), ["acc-z"]);
 });
+
+// ---------- people who cannot be assigned issues in the project ----------
+
+test("graph members Jira cannot assign in the project are left out, with a note naming them", async () => {
+  const site = fresh();
+  site.graph = twoTeams;
+  // The one list call returns only Ana; Ben and Cy are checked one by one and Cy is not assignable.
+  site.assignableUsers = [{ accountId: "acc-a", displayName: "Ana", active: true, accountType: "atlassian" }];
+  site.notAssignable = ["acc-c"];
+  const r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "teamwork-graph");
+  assert.deepEqual(r.people.map((p) => p.accountId).sort(), ["acc-a", "acc-b"]);
+  assert.ok(r.notes.some((x) => /not assignable in this project/.test(x) && /Cy/.test(x)));
+  const lists = site.calls.filter((c) => c.startsWith("GET /rest/api/3/user/assignable/search?") && !c.includes("accountId="));
+  const singles = site.calls.filter((c) => c.startsWith("GET /rest/api/3/user/assignable/search?") && c.includes("accountId="));
+  assert.equal(lists.length, 1, "one list call");
+  assert.equal(singles.length, 2, "only the people missing from the list are checked on their own");
+  assert.ok(!JSON.stringify(r).match(/\bfree\b/i));
+});
+
+test("if the assignability check fails, the graph list is kept unchanged", async () => {
+  const site = fresh();
+  site.graph = twoTeams;
+  site.failAssignable = true;
+  const r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "teamwork-graph");
+  assert.deepEqual(r.people.map((p) => p.accountId).sort(), ["acc-a", "acc-b", "acc-c"]);
+  assert.ok(!r.notes.some((x) => /not assignable/.test(x)));
+});
+
+test("individual assignability checks are capped", async () => {
+  const site = fresh();
+  const members = Array.from({ length: 14 }, (_, i) => ({ __typename: "AtlassianUser", accountId: `m-${i}`, name: `M${String(i).padStart(2, "0")}` }));
+  site.graph = (q, v, op) => (op === "sightline_userTeams" ? page("atlassianUserInTeams", [{ __typename: "AtlassianTeam", id: "ari:t", displayName: "T" }]) : page("atlassianTeamMembers", members));
+  site.notAssignable = members.map((m) => m.accountId);
+  const r = await availableSearchers(site.projectKey, ME);
+  const singles = site.calls.filter((c) => c.startsWith("GET /rest/api/3/user/assignable/search?") && c.includes("accountId="));
+  assert.equal(singles.length, 10);
+  assert.equal(r.source, "teamwork-graph");
+  assert.equal(r.people.length, 4, "the 4 people past the cap are not checked and stay on the list");
+});
+
+test("a graph list where nobody can be assigned falls back to Jira's assignable users", async () => {
+  const site = fresh();
+  site.graph = twoTeams;
+  site.notAssignable = ["acc-a", "acc-b", "acc-c"];
+  site.assignableUsers = [{ accountId: "acc-z", displayName: "Zoe", active: true, accountType: "atlassian" }];
+  const r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "jira-fallback");
+  assert.deepEqual(r.people.map((p) => p.accountId), ["acc-z"]);
+});

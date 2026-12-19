@@ -549,7 +549,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     // put them. It can never reach 100%: some probability is outside the map.
     overallPod: s.overallPod,
     queueIds: pendingList.map((d) => d.id),
-    recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, tiedWith: r.tiedWith, tieNote: r.confirmedSighting ? null : tieNote(r, s.ranked), reason: reasonFor(r, s.ranked) })),
+    recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, tiedWith: r.tiedWith, tiedSectors: r.tiedWith ? s.ranked.filter((x) => x.tieGroup === r.tieGroup).map((x) => x.sector) : [], tieNote: r.confirmedSighting ? null : tieNote(r, s.ranked), reason: reasonFor(r, s.ranked) })),
     events: s.events.slice(0, 40),
     // Insights > Agent log: every write made through the Rovo agent (who approved it, when, what it
     // changed, the issue), and the channel counts the after-action report's accountability section uses.
@@ -2056,6 +2056,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
         ]
       : []),
     ADF.heading(2, 'Decision log'),
+    ...(s.events.length > 60 ? [jira.adf.p(jira.adf.text(`The last 60 of ${s.events.length} entries.`))] : []),
     ADF.bullets(
       s.events
         .slice()

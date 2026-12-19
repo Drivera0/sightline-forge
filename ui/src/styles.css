@@ -782,7 +782,8 @@ html[data-color-mode='dark'] .map-wrap img.base {
 }
 
 /* ---------- review ---------- */
-.review {
+/* :not(.badge): the "Needs review" badge also has the class review and must stay an inline pill. */
+.review:not(.badge) {
   display: grid;
   align-items: center;
   grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
@@ -2905,10 +2906,11 @@ html[data-color-mode='dark'] .menu button.danger {
   color: var(--accent);
 }
 .qs-line .qs-next {
+  /* The hint wraps to a second line instead of being cut mid-word. */
   flex: 1 1 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.35;
   font-size: 12.5px;
   color: var(--text-3);
 }
@@ -3386,7 +3388,7 @@ html[data-color-mode='dark'] .menu button.danger {
 }
 
 /* Right rail: a narrow column, so stack the review photo above its facts */
-.col-right .review {
+.col-right .review:not(.badge) {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
 }
@@ -3496,4 +3498,52 @@ html[data-color-mode='dark'] .menu button.danger {
     height: 28px;
     padding: 0 8px;
   }
+}
+
+/* Review card, field report: a compact quote card in place of the photo box. */
+.report-quote {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--lead);
+  border-radius: var(--radius);
+  background: var(--sunken);
+  align-self: start;
+}
+.report-quote blockquote {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+.report-quote figcaption {
+  font-size: 12px;
+  line-height: 1.35;
+}
+.review.is-report {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+}
+
+/* Tied sectors folded into one row (Where to search next, Sectors by chance). */
+.alt-group > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.alt-group > summary::-webkit-details-marker {
+  display: none;
+}
+.alt-group[open] > summary .linklike {
+  visibility: hidden;
+}
+.alt-group > .alt {
+  padding-left: 12px;
+}
+.table.mini .tie-row td {
+  white-space: normal;
+  cursor: pointer;
+  color: var(--text-2);
+}
+.table.mini .tie-row b {
+  color: var(--text);
 }

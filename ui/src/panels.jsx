@@ -80,8 +80,8 @@ export function StatusLine({ data, onJump, clock = null, free = null }) {
         {c.teamsBack > 0 && <span className="st-sub">{c.teamsBack} back, result needed</span>}
       </button>
       {free != null && (
-        <button type="button" className="st" onClick={() => onJump('free')} title="People in this project with no open Sightline assignment (from Teamwork Graph or Jira). Sightline does not know who is on shift.">
-          <span className="k">{s(free, 'Person', 'People')} free</span> <b>{free}</b>
+        <button type="button" className="st" onClick={() => onJump('free')} title="People in this project with no open Sightline assignment (from Teamwork Graph or Jira). Sightline does not know who is on shift or available.">
+          <span className="k">No open assignment</span> <b>{free}</b>
         </button>
       )}
       <button type="button" className="st" onClick={() => onJump('searched')} title="Search effort so far: the chance the person would have been found by now, if the starting map is right. Shows the What was searched layer.">
@@ -393,7 +393,7 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
     <section className={`card needs${compact ? ' compact' : ''}`} id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
       <header>
         <h2 id="needs-h">Needs you now</h2>
-        {all.length > 0 && <span className="count-pill">{all.length}</span>}
+        {items.length > 0 && <span className="count-pill">{items.length}</span>}
         <span className="spacer" />
         <Btn kind="ghost" data-qs="todo" busy={busy === 'todo'} disabled={!free} onClick={onFullList} title="Everything that needs doing, most urgent first, including teams out longer than expected">
           Full to-do list
@@ -463,6 +463,32 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
         )}
       </div>
     </section>
+  );
+}
+
+/** Alternatives in Where to search next: runs that share one tie are folded into a single row. */
+function altGroups(rows) {
+  const out = [];
+  for (const r of rows) {
+    const last = out[out.length - 1];
+    const key = r.tiedWith && r.tiedSectors?.length ? r.tiedSectors[0] : null;
+    if (key && last && last.key === key) last.rows.push(r);
+    else out.push({ key, rows: [r] });
+  }
+  return out.map((g) => g.rows);
+}
+
+function AltRow({ r, busy, free, onAssign, onHover, grouped = false }) {
+  return (
+    <div className="alt" onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
+      <div className="grow">
+        <b>Sector {r.sector}</b> · {pct(r.poa)} chance here · {pct(r.coverage)} searched
+        {!grouped && r.tiedWith ? ` · tied with ${r.tiedWith} other${r.tiedWith === 1 ? '' : 's'}` : ''}
+      </div>
+      <Btn busy={busy === `assign-${r.sector}`} disabled={!free} onClick={() => onAssign(r.sector)}>
+        Assign
+      </Btn>
+    </div>
   );
 }
 
@@ -543,17 +569,26 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             <p className="hint">{top.tieNote ? top.reason.replace(top.tieNote, '').trim() : top.reason}</p>
           </Why>
         </div>
-        {rest.map((r) => (
-          <div className="alt" key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
-            <div className="grow">
-              <b>Sector {r.sector}</b> · {pct(r.poa)} chance here · {pct(r.coverage)} searched
-              {r.tiedWith ? ` · tied with ${r.tiedWith} other${r.tiedWith === 1 ? '' : 's'}` : ''}
-            </div>
-            <Btn busy={busy === `assign-${r.sector}`} disabled={!free} onClick={() => onAssign(r.sector)}>
-              Assign
-            </Btn>
-          </div>
-        ))}
+        {altGroups(rest).map((g) =>
+          g.length === 1 ? (
+            <AltRow key={g[0].sector} r={g[0]} busy={busy} free={free} onAssign={onAssign} onHover={onHover} />
+          ) : (
+            <details className="alt-group" key={g[0].sector}>
+              <summary className="alt">
+                <div className="grow">
+                  <b>
+                    {g[0].tiedSectors.length} sectors tied at {pct(g[0].pos)} chance of a find
+                  </b>{' '}
+                  <span className="muted">({g[0].tiedSectors.join(', ')})</span>
+                </div>
+                <span className="linklike">Show {g.length}</span>
+              </summary>
+              {g.map((r) => (
+                <AltRow key={r.sector} r={r} busy={busy} free={free} onAssign={onAssign} onHover={onHover} grouped />
+              ))}
+            </details>
+          ),
+        )}
         <div className="folds">
         {who}
         <Disclosure id="plan-teams" label="Plan several teams" open={planOpen} onToggle={() => setPlanOpen((o) => !o)}>
@@ -725,6 +760,40 @@ function ReviewFirst({ items }) {
   );
 }
 
+/**
+ * A field report in the review card: the words as typed, who filed it and when, and the sector. A
+ * compact quote card, since a report has no photo.
+ */
+function ReportQuote({ d }) {
+  const [name, setName] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setName(null);
+    if (d.reportedBy) userNames([d.reportedBy]).then((n) => live && setName(n?.[d.reportedBy] ?? null));
+    return () => {
+      live = false;
+    };
+  }, [d.reportedBy]);
+  const who = d.reportedBy ? name ?? 'Team member' : null;
+  return (
+    <figure className="report-quote">
+      <blockquote>“{d.note}”</blockquote>
+      <figcaption className="muted">
+        {d.kind === 'clue' ? 'Clue' : 'Sighting'} in sector {d.sector}
+        {who && <> · {who}</>}
+        {d.reportedAt && (
+          <>
+            {' · '}
+            <time dateTime={d.reportedAt} title={new Date(d.reportedAt).toLocaleString()}>
+              {ago(d.reportedAt)}
+            </time>
+          </>
+        )}
+      </figcaption>
+    </figure>
+  );
+}
+
 /** One detection or report at a time, with the decision buttons. P / N / U answer, J / K move. */
 export function Review({ data, current, position, total, deciding, onDecide, onStep, onHelp, onFound, score, onScore }) {
   // Training: the score so far as a chip that jumps to Insights.
@@ -776,16 +845,20 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
         </button>
       </header>
       <div className="body">
-        <div className="review slide-in" key={current.id}>
-          <div className={`crop${report ? ' note' : ''}`}>
-            {report ? `“${current.note}”` : img === 'none' ? <span className="no-photo">{current.note ? `From the detector: ${current.note}` : 'Imported detection: no photo in the app. Check the detector’s own output.'}</span> : img ? <img src={img} alt={`Aerial photo crop around detection ${current.id}`} /> : <span className="spin" />}
-            {data.kind === 'training' && img && img !== 'none' && !report && (
+        <div className={`review slide-in${report ? ' is-report' : ''}`} key={current.id}>
+          {report ? (
+            <ReportQuote d={current} />
+          ) : (
+          <div className="crop">
+            {img === 'none' ? <span className="no-photo">{current.note ? `From the detector: ${current.note}` : 'Imported detection: no photo in the app. Check the detector’s own output.'}</span> : img ? <img src={img} alt={`Aerial photo crop around detection ${current.id}`} /> : <span className="spin" />}
+            {data.kind === 'training' && img && img !== 'none' && (
               <small className="photo-credit">
                 Photo: HERIDAL dataset, Božić-Štulić, Marušić &amp; Gotovac (IJCV 2019),{' '}
                 <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>, cropped and resized.
               </small>
             )}
           </div>
+          )}
           <div>
             <h3>
               {current.id}
@@ -1016,8 +1089,19 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
 /** Console layout, left column: sectors by chance, top six, with the rest one click away. */
 export function SectorsMini({ data, selected, onSelect, onHover }) {
   const [all, setAll] = useState(false);
-  const rows = [...data.sectors].sort((a, b) => b.poa - a.poa);
-  const shown = all ? rows : rows.slice(0, 6);
+  const [openTies, setOpenTies] = useState({});
+  const rows = [...data.sectors].sort((a, b) => b.poa - a.poa || a.sector.localeCompare(b.sector));
+  // Three or more untouched sectors at the same displayed chance fold into one row ("6 sectors tied at 7.1%"),
+  // which opens on a click; "Show all" lists every sector on its own row.
+  const items = [];
+  for (const s of rows) {
+    const last = items[items.length - 1];
+    const open = !s.assignment && !(s.coverage > 0); // only untouched sectors fold: a team's state stays in view
+    if (open && last?.open && pct(last.rows[0].poa) === pct(s.poa)) last.rows.push(s);
+    else items.push({ open, rows: [s] });
+  }
+  const flat = (list) => list.flatMap((it) => (it.rows.length >= 3 && !openTies[it.rows[0].sector] ? [{ tie: it.rows }] : it.rows.map((s) => ({ s }))));
+  const shown = all ? rows.map((s) => ({ s })) : flat(items).slice(0, 6);
   const state = (a) => (!a ? null : a.status === 'searched' ? ['done', pct(a.pod)] : a.status === 'recalled' ? ['muted', 'recalled'] : a.returned ? ['review', 'back'] : ['info', 'out']);
   return (
     <section className="card sectors-mini" id="sectors-mini" aria-labelledby="sectors-mini-h">
@@ -1036,7 +1120,15 @@ export function SectorsMini({ data, selected, onSelect, onHover }) {
             </tr>
           </thead>
           <tbody>
-            {shown.map((s) => {
+            {shown.map(({ s, tie }) => {
+              if (tie)
+                return (
+                  <tr key={`tie-${tie[0].sector}`} className="tie-row" onClick={() => setOpenTies((o) => ({ ...o, [tie[0].sector]: true }))} {...rowKeys(() => setOpenTies((o) => ({ ...o, [tie[0].sector]: true })))} title="Show each of these sectors on its own row">
+                    <td colSpan={4}>
+                      <b>{tie.length} sectors tied at {pct(tie[0].poa)}</b> <span className="muted">({tie.map((x) => x.sector).join(', ')})</span> <span className="linklike">Show</span>
+                    </td>
+                  </tr>
+                );
               const st = state(s.assignment);
               return (
                 <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
@@ -1410,7 +1502,7 @@ export function Goals({ qs, onHide, onGo }) {
         <button type="button" className="qs-go" onClick={() => onGo(step.go)} aria-describedby="qs-next-hint">
           <span className="qs-go-k">Next</span> {step.label} <span aria-hidden="true">→</span>
         </button>
-        <span className="qs-next" id="qs-next-hint" aria-live="polite">
+        <span className="qs-next" id="qs-next-hint" aria-live="polite" title={typeof step.hint === 'string' ? step.hint : undefined}>
           {step.hint}
         </span>
         <span className="spacer" />

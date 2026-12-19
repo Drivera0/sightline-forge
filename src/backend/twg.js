@@ -19,6 +19,8 @@ const MAX_TEAMS = 10;
 const MAX_PAGES = 4; // 25 rows a page (the curated-query cap), so up to 100 rows per list
 const ASSIGNMENT_LABEL = 'sightline-assignment';
 const BULK_MAX = 200; // accounts checked in the one bulk user lookup
+const ASSIGNABLE_LIST_MAX = 1000; // the one list of people Jira can assign issues to in the project
+const ASSIGNABLE_CHECKS_MAX = 10; // people not in that list, each checked on their own
 
 // Operation names must look like company_operation (company at least 3 characters, operation at least 4).
 const Q_TEAMS = `query sightline_userTeams($userId: ID!, $after: String) {
@@ -81,7 +83,7 @@ async function graphList(query, operationName, field, variables) {
 }
 
 /** People from the user's teams, or throws with the reason the graph could not give any. */
-async function fromGraph(accountId, notes) {
+async function fromGraph(projectKey, accountId, notes) {
   if (!accountId) throw new Error('Sightline does not know who is asking, so it cannot look up your teams');
   if (typeof api.asUser().requestTeamworkGraph !== 'function') throw new Error('this Forge runtime has no Teamwork Graph API');
   const teams = await graphList(Q_TEAMS, 'sightline_userTeams', 'atlassianUserInTeams', { userId: userAri(accountId) });
@@ -129,6 +131,18 @@ async function fromGraph(accountId, notes) {
   } catch (e) {
     console.warn(`account types not checked, name filter only: ${e?.message ?? e}`);
   }
+  // A team member may have no right to be assigned issues in this project, and an assignment made for
+  // them would be left unassigned. Leave them out, with a note. If the check fails, the list stays.
+  try {
+    const blocked = await notAssignable(projectKey, [...people.keys()]);
+    if (blocked.length) {
+      const names = blocked.map((id) => people.get(id)?.name || 'a team member');
+      for (const id of blocked) people.delete(id);
+      notes.push(`Left out ${blocked.length} ${blocked.length === 1 ? 'person' : 'people'} from your teams who cannot be assigned issues in ${projectKey} (not assignable in this project): ${names.join(', ')}.`);
+    }
+  } catch (e) {
+    console.warn(`assignability not checked: ${e?.message ?? e}`);
+  }
   if (people.size === 0) {
     throw new Error(
       `the Teamwork Graph found ${teamList.length} team${teamList.length > 1 ? 's' : ''} for you but no members it may show (a missing user scope gives an empty list, not an error)`,
@@ -158,6 +172,28 @@ export async function accountTypes(ids) {
   const body = await jiraJson(route`/rest/api/3/user/bulk?${params}`, { headers: { Accept: 'application/json' } });
   for (const u of body?.values ?? []) if (u?.accountId && u.accountType) out.set(u.accountId, u.accountType);
   return out;
+}
+
+/**
+ * Which of these accounts Jira cannot assign issues to in the project, as the app. One call lists the
+ * project's assignable people; anyone not in it is checked on their own (up to ASSIGNABLE_CHECKS_MAX),
+ * because Jira can return fewer people than asked for even when more exist. Accounts past the cap are
+ * not reported. Throws if the list call fails; a single check that fails counts as assignable.
+ */
+export async function notAssignable(projectKey, ids) {
+  const want = ids.filter(Boolean);
+  if (!want.length) return [];
+  const listed = await jiraJson(route`/rest/api/3/user/assignable/search?project=${projectKey}&maxResults=${ASSIGNABLE_LIST_MAX}`, { headers: { Accept: 'application/json' } });
+  const ok = new Set((Array.isArray(listed) ? listed : []).map((u) => u?.accountId).filter(Boolean));
+  const unknown = want.filter((id) => !ok.has(id)).slice(0, ASSIGNABLE_CHECKS_MAX);
+  const checks = await Promise.all(
+    unknown.map((id) =>
+      jiraJson(route`/rest/api/3/user/assignable/search?project=${projectKey}&accountId=${id}`, { headers: { Accept: 'application/json' } })
+        .then((r) => (Array.isArray(r) && r.some((u) => u?.accountId === id) ? null : id))
+        .catch(() => null),
+    ),
+  );
+  return checks.filter(Boolean);
 }
 
 /** People Jira lets the app assign issues to in the project. */
@@ -215,7 +251,7 @@ export async function availableSearchers(projectKey, accountId) {
   let source = 'teamwork-graph';
   let people;
   try {
-    people = await fromGraph(accountId, notes);
+    people = await fromGraph(projectKey, accountId, notes);
   } catch (e) {
     source = 'jira-fallback';
     console.warn(`Teamwork Graph not used: ${e?.name ?? 'error'} ${e?.message ?? e}`);
