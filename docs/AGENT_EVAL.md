@@ -59,6 +59,14 @@ Every test runs on a real (not training) mission started from a last known point
   Rovo agent, each with who approved it). On a second, fresh free site the install, the pre-flight checks,
   starting the training mission, a review, an assignment and a 70% POD all passed from the page; the agent
   was not run there.
+  Passed live on Dec 19, 2026 (app 6.31.0, demo site): asked which issues moved sector B3, the agent named
+  LEO-65 and LEO-94 and gave each step (9.3% to 2%, then up to 3.9% from searches elsewhere), the same
+  steps as the page's receipt. Asked to create a second assignment for D3, the agent showed Rovo's
+  approval card; once confirmed, the app's code refused it ("Sector D3 already has an open assignment:
+  LEO-98") and the agent explained why. The log shows no failure to save the held-back entry, but the
+  held-back row in the Agent log tab was not seen on the page. Asked for sector Z9, the agent declined
+  before calling any action. The site also lists a second "Search Coordinator" from an old development
+  install, which answers "No Sightline mission is currently running"; a judge's site has only one.
   Not yet checked live: the clue half of row 2, and rows 5, 5b, 11 and 12, through the agent;
   the `POD 70 spacing 20 sweep 25` comment, the board drag's proposal, and, on the second site, Rovo, a user who is not a
   site admin, and Reset.
