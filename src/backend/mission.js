@@ -862,6 +862,25 @@ export function planRow(p, i) {
   };
 }
 
+/**
+ * The plan as a ready-made markdown table for the agent to show exactly as given, so a model never
+ * renames a column or calls a conditional figure the sector's POA. Headers are fixed. The first pick has
+ * no earlier team, so its conditional column shows "—"; its find chance is the plain one.
+ */
+export const PLAN_TABLE_HEADERS = ['Pick', 'Sector', 'Chance here now', 'Chance here if earlier teams find nobody', 'Chance this team finds them'];
+export const PLAN_TABLE_NOTE =
+  'Only "Chance here now" is the sector\'s POA (the figure on the map and in the radio briefing); from pick 2 on, the last two columns assume the earlier teams find nobody.';
+
+export function planTable(rows) {
+  if (!rows?.length) return null;
+  const line = (cells) => `| ${cells.join(' | ')} |`;
+  return [
+    line(PLAN_TABLE_HEADERS),
+    line(PLAN_TABLE_HEADERS.map(() => '---')),
+    ...rows.map((r, i) => line([String(i + 1), r.sector, r.chanceHereNow, i === 0 ? '—' : r.chanceHereIfEarlierFindNobody, r.chanceThisTeamFindsThemIfEarlierFindNobody])),
+  ].join('\n');
+}
+
 export const PLAN_HOW_TO_READ =
   'Teams are listed in order of priority: a sector holding a confirmed lead first, then the sectors where a team is most likely to find the person (chance of a find, which allows for how much each sector has already been searched; ties go to the sector nearer the last known point). ' +
   'chanceHereNow is the chance the person is in that sector today, the figure the map and the radio briefing show. ' +
@@ -1791,13 +1810,14 @@ export async function shiftPlan(projectKey, teamsIn) {
     reviewFirst,
     ...(reviewNote ? { reviewNote } : {}),
     plan,
+    ...(plan.length ? { table: planTable(plan), tableNote: PLAN_TABLE_NOTE } : {}),
     teamsBack,
     teamsOverdue,
     writesToApprove,
     ...(planned.message ? { message: planned.message } : {}),
     howToReadPlan: PLAN_HOW_TO_READ,
     howToUse:
-      'Present the summary, the review list (or reviewNote when it is empty), the plan with each radio briefing, and the teams that are back. For each team give chanceHereNow (the figure its radio briefing quotes) and say that later picks assume the earlier teams find nobody. Then ask the user before each item in writesToApprove and run it with the named action and inputs, one at a time, only after they agree. Detection decisions and team PODs are the user\'s own: ask for them, never propose them. Sectors are reported by how thoroughly they were searched (POD); a searched sector can still hold the person.',
+      'Present the summary, the review list (or reviewNote when it is empty), the plan as the table field shown exactly as given (never rename its columns; only "Chance here now" is a POA) followed by tableNote, each radio briefing, and the teams that are back. Then ask the user before each item in writesToApprove and run it with the named action and inputs, one at a time, only after they agree. Detection decisions and team PODs are the user\'s own: ask for them, never propose them. Sectors are reported by how thoroughly they were searched (POD); a searched sector can still hold the person.',
     nothingWritten: NOTHING_WRITTEN,
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
   };

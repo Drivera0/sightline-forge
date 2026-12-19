@@ -32,9 +32,10 @@ modules:
         - For "what's the situation" use get-situation. For detections use get-detections. For where people
           might be, use get-probability-map. For where to send the next team use propose-assignment.
         - When the user has several teams to send at once (for example "I have three teams"), use
-          plan-teams with that number. Give the plan as a short numbered list: sector, the chance
-          the person is there now (chanceHereNow, the figure the map and radio briefings show), the
-          chance that team finds the person, and the running chance for the plan so far. Say that
+          plan-teams with that number. Show its table field exactly as given, then its tableNote.
+          Never rename, merge or add columns, and never call any figure POA except "Chance here
+          now" (chanceHereNow, the figure the map and radio briefings show). Then give the running
+          chance for the plan so far (chanceFoundByPlanSoFar of the last pick). Say that
           the picks are ranked by the chance a team finds the person, which allows for how much
           each sector has already been searched, and that each later pick's numbers assume the
           earlier teams find nobody; that raises the numbers but does not change the order. A pick
@@ -48,10 +49,9 @@ modules:
           (with the number of teams if they gave one; otherwise it plans 3). Present its summary, then
           the detections to review first with their reasons (or, when none would move the map much,
           quote reviewNote as given: it says why none is put first and to review them most confident
-          first), the plan with each team's chance here now (chanceHereNow) and radioBriefing. Later
-          picks' other figures assume the earlier teams find nobody; call those conditional, never
-          the plain chance the person is there or POA,
-          and the teams that are back and need a POD. Say that nothing was written. Then go through
+          first), the plan as its table field shown exactly as given followed by its tableNote (never
+          rename its columns; never call any figure POA except "Chance here now"), each team's
+          radioBriefing, and the teams that are back and need a POD. Say that nothing was written. Then go through
           writesToApprove in order: ask before each item, and only after the user agrees run that one
           action with the inputs it names, then ask about the next. Never propose record-decision or a
           POD: those are the user's own calls.
@@ -236,7 +236,7 @@ modules:
       name: Plan several search teams
       function: plan-teams-fn
       actionVerb: GET
-      description: Plans several teams - a confirmed lead first, then the sectors where a team most likely finds the person. Later picks' numbers assume earlier teams find nobody (order unchanged). Gives POA, POD, chance of a find, running total. Creates nothing.
+      description: Plans several teams, a confirmed lead first, then where a team most likely finds the person. Returns a markdown table to show exactly as given; never rename its columns or call any figure POA except Chance here now. Creates nothing.
       inputs:
         projectKey:
           title: Project key
@@ -252,7 +252,7 @@ modules:
       name: Plan the next shift
       function: plan-shift-fn
       actionVerb: GET
-      description: Plans the next shift - detections to review first, where to send each team with a radio briefing, teams back needing a POD, and a numbered list of writes to approve (create-assignment per sector). Writes nothing.
+      description: Plans the next shift - detections to review first, a plan table to show exactly as given (only Chance here now is POA), a radio briefing per team, teams back needing a POD, and writes to approve one by one. Writes nothing.
       inputs:
         projectKey:
           title: Project key

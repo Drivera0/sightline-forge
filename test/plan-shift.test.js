@@ -6,6 +6,7 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { install } from "./helpers/fake-forge.js";
 import * as mission from "../src/backend/mission.js";
 import * as rovo from "../src/rovo.js";
@@ -263,4 +264,47 @@ test("an assignment made through Rovo says the user asked the Search Coordinator
   const text = site.issues.get(a.issueKey).comments.join("\n");
   assert.ok(text.includes(`asked the Search Coordinator (Rovo) to assign sector ${sector} and approved it in Rovo.`), text);
   assert.doesNotMatch(text, /proposal/);
+});
+
+test("plan table: fixed headers, conditional column only from pick 2, the same table in plan-teams and plan-shift", async () => {
+  const site = fresh();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  const teams = await rovo.planTeams({ projectKey: P, teams: 3 }, CTX);
+  const shift = await rovo.planShift({ projectKey: P, teams: 3 }, CTX);
+  const header = "| Pick | Sector | Chance here now | Chance here if earlier teams find nobody | Chance this team finds them |";
+  for (const r of [teams, shift]) {
+    const lines = r.table.split("\n");
+    assert.equal(lines[0], header);
+    assert.equal(lines[1], "| --- | --- | --- | --- | --- |");
+    assert.equal(lines.length, 2 + r.plan.length);
+    r.plan.forEach((p, i) => {
+      const cells = lines[2 + i].split("|").slice(1, -1).map((c) => c.trim());
+      assert.equal(cells.length, 5);
+      assert.equal(cells[0], String(i + 1));
+      assert.equal(cells[1], p.sector);
+      assert.equal(cells[2], p.chanceHereNow);
+      // Pick 1 has no earlier team: its conditional cell is a dash, never a number.
+      assert.equal(cells[3], i === 0 ? "—" : p.chanceHereIfEarlierFindNobody);
+      assert.equal(cells[4], p.chanceThisTeamFindsThemIfEarlierFindNobody);
+    });
+    // Only "Chance here now" may be called POA; no header says POA.
+    assert.ok(!/POA/.test(lines[0]));
+    assert.match(r.tableNote, /Only "Chance here now" is the sector's POA/);
+    assert.match(r.tableNote, /from pick 2 on, the last two columns assume the earlier teams find nobody/);
+    assert.ok(!CLEAR.test(r.table + r.tableNote));
+  }
+  assert.equal(teams.table, shift.table, "the agent gets the same table from both actions");
+  // No plan, no table.
+  assert.equal(mission.planTable([]), null);
+  // The prompt and both action descriptions tell the agent to show the table as given.
+  const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
+  const prompt = text.split("prompt: |")[1].split("conversationStarters:")[0].replace(/\s+/g, " ");
+  assert.equal(prompt.match(/table field shown exactly as given|Show its table field exactly as given/g).length, 2);
+  assert.match(prompt, /never call any figure POA except "Chance here now"/);
+  for (const key of ["plan-teams", "plan-shift"]) {
+    const desc = text.split(`- key: ${key}\n`)[1].split("description: ")[1].split("\n")[0];
+    assert.match(desc, /exactly as given/, key);
+    assert.match(desc, /Chance here now/, key);
+  }
 });

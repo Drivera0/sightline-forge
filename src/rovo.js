@@ -226,11 +226,13 @@ export const planTeams = action(async ({ payload, projectKey }) => {
   const asked = Number(payload.teams);
   const r = await mission.planTeams(projectKey, asked);
   const pc = (x) => `${Math.round(x * 1000) / 10}%`;
+  const plan = r.plan.map(mission.planRow);
   return {
     teamsAsked: Number.isFinite(asked) ? asked : null,
     teamsPlanned: r.plan.length,
     assumedTeamPod: pc(r.teamPod),
-    plan: r.plan.map(mission.planRow),
+    plan,
+    ...(plan.length ? { table: mission.planTable(plan), tableNote: mission.PLAN_TABLE_NOTE } : {}),
     ...(r.message ? { message: r.message } : {}),
     howToRead: `${mission.PLAN_HOW_TO_READ} Nothing has been created.`,
     nextStep: r.plan.length

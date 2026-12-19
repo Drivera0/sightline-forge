@@ -1,7 +1,7 @@
 # Sightline for Jira: search mission control
 
-Sightline turns a search for a missing person into Jira work. Drone detections and field reports become
-issues, every decision is logged on the issue it changed, and a probability map shows where the person
+Sightline turns a search for a missing person into Jira work. A person detector's results (bundled for
+the training mission, imported from any detector on a real mission) and field reports become issues, every decision is logged on the issue it changed, and a probability map shows where the person
 most likely is and how thoroughly each sector has been searched. A Rovo agent, the Search Coordinator,
 reads the live mission and proposes where to send teams; in Rovo chat a person approves each write first.
 
@@ -11,22 +11,27 @@ had a 20% chance before such a search still has about a 9% chance after it (0.2 
 
 Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonus: Best Agents.
 
-## Judge quick start (about 3 minutes)
+## Judge quick start (about 5 minutes)
 
 Rovo is needed only for the chat part of step 4. Every step, step 4 included, also works from a button on
-the page, so a site without Rovo can follow all five.
+the page, so a site without Rovo can follow them all.
 
 You need a Jira site where you can install apps, and any project where you can create and delete
-issues. `test/demo-replay.test.js` runs the five steps against an in-memory Jira and checks every
-number shown in the five steps (timings are approximate); a number that can vary is written "e.g.". Wording in quotation marks is what
-the page shows. Review only D-22 during these five steps.
+issues. The first load of the Sightline page can take up to about 30 seconds while Forge starts the app;
+later loads are quicker.
 
-The story: a drone photo shows a likely person in C3, so one team goes to check that lead. A second
-team searches the best of the other sectors, B3, and finds nobody, and the map moves. The agent sends
-a third team. Then the first team finds the person at the lead. The training map's starting
-probability is a scenario assumption made by the scenario author: it falls off with distance from the
-last known point and is raised near a trail corridor and a creek drainage drawn on the map, not taken
-from lost-person statistics.
+The steps can be done in any order, and you can review, assign and record results however you like.
+Each step says what to expect in general. The exact names and numbers you will see on a fresh training
+mission, if you follow the steps in order, are given after "On a fresh training mission". Those are
+checked by `test/demo-replay.test.js`, which runs the steps against an in-memory Jira (timings are
+approximate; a number that can vary is written "e.g."). Wording in quotation marks is what the page shows.
+
+The training mission replays bundled detector results: real aerial test photos (HERIDAL) with the boxes
+a person detector from an earlier project found, on a simulated flight path. Sightline does not run a detector itself; on a
+real mission you import your own detector's results. The training map's starting probability is a
+scenario assumption made by the scenario author: it falls off with distance from the last known point
+and is raised near a trail corridor and a creek drainage drawn on the map, not taken from lost-person
+statistics.
 
 1. **Install and start.** Install with the installation link in the Devpost entry and pick your site.
    Open any project and choose **Sightline mission** in the project's tab bar (or under **More**). If
@@ -35,39 +40,59 @@ from lost-person statistics.
    - Expect: a "Drone sweep in progress" bar, then 36 detections arriving as Jira issues in 6 waves
      within about a minute, each labelled `sightline-training`, on a map of 16 sectors. No real person
      is missing.
-2. **Review a photo.** Wait until the sweep bar is gone. The top item in **Review** is D-22, at 82%
-   detector confidence. Click **Person** (or click inside the page, then press **P**).
-   - Expect: "Training check: D-22 is a labelled person in the dataset. Your call matches." The
-     **Review** chip reads "Score 1/1". The issue has a comment with your name. **Where to search
-     next** now puts D-22's sector, C3, first, because a confirmed sighting goes first.
-   - Click **Assign a team to C3**. This team goes to check the lead.
-3. **A search that finds nobody.** **Where to search next** now names B3, the best sector without a
-   team. Click **Assign a team to B3**. Click B3 on the **Search map**; under "Team back? How
-   thoroughly did they search:" click **70%**.
-   - Expect: B3's chance drops (e.g. from 10% to 3.2%), every other sector's chance rises, C3's
-     included, and the recommendation moves to C2. For a few seconds **Where to search next** shows
-     "Nobody found in B3 at 70%: ...". The B3 assignment moves to done and its comment says the map
-     moved probability to other sectors.
+2. **Review photos.** Click any item in **Review** and decide **Person**, **Not a person** or
+   **Unsure** (or press **P**, **N**, **U**). The card says what a call does to the map before you make it.
+   - Expect: a "Training check" line saying whether your call matches the dataset label, the **Review**
+     chip's score, and a comment on the issue with your name. A confirmed person puts its sector first
+     in **Where to search next**, because a confirmed sighting goes first until a team searches there.
+     Click **Assign a team to** that sector to send a team to check the lead.
+   - On a fresh training mission: the top item is D-22, at 82% detector confidence. **Person** gives
+     "Training check: D-22 is a labelled person in the dataset. Your call matches.", the chip reads
+     "Score 1/1", and D-22's sector, C3, goes first.
+3. **A search that finds nobody.** Assign a team to the sector **Where to search next** names. Click that
+   sector on the **Search map**; under "Team back? How thoroughly did they search:" click a POD, for
+   example **70%**.
+   - Expect: that sector's chance drops, every other sector's chance rises, the top pick usually changes, and the
+     assignment moves to done with a comment saying the map moved probability to other sectors. For a
+     few seconds **Where to search next** shows "Nobody found in ... at 70%: ...".
+   - On a fresh training mission, after step 2: the sector is B3; its chance drops from 10% to 3.2% and
+     the recommendation moves to C2.
    - Optional, before clicking 70%: click **From spacing…**, enter spacing 20 and sweep width 25. The
      panel shows "Coverage 1.25 → POD 71%". Then click **70%**: the map uses the lower figure, 70%.
 4. **Ask the agent (Rovo).** Click **Ask the Coordinator: what needs doing now?** (or open Rovo chat,
    choose **Search Coordinator** and ask "What needs doing now?").
-   - Expect: a short to-do list: strong detections not reviewed yet, starting with D-07, and the next
-     sector to search, C2, with its numbers (POA, POD so far, and a team's chance of a find).
-   - Then type "Assign a team to C2" and confirm Rovo's approval card.
-   - Expect: nothing is written before you confirm. Then a "Search sector C2" issue, assigned to you
+   - Expect: a short to-do list (teams back waiting for a POD, strong detections not reviewed yet, the
+     next sector to search with its POA, POD so far and a team's chance of a find).
+   - Then type "Assign a team to" and the sector it names, and confirm Rovo's approval card.
+   - Expect: nothing is written before you confirm. Then a "Search sector ..." issue, assigned to you
      and in progress; the mission page shows the team within about 10 seconds.
+   - On a fresh training mission, after steps 2 and 3: the list starts with D-07 and the next sector is C2.
    - Without Rovo: click **Full to-do list** in **Needs you now** for the same to-do list, then **Assign a
-     team to C2** on the page. Same result.
-5. **Person found and the report.** Click **Person found**, choose D-22, click **Mark person found**.
-   Then click **Write after-action report** on the banner and open the issue it links to.
-   - Expect: a banner "Person found in sector C3" with the time from mission start. The clock next to
+     team to** on the page. Same result.
+5. **Person found and the report.** Click **Person found**, choose a confirmed detection (or a sector),
+   click **Mark person found**. Then click **Write after-action report** on the banner and open the issue
+   it links to.
+   - Expect: a banner "Person found in sector ..." with the time from mission start. The clock next to
      the mission name stops at "Found after ...". No more teams can be assigned. The banner offers
-     **Recall 2 teams** (C3 and C2).
+     **Recall N teams** for the teams still out.
    - The report has eight sections: Outcome, Summary, Sectors, Confirmed sightings and credible leads,
      Training score: the review against the dataset labels, Decision log, Agent accountability, Method
-     and limits. The sector table has a row for each of the 16 sectors. It says "Drone sweep: 6 of 6
-     waves flown." and "Correct decisions" 1 of 1. Every log entry has a name and a time.
+     and limits. The sector table has a row for each of the 16 sectors. Every log entry has a name and a
+     time.
+   - On a fresh training mission, after steps 2 to 4 with D-22: "Person found in sector C3", **Recall 2
+     teams** (C3 and C2), "Drone sweep: 6 of 6 waves flown." and "Correct decisions" 1 of 1.
+6. **Start a real mission.** One mission runs per project, so use another project, or reset first (see
+   Clean up). On the start screen click **Start a real mission**, enter a mission name, your own last
+   known point, a search radius (250 to 5000 m) and a typical travel distance, then click **Start real
+   mission**.
+   - Expect: a 40 × 40 cell map in 16 sectors around your point, with no detections yet. Real missions
+     are labelled `sightline-mission`.
+   - Optional: **More**, then **Import detections**, and paste CSV lines `lat, lon, confidence, note`
+     from any person detector (or GeoJSON from CalTopo or SARTopo). Each row becomes a detection issue
+     to review; bad rows are skipped with a reason. **Try a sample real mission** on the start screen
+     does the same with 8 sample detections at a public trailhead.
+   - **More** then offers **End mission**: it keeps every issue as the record and removes the map, and
+     only the person who started the mission can use it.
 
 **Clean up:** open **More** at the top, click **Reset mission**, then **Delete and reset**. Every
 `sightline-training` issue is deleted, with the mission's stored state.
@@ -81,8 +106,9 @@ numbers depend on what you did before, so none is given.
   **Plan 3 teams**, then **Assign all 3**. The picks are the sectors where a team is most likely to find
   the person; each later pick's numbers assume the teams before it find nobody (that raises them but
   does not change the order). Each shows the chance the person is there now and the chance they are
-  there if earlier teams find nobody; sectors with a team out are skipped. In Rovo, "I have three teams, where should they go?" gives the same
-  plan; Rovo asks for approval before it creates the assignments.
+  there if earlier teams find nobody; sectors with a team out are skipped. In Rovo, "I have three teams,
+  where should they go?" gives the same plan as a table whose column names are fixed by the app; Rovo
+  asks for approval before it creates the assignments.
 - **Who can go.** Open **Who can go** in **Where to search next**, or ask the agent "Who can go?". The
   list comes from the Teamwork Graph when you are a member of an Atlassian team, otherwise from Jira's
   assignable users, and says which.
@@ -109,12 +135,6 @@ numbers depend on what you did before, so none is given.
   strategies on this mission's starting map.
 
 If something looks stuck, reload the page. If the sweep pauses, click **Resume sweep**.
-
-**A real mission instead of the replay:** on the start screen click **Start a real mission**, enter a
-mission name, the last known point, a search radius (250 to 5000 m) and a typical travel distance, then
-click **Start real mission**. Sightline builds a 40 × 40 cell map in 16 sectors around that point. Real
-missions are labelled `sightline-mission`. **More** then offers **End mission**: it keeps every issue
-as the record and removes the map, and only the person who started the mission can use it.
 
 ## Why this exists
 
@@ -199,8 +219,8 @@ prompt tells the agent to use the actions and never invent numbers, to give its 
 wait for approval, and never to say that nobody is in an area. After each answer it suggests up to
 three follow-up questions built only from sectors, issue keys and numbers already in the answer.
 
-The same seventeen actions are also tools of a `rovo:mcp` server, "Sightline search tools" (Preview; a
-site admin must turn it on). The six writes are separate MCP copies (names ending in `-mcp`) so the
+The same seventeen actions are also the seventeen tools of a `rovo:mcp` server, "Sightline search tools"
+(Preview; a site admin must turn it on). The eleven reads are shared; the six writes are separate MCP copies (names ending in `-mcp`) so the
 record says a write came through an outside MCP client, which decides how to confirm it, not Rovo's
 card; the app still checks the user's Jira permissions. Not yet checked live with an outside
 client.
@@ -219,7 +239,9 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
                                                             +--> searchmap.js / scenario.js (pure functions)
 ```
 
-- Everything runs inside Forge. The manifest declares no external addresses and no remote backend.
+- Everything runs inside Forge, with no remote backend. The manifest declares no `permissions.external`
+  addresses; its one outside URL is the issue panel's icon, Atlassian's standard Forge icon on
+  developer.atlassian.com, which Jira loads.
   Plain-words field reports are read through Forge LLMs, which the Forge platform provides.
 - The project page is a Custom UI React app in `ui/`, built with Vite to `ui/dist`, which is committed.
   The training basemap is two pre-rendered images bundled with the page, so no map tiles are fetched.
@@ -232,7 +254,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record: standard Jira tasks with labels and issue properties; no custom fields, issue
   types or project setup.
 
-**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` with seventeen `action` modules; a `rovo:skill` (skills/search-theory); an `automation:actionProvider` offering `get-next-steps` and `get-situation` to Jira Automation (experimental, not checked live; refuses when the rule has no user); `trigger` modules on `avi:jira:updated:issue` and `avi:jira:commented:issue`; an hourly `scheduledTrigger`; an `llm` module (`field-report-reader`); and a `rovo:mcp` module ("Sightline search tools").
+**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 17 actions (23 `action` modules: the 17 plus MCP copies of the 6 writes); a `rovo:skill` (skills/search-theory); an `automation:actionProvider` offering `get-next-steps` and `get-situation` to Jira Automation (experimental, not checked live; refuses when the rule has no user); `trigger` modules on `avi:jira:updated:issue` and `avi:jira:commented:issue`; an hourly `scheduledTrigger`; an `llm` module (`field-report-reader`); and a `rovo:mcp` module ("Sightline search tools").
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members, for Who can go).
 
@@ -279,7 +301,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` runs 270 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` runs 272 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -292,7 +314,7 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   the board trigger, person found, the report, reset, concurrent assignment of one sector, sweep waves
   released once, and a site where transitions, assignees and links all fail.
 - **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`): every action's
-  permission check, refusals, the POD-only wording check across all seventeen actions, and the
+  permission check, refusals, the POD-only wording check across all seventeen agent actions, and the
   Automation actions with no signed-in user. One test per row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md).
 - **Field reports** (`fieldcomment`, `llm-fieldreport`, `llm-model-pick`, `coverage`): commands, the
   plain-words read-back and "confirm", numbers not in the comment dropped, quota and timeout.
@@ -361,7 +383,8 @@ client. The unit tests cover their backend logic.
 
 ## Privacy and security
 
-- The app makes no network requests outside Atlassian. The manifest declares no external addresses.
+- The app makes no network requests outside Atlassian. The manifest declares no `permissions.external`
+  addresses; its only outside URL is the issue panel icon on developer.atlassian.com (Atlassian).
 - Data stays in the Jira site: issues, comments, issue properties and Forge storage. Plain-words
   comments are sent to Forge LLMs, which the Forge platform runs.
 - Every page, panel, agent and Automation action checks the signed-in user's own Jira permissions
