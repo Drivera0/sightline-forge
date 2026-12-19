@@ -18,6 +18,7 @@ const MAX_PEOPLE = 25;
 const MAX_TEAMS = 10;
 const MAX_PAGES = 4; // 25 rows a page (the curated-query cap), so up to 100 rows per list
 const ASSIGNMENT_LABEL = 'sightline-assignment';
+const BULK_MAX = 200; // accounts checked in the one bulk user lookup
 
 // Operation names must look like company_operation (company at least 3 characters, operation at least 4).
 const Q_TEAMS = `query sightline_userTeams($userId: ID!, $after: String) {
@@ -107,10 +108,9 @@ async function fromGraph(accountId, notes) {
     if (r.value.more) notes.push(`Team ${teamName} has more than ${MAX_PAGES * 25} members; only the first ${MAX_PAGES * 25} were read.`);
     for (const n of r.value.nodes) {
       if (n.__typename && n.__typename !== 'AtlassianUser') continue;
-      // Graph results are filtered by name only. Q_MEMBERS asks for id, accountId and name; Sightline
-      // has not verified that the curated AtlassianUser type exposes an account type field, and asking
-      // for a field the schema lacks fails the whole query. So an app account whose name does not look
-      // like a bot can appear in a graph list. The Jira fallback filters by accountType as well.
+      // Q_MEMBERS asks for id, accountId and name only: Sightline has not verified that the curated
+      // AtlassianUser type exposes an account type, and asking for a field the schema lacks fails the
+      // whole query. So names are filtered here, and account types are checked with Jira below.
       if (isBotAccount({ name: n.name })) continue;
       const id = n.accountId ?? accountFromAri(n.id);
       if (!id) continue;
@@ -120,6 +120,15 @@ async function fromGraph(accountId, notes) {
     }
   }
   if (failed) notes.push(`The members of ${failed} of your teams could not be read from the Teamwork Graph.`);
+  // An app account whose name does not look like a bot can still be a team member. One bulk Jira
+  // lookup, as the app, gives each account's type; anything that is not a person ('atlassian') is
+  // dropped. If the lookup fails, the name filter above is all there is.
+  try {
+    const types = await accountTypes([...people.keys()]);
+    for (const [id, type] of types) if (type !== 'atlassian') people.delete(id);
+  } catch (e) {
+    console.warn(`account types not checked, name filter only: ${e?.message ?? e}`);
+  }
   if (people.size === 0) {
     throw new Error(
       `the Teamwork Graph found ${teamList.length} team${teamList.length > 1 ? 's' : ''} for you but no members it may show (a missing user scope gives an empty list, not an error)`,
@@ -133,6 +142,22 @@ async function jiraJson(path, options) {
   const text = await res.text();
   if (!res.ok) throw new Error(`Jira ${res.status}: ${text.slice(0, 200)}`);
   return text ? JSON.parse(text) : null;
+}
+
+/**
+ * Account type by account id, from one call to Jira's bulk user lookup (as the app). Accounts Jira
+ * does not return are left out of the map, so they are kept. Throws if the lookup fails.
+ */
+export async function accountTypes(ids) {
+  const out = new Map();
+  const asked = ids.filter(Boolean).slice(0, BULK_MAX);
+  if (!asked.length) return out;
+  const params = new URLSearchParams();
+  for (const id of asked) params.append('accountId', id);
+  params.set('maxResults', String(BULK_MAX));
+  const body = await jiraJson(route`/rest/api/3/user/bulk?${params}`, { headers: { Accept: 'application/json' } });
+  for (const u of body?.values ?? []) if (u?.accountId && u.accountType) out.set(u.accountId, u.accountType);
+  return out;
 }
 
 /** People Jira lets the app assign issues to in the project. */
@@ -168,6 +193,16 @@ async function openAssignmentCounts(projectKey) {
     nextPageToken = res?.nextPageToken;
   } while (nextPageToken && seen < 500);
   return counts;
+}
+
+/**
+ * How many people Jira can assign issues to in the project have no open Sightline assignment, read
+ * as the app (for event handlers, which have no signed-in user). Throws if Jira cannot be read.
+ * It does not know who is off shift, so callers say "no open assignment", never "free".
+ */
+export async function unassignedPeopleCount(projectKey) {
+  const [people, counts] = await Promise.all([fromJira(projectKey), openAssignmentCounts(projectKey)]);
+  return people.filter((p) => !counts.get(p.accountId)).length;
 }
 
 /**

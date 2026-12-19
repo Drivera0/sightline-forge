@@ -2,8 +2,10 @@
  * Rovo agent actions for the "Search Coordinator" agent.
  *
  * Read actions (GET) give the agent live mission data to reason over. Write actions (CREATE, UPDATE)
- * change the mission; Rovo asks the person to approve each one before it runs, so the agent proposes
- * and a person decides. Every action also has a button in the app, so nothing depends on Rovo.
+ * change the mission; Rovo chat shows the person an approval card before each one runs, so the agent
+ * proposes and a person decides. The same tools are offered to outside MCP clients (rovo:mcp) through
+ * their own handlers, recorded as via 'mcp': such a client confirms in its own way. Every action also
+ * has a button in the app, so nothing depends on Rovo.
  *
  * Inputs come from the language model and can be wrong, so the project is checked against what the
  * signed-in user is allowed to see before anything is read or written.
@@ -129,10 +131,11 @@ async function assigneeFrom(payload) {
   return { id, displayName: user.displayName || null };
 }
 
-export const createAssignment = action(
+const createAssignmentVia = (via) =>
+  action(
   async ({ payload, projectKey, accountId }) => {
     const who = await assigneeFrom(payload);
-    const r = await mission.createAssignment(projectKey, payload.sector, accountId, 'rovo', who?.id);
+    const r = await mission.createAssignment(projectKey, payload.sector, accountId, via, who?.id);
     const assignedTo = !r.assignedTo ? null : who ? who.displayName || who.id : 'you';
     const whoText = !r.assignedTo
       ? ' Jira did not accept the assignee, so nobody is assigned.'
@@ -150,19 +153,21 @@ export const createAssignment = action(
   { write: true },
 );
 
-export const recordDecision = action(
+const recordDecisionVia = (via) =>
+  action(
   async ({ payload, projectKey, accountId }) => {
     const issueKey = await mission.resolveDetectionIssue(projectKey, payload.detection || payload?.context?.jira?.issueKey);
     const decision = String(payload.decision ?? '').toLowerCase();
     if (!mission.DECISIONS.includes(decision)) throw new Error('decision must be confirmed, dismissed or unsure.');
-    const view = await mission.decide(projectKey, issueKey, decision, accountId, 'rovo');
+    const view = await mission.decide(projectKey, issueKey, decision, accountId, via);
     return { recorded: true, issueKey, detection: view.id, decision: view.decision, sector: view.sector };
   },
   { write: true },
 );
 
 /** A team is back: record how thoroughly it searched its sector. Rovo asks the user to approve it. */
-export const recordSearchResult = action(
+const recordSearchResultVia = (via) =>
+  action(
   async ({ payload, projectKey, accountId }) => {
     // The team's POD estimate, the effort (track spacing and sweep width in metres), or both. With
     // effort the map credits the coverage POD 1 - e^(-W/S), or the lower of the two (src/lib/coverage.js).
@@ -183,7 +188,7 @@ export const recordSearchResult = action(
     if (pod == null && !effort) throw new Error('POD must be 30, 50, 70 or 90 percent, or give the track spacing and sweep width in metres. Ask the user which is closest.');
     const before = await mission.getMission(projectKey);
     const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector || payload?.context?.jira?.issueKey);
-    const view = await mission.completeAssignment(projectKey, issueKey, pod, accountId, 'rovo', effort ? { effort } : {});
+    const view = await mission.completeAssignment(projectKey, issueKey, pod, accountId, via, effort ? { effort } : {});
     const after = await mission.getMission(projectKey);
     const poaOf = (m, sec) => m?.sectors?.find?.((x) => x.sector === sec)?.poa ?? null;
     const pc = (x) => (x == null ? null : `${Math.round(x * 1000) / 10}%`);
@@ -269,7 +274,8 @@ export const planShift = action(async ({ payload, projectKey }) => {
 });
 
 /** The person has been found: end the search. */
-export const markPersonFound = action(
+const markPersonFoundVia = (via) =>
+  action(
   async ({ payload, projectKey, accountId }) => {
     const detectionId = typeof payload.detection === 'string' && payload.detection.trim() ? payload.detection : undefined;
     const sector = typeof payload.sector === 'string' && payload.sector.trim() ? payload.sector : undefined;
@@ -286,7 +292,7 @@ export const markPersonFound = action(
         message: `Nothing was recorded: the person was already marked found in sector ${already.sector}${already.detectionId ? ` (${already.detectionId})` : ''}. A find cannot be moved or recorded twice.`,
       };
     }
-    const f = await mission.markFound(projectKey, { detectionId, sector, note: payload.note }, accountId, 'rovo');
+    const f = await mission.markFound(projectKey, { detectionId, sector, note: payload.note }, accountId, via);
     const m = await mission.getMission(projectKey);
     return {
       recorded: true,
@@ -302,20 +308,43 @@ export const markPersonFound = action(
   { write: true },
 );
 
-export const reportSighting = action(
+const reportSightingVia = (via) =>
+  action(
   async ({ payload, projectKey, accountId }) => {
-    const r = await mission.reportSighting(projectKey, accountId, payload, 'rovo');
+    const r = await mission.reportSighting(projectKey, accountId, payload, via);
     return { created: true, ...r, message: `Created ${r.issueKey}: report ${r.id} in sector ${r.sector}. Someone should review it.` };
   },
   { write: true },
 );
 
-export const writeAfterActionReport = action(
+const writeAfterActionReportVia = (via) =>
+  action(
   async ({ projectKey, accountId }) => {
-    const r = await mission.createAfterActionReport(projectKey, accountId, 'rovo');
+    const r = await mission.createAfterActionReport(projectKey, accountId, via);
     return { created: true, ...r, message: `Wrote the after-action report as ${r.issueKey}.` };
   },
   { write: true },
 );
+
+/*
+ * One handler per channel for every write. The Rovo agent's actions point at the plain handlers;
+ * the rovo:mcp server's tools point at the *-mcp actions in manifest.yml, which call the Mcp handlers.
+ * Forge's documented action payload has no field that says which of the two called a shared action,
+ * so they are kept apart in the manifest instead. Rovo chat shows an approval card before each write; an
+ * outside MCP client confirms in its own way, so its writes are stored with via 'mcp' and never
+ * described as approved in Rovo.
+ */
+export const createAssignment = createAssignmentVia('rovo');
+export const createAssignmentMcp = createAssignmentVia('mcp');
+export const recordDecision = recordDecisionVia('rovo');
+export const recordDecisionMcp = recordDecisionVia('mcp');
+export const recordSearchResult = recordSearchResultVia('rovo');
+export const recordSearchResultMcp = recordSearchResultVia('mcp');
+export const markPersonFound = markPersonFoundVia('rovo');
+export const markPersonFoundMcp = markPersonFoundVia('mcp');
+export const reportSighting = reportSightingVia('rovo');
+export const reportSightingMcp = reportSightingVia('mcp');
+export const writeAfterActionReport = writeAfterActionReportVia('rovo');
+export const writeAfterActionReportMcp = writeAfterActionReportVia('mcp');
 
 export { action };

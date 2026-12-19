@@ -142,17 +142,17 @@ modules:
         - propose-assignment
         - plan-teams
         - plan-shift
-        - create-assignment
-        - mark-person-found
-        - record-decision
-        - record-search-result
+        - create-assignment-mcp
+        - mark-person-found-mcp
+        - record-decision-mcp
+        - record-search-result-mcp
         - brief-team
         - get-handover
         - get-next-steps
         - what-if
         - get-available-searchers
-        - report-sighting
-        - write-after-action-report
+        - report-sighting-mcp
+        - write-after-action-report-mcp
   automation:actionProvider:
     - key: sightline-automation
       actions:
@@ -476,6 +476,154 @@ modules:
           type: string
           required: false
           description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+    # The same writes for the rovo:mcp server. They run their own handlers (src/rovo.js, *Mcp) so the
+    # app records via 'mcp': an outside MCP client confirms in its own way, not with Rovo's approval card.
+    - key: mark-person-found-mcp
+      name: Mark the person found (MCP)
+      function: mcp-found-fn
+      actionVerb: UPDATE
+      description: Records that the missing person has been found, which ends the search. Needs the detection or report that led to them, or the sector. Logged in the mission's decision log and as a comment on that detection's issue.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        detection:
+          title: Detection or report
+          type: string
+          required: false
+          description: Id of the detection or report that led to the person, such as D-07 or R-02, or its Jira issue key. Leave empty if only the sector is known.
+        sector:
+          title: Sector
+          type: string
+          required: false
+          description: Sector where the person was found, from A1 to D4. Needed when no detection or report is given.
+        note:
+          title: Note
+          type: string
+          required: false
+          description: Optional short note, for example who found the person and their condition.
+    - key: create-assignment-mcp
+      name: Create search assignment (MCP)
+      function: mcp-create-asg-fn
+      actionVerb: CREATE
+      description: Creates a Jira issue assigning a search team to one sector, after the user has agreed. The team later records how thoroughly they searched on that issue, which updates the probability map.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        sector:
+          title: Sector
+          type: string
+          required: true
+          description: Sector label from A1 to D4, for example C3.
+        assigneeName:
+          title: Assignee name
+          type: string
+          required: false
+          description: Display name of the assignee, as get-available-searchers returned it, shown to the person approving. Give it whenever assignee is given.
+        assignee:
+          title: Assignee account id
+          type: string
+          required: false
+          description: Account id (accountId) of the person to assign, never a name, from get-available-searchers. Leave empty to assign the user.
+    - key: record-decision-mcp
+      name: Record detection decision (MCP)
+      function: mcp-decision-fn
+      actionVerb: UPDATE
+      description: Records the user's decision on a detection or field report - confirmed (the person, or a credible lead), dismissed (not), or unsure (held for review). Logged on the issue as a comment; updates the map.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        detection:
+          title: Detection
+          type: string
+          required: false
+          description: Detection or report id such as D-07 or R-02, or its Jira issue key. Leave empty to use the detection issue the user is viewing.
+        decision:
+          title: Decision
+          type: string
+          required: true
+          description: "One of: confirmed, dismissed, unsure."
+    - key: record-search-result-mcp
+      name: Record a team's search result (MCP)
+      function: mcp-search-result-fn
+      actionVerb: UPDATE
+      description: Records how thoroughly a team searched its sector (POD 30, 50, 70 or 90 percent) when it is back and found nobody. Closes the assignment issue and updates the probability map. Never use it to say the person was found.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        sector:
+          title: Sector or assignment
+          type: string
+          required: false
+          description: Sector label from A1 to D4, or the assignment's Jira issue key. Leave empty to use the assignment issue the user is viewing.
+        pod:
+          title: POD percent
+          type: number
+          required: false
+          description: How thoroughly the team searched, in percent. One of 30, 50, 70, 90. Leave empty if only the spacing and sweep width are given.
+        spacingM:
+          title: Track spacing (m)
+          type: number
+          required: false
+          description: Distance in metres between the team's search tracks, if the user gives the effort rather than a POD.
+        sweepWidthM:
+          title: Sweep width (m)
+          type: number
+          required: false
+          description: Effective sweep width in metres for this terrain and subject, given with the track spacing.
+    - key: report-sighting-mcp
+      name: Report a sighting or clue (MCP)
+      function: mcp-sighting-fn
+      actionVerb: CREATE
+      description: Files a field report of a possible sighting or a clue (for example a dropped item or footprints) at a location, as a Jira issue for the team to review.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        kind:
+          title: Kind
+          type: string
+          required: true
+          description: "sighting or clue."
+        lat:
+          title: Latitude
+          type: number
+          required: true
+          description: Latitude of the location in decimal degrees.
+        lon:
+          title: Longitude
+          type: number
+          required: true
+          description: Longitude of the location in decimal degrees.
+        note:
+          title: What was seen or found
+          type: string
+          required: true
+          description: Short description of what was seen or found, and by whom.
+    - key: write-after-action-report-mcp
+      name: Write after-action report (MCP)
+      function: mcp-aar-fn
+      actionVerb: CREATE
+      description: Writes the mission's after-action report as a Jira issue, with a summary, a sector table with POA and POD, confirmed sightings, the full decision log with who decided what and when, and the method and its limits.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
   trigger:
     - key: issue-updated
       function: on-issue-updated
@@ -536,6 +684,18 @@ modules:
       handler: index.reportSighting
     - key: write-aar-fn
       handler: index.writeAfterActionReport
+    - key: mcp-create-asg-fn
+      handler: index.createAssignmentMcp
+    - key: mcp-found-fn
+      handler: index.markPersonFoundMcp
+    - key: mcp-decision-fn
+      handler: index.recordDecisionMcp
+    - key: mcp-search-result-fn
+      handler: index.recordSearchResultMcp
+    - key: mcp-sighting-fn
+      handler: index.reportSightingMcp
+    - key: mcp-aar-fn
+      handler: index.writeAfterActionReportMcp
 resources:
   - key: mission-ui
     path: ui/dist

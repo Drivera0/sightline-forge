@@ -121,6 +121,13 @@ export function install(projectKey = "SAR") {
       return u ? respond(200, { accountId: id, accountType: "atlassian", active: true, ...u }) : respond(404, { errorMessages: [`Specified user does not exist or you do not have required permissions`] });
     }
     if (path.startsWith("/rest/api/3/user/assignable/search?")) return respond(200, site.assignableUsers);
+    if (path.startsWith("/rest/api/3/user/bulk?")) {
+      // Only the accounts site.users knows come back, like Jira; site.failBulk makes the lookup fail.
+      if (site.failBulk) return respond(500, { errorMessages: ["bulk lookup failed"] });
+      const ids = new URL(path, "https://x").searchParams.getAll("accountId");
+      const values = ids.filter((id) => site.users[id]).map((id) => ({ accountId: id, accountType: "atlassian", active: true, ...site.users[id] }));
+      return respond(200, { values, total: values.length, isLast: true });
+    }
     // Users with every listed permission in the project: the asked-for account if the fake site grants
     // all of them (site.userPermissions[accountId] overrides site.permissions for one user).
     if (path.startsWith("/rest/api/3/user/permission/search?")) {

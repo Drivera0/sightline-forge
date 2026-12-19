@@ -3,8 +3,11 @@
  * through each channel (the Sightline page, the Rovo agent, a field team's Jira comment), of what
  * kind, and who approved the agent's.
  *
- * Rovo asks the signed-in person to approve every write action before it runs, and the action runs
- * as that person, so each agent write is stored with that person's account id and `via: 'rovo'`.
+ * Rovo chat shows the signed-in person an approval card before every write action runs, and the
+ * action runs as that person, so each agent write is stored with that person's account id and
+ * `via: 'rovo'`. The same tools called by an outside MCP client (the rovo:mcp server) run their own
+ * handlers and are stored with `via: 'mcp'`: that client decides how to confirm, so those writes are
+ * counted as requested by the person named, never as approved in Rovo.
  * A result or report a field team sends by commenting on its Jira issue is stored with the comment
  * author's account id and `via: 'comment'`. Anything else was done in the Sightline page.
  * This module only counts what the stored records say; it reads nothing and writes nothing.
@@ -59,6 +62,9 @@ function writesOf({ mission, decisions = {}, assignments = {}, thisReport } = {}
   return out;
 }
 
+/** The Search Coordinator's channels: a Rovo agent action, or the same tool from an outside MCP client. */
+const isAgent = (via) => via === 'rovo' || via === 'mcp';
+
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const listOf = (parts) => (parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
 
@@ -70,7 +76,9 @@ const listOf = (parts) => (parts.length <= 1 ? parts.join('') : `${parts.slice(0
  */
 export function agentAccountability(records = {}) {
   const writes = writesOf(records);
-  const agent = writes.filter((w) => w.via === 'rovo');
+  const agent = writes.filter((w) => isAgent(w.via));
+  const inRovo = agent.filter((w) => w.via === 'rovo').length;
+  const viaMcp = agent.length - inRovo;
   const fromComments = writes.filter((w) => w.via === 'comment');
   const inPage = writes.length - agent.length - fromComments.length;
   const commentKinds = {};
@@ -78,7 +86,9 @@ export function agentAccountability(records = {}) {
   const byKind = {};
   for (const kind of KINDS) {
     const all = writes.filter((w) => w.kind === kind);
-    if (all.length) byKind[kind] = { total: all.length, viaRovo: all.filter((w) => w.via === 'rovo').length };
+    if (!all.length) continue;
+    const mcp = all.filter((w) => w.via === 'mcp').length;
+    byKind[kind] = { total: all.length, viaRovo: all.filter((w) => w.via === 'rovo').length, ...(mcp ? { viaMcp: mcp } : {}) };
   }
   const counts = new Map();
   for (const w of agent) counts.set(w.by, (counts.get(w.by) ?? 0) + 1);
@@ -95,19 +105,24 @@ export function agentAccountability(records = {}) {
     const parts = [
       ...(inPage ? [`${inPage} made in the Sightline page`] : []),
       `${fromComments.length} from ${fromComments.length === 1 ? 'a field team comment on a Jira issue' : 'field team comments on Jira issues'}`,
-      agent.length ? `${agent.length} through the Rovo agent` : 'none through the Rovo agent',
+      inRovo ? `${inRovo} through the Rovo agent` : 'none through the Rovo agent',
+      ...(viaMcp ? [`${viaMcp} through an outside MCP client`] : []),
     ];
     lines.push(`Of the ${plural(total, 'recorded action', 'recorded actions')}: ${listOf(parts)}.`);
     const kinds = KINDS.filter((k) => commentKinds[k]).map((k) => plural(commentKinds[k], noun(k, 1), noun(k, 2)));
     lines.push(`From field team comments: ${kinds.join(', ')}, each recorded under the person who wrote the comment.`);
   } else if (agent.length === 0) {
     lines.push(`None of the ${plural(total, 'recorded action', 'recorded actions')} came through the Rovo agent; each was made directly in the Sightline page by the person named in the decision log.`);
-  } else {
+  } else if (viaMcp === 0) {
     lines.push(`${agent.length} of ${plural(total, 'recorded action', 'recorded actions')} came through the Rovo agent; each was approved in Rovo by the person named.`);
+  } else {
+    lines.push(`${agent.length} of ${plural(total, 'recorded action', 'recorded actions')} came through the Search Coordinator: ${inRovo} in Rovo chat and ${viaMcp} through an outside MCP client.`);
   }
   if (agent.length > 0) {
-    if (fromComments.length > 0) lines.push('Each agent action was approved in Rovo by the person named.');
-    const parts = KINDS.filter((k) => byKind[k]?.viaRovo).map((k) => `${byKind[k].viaRovo} of ${byKind[k].total} ${noun(k, byKind[k].total)}`);
+    if (inRovo && (fromComments.length > 0 || viaMcp)) lines.push('Each Rovo agent action was approved in Rovo by the person named: Rovo chat shows an approval card before each write.');
+    if (viaMcp) lines.push(`${viaMcp === 1 ? 'The MCP action was' : `Each of the ${viaMcp} MCP actions was`} requested through an outside MCP client by the person named; that client decides how to confirm.`);
+    const through = (k) => (byKind[k]?.viaRovo ?? 0) + (byKind[k]?.viaMcp ?? 0);
+    const parts = KINDS.filter((k) => through(k)).map((k) => `${through(k)} of ${byKind[k].total} ${noun(k, byKind[k].total)}`);
     lines.push(`Through the agent: ${parts.join(', ')}.`);
     if (byPerson.some((p) => !p.accountId)) {
       const n = byPerson.find((p) => !p.accountId).count;
@@ -115,7 +130,7 @@ export function agentAccountability(records = {}) {
     }
   }
   if (byKind.decision) lines.push('Each detection keeps its latest decision only, so a call that was changed counts once, under the person and channel of the latest call.');
-  return { total, viaRovo: agent.length, viaComment: fromComments.length, inPage, byKind, commentKinds, byPerson, lines };
+  return { total, viaRovo: inRovo, viaMcp, viaAgent: agent.length, viaComment: fromComments.length, inPage, byKind, commentKinds, byPerson, lines };
 }
 
 const pctOf = (x) => `${Math.round(x * 1000) / 10}%`;
@@ -129,8 +144,14 @@ const pctOf = (x) => `${Math.round(x * 1000) / 10}%`;
  */
 export function agentLog({ mission, decisions = {}, assignments = {} } = {}) {
   const out = [];
-  const add = (at, kind, by, what, issueKey) => out.push({ at: at ?? null, by: by ?? null, kind, what, issueKey: issueKey ?? null });
-  const viaRovo = (v) => v === 'rovo';
+  // An MCP write says so in its row: that client, not Rovo chat, decided how to confirm it.
+  let via = null;
+  const add = (at, kind, by, what, issueKey) =>
+    out.push({ at: at ?? null, by: by ?? null, kind, what: via === 'mcp' ? `${what} (through an outside MCP client)` : what, issueKey: issueKey ?? null });
+  const viaRovo = (v) => {
+    via = v;
+    return isAgent(v);
+  };
   if (mission?.startedAt && viaRovo(mission.startedVia)) add(mission.startedAt, 'missionStart', mission.startedBy, 'Started the mission', null);
   for (const [id, rec] of Object.entries(decisions ?? {})) {
     if (!rec) continue;
@@ -163,7 +184,7 @@ export function accountabilitySection(acc) {
     adf.p(adf.text(first)),
     ...(acc.byPerson.length
       ? [
-          adf.p(adf.strong('Approved in Rovo by:')),
+          adf.p(adf.strong(acc.viaMcp ? 'Requested through the Search Coordinator (Rovo or MCP) by:' : 'Approved in Rovo by:')),
           bullets(acc.byPerson.map((p) => [p.accountId ? adf.mention(p.accountId) : adf.text('no account on record'), adf.text(` — ${p.count} action${p.count === 1 ? '' : 's'}`)])),
         ]
       : []),

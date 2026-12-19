@@ -194,7 +194,13 @@ function dispatchesOf(a) {
   return [...(a.earlier ?? []), a].map((x) => ({ issueKey: x.issueKey, createdBy: x.createdBy, createdAt: x.createdAt, via: x.via }));
 }
 /** How an action reached Sightline, for the decision log: nothing for the Sightline page itself. */
-const channelNote = (via) => (via === 'rovo' ? ' (through the Rovo agent)' : via === 'comment' ? ' (from a field team comment)' : '');
+// How each channel reads in comments and the decision log. 'rovo' is a Rovo agent action (Rovo chat
+// shows an approval card before each write); 'mcp' is the same tool called by an outside MCP client
+// (src/rovo.js, the *-mcp actions), which confirms in its own way, so it is never called "approved".
+export const viaPhrase = (via) =>
+  via === 'rovo' ? ' through the Rovo agent' : via === 'mcp' ? ' through an outside MCP client' : via === 'comment' ? ' from a field team comment' : '';
+const channelNote = (via) =>
+  via === 'mcp' ? ' (requested through an outside MCP client; that client decides how to confirm)' : viaPhrase(via) ? ` (${viaPhrase(via).trim()})` : '';
 const lastSearchedAt = (a) => searchesOf(a ?? {}).reduce((m, x) => (x.searchedAt > m ? x.searchedAt : m), '');
 /**
  * A confirmed detection or credible lead still to be verified: no team has searched its sector since
@@ -323,7 +329,7 @@ async function snapshot(projectKey, { release = false } = {}) {
       .map((d) => ({ at: d.reportedAt, by: d.reportedBy, what: `${d.id} reported (${d.kind}) in sector ${d.sector}${channelNote(d.reportedVia)}`, issueKey: d.issueKey })),
     ...detections.filter((d) => d.decidedAt).map((d) => ({ at: d.decidedAt, by: d.decidedBy, what: `${d.id} ${d.decision}${channelNote(d.decidedVia)}`, issueKey: d.issueKey })),
     ...Object.entries(assignments).flatMap(([s, a]) => [
-      ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : ''}`, issueKey: x.issueKey })),
+      ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (proposed by the Rovo agent, approved in chat)' : x.via === 'mcp' ? channelNote('mcp') : ''}`, issueKey: x.issueKey })),
       ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}`, issueKey: x.issueKey })),
       ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} recalled after the person was found${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
     ]),
@@ -510,7 +516,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     agentLog: (() => {
       const records = { mission, decisions: s.decisions, assignments };
       const acc = agentAccountability(records);
-      return { entries: agentLog(records).slice(0, 100), total: acc.total, viaRovo: acc.viaRovo, lines: acc.lines };
+      return { entries: agentLog(records).slice(0, 100), total: acc.total, viaRovo: acc.viaRovo, viaMcp: acc.viaMcp, lines: acc.lines };
     })(),
   };
 }
@@ -1152,7 +1158,7 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
       jira.adf.p(
         jira.adf.strong('Sightline decision: '),
         ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-        jira.adf.text(` set ${prop.id} to ${decision}${via === 'rovo' ? ' through the Rovo agent' : via === 'comment' ? ' from a field team comment' : ''}.`),
+        jira.adf.text(` set ${prop.id} to ${decision}${viaPhrase(via)}.`),
       ),
       jira.adf.p(jira.adf.text(effect)),
       ...(prev.decision ? [jira.adf.p(jira.adf.text(`Previous decision: ${prev.decision}.`))] : []),
@@ -1277,9 +1283,9 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
       jira.adf.p(
         jira.adf.strong('Sightline: '),
         ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-        jira.adf.text(via === 'rovo' ? ` approved the Rovo agent's proposal and assigned sector ${sec}.` : ` assigned sector ${sec}.`),
+        jira.adf.text(via === 'rovo' ? ` approved the Rovo agent's proposal and assigned sector ${sec}.` : ` assigned sector ${sec}${viaPhrase(via)}.`),
       ),
-    ]),
+    ], { asApp: via === 'comment' }), // from a comment trigger there is no user to post as
     // Best effort, in the project's own workflow: the issue belongs to whoever sent the team, is in
     // progress while the team is out, and is linked to what is waiting for review in its sector.
     jira.assign(issueKey, assignee || accountId),
@@ -1403,7 +1409,7 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
           jira.adf.strong('Sightline: person found. '),
           ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
           jira.adf.text(
-            ` marked the person as found in sector ${found.sector} from ${found.detectionId}${via === 'rovo' ? ' through the Rovo agent' : via === 'comment' ? ' from a field team comment' : ''} at ${new Date(found.at).toUTCString()}. The search has ended.`,
+            ` marked the person as found in sector ${found.sector} from ${found.detectionId}${viaPhrase(via)} at ${new Date(found.at).toUTCString()}. The search has ended.`,
           ),
         ),
         ...(found.note ? [jira.adf.p(jira.adf.text(found.note))] : []),
@@ -1833,7 +1839,7 @@ export async function completeAssignment(projectKey, issueKey, pod, accountId, v
           jira.adf.p(
             jira.adf.strong('Sightline: '),
             ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
-            jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${podNoteSuffix({ pod, ...cross })}${via === 'rovo' ? ' through the Rovo agent' : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
+            jira.adf.text(` recorded sector ${prop.sector} as searched at ${pct(pod)} POD${podNoteSuffix({ pod, ...cross })}${via === 'rovo' || via === 'mcp' ? viaPhrase(via) : ''}. Nobody was found; the map moves probability to other sectors. The sector is not declared empty.`),
           ),
         ]),
     jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished
@@ -1885,7 +1891,7 @@ export async function createAfterActionReport(projectKey, accountId, via) {
       mention(mission.startedBy),
       jira.adf.text(`. Report written ${new Date(now).toUTCString()} by `),
       mention(accountId),
-      jira.adf.text(via === 'rovo' ? ' through the Rovo agent.' : '.'),
+      jira.adf.text(via === 'rovo' || via === 'mcp' ? `${viaPhrase(via)}.` : '.'),
     ),
     ADF.heading(2, 'Outcome'),
     found
@@ -2047,8 +2053,10 @@ export async function resetMission(projectKey, accountId) {
  * If it is an open sector assignment that someone has finished in Jira, Sightline notes that the
  * team is back and asks for the one thing it cannot know: how thoroughly the sector was searched.
  * The map does not change until that is recorded.
+ * `propose`, when given, is an async function returning { text } or null: a "Coordinator proposes"
+ * block (src/backend/propose.js) added to that same status comment. No other comment is posted.
  */
-export async function onAssignmentStatus(projectKey, issueKey, statusCategory) {
+export async function onAssignmentStatus(projectKey, issueKey, statusCategory, { propose } = {}) {
   if (statusCategory !== 'done') return { handled: false };
   const prop = await jira.getIssueProperty(issueKey, PROPERTY);
   if (prop?.kind !== 'assignment') return { handled: false };
@@ -2059,6 +2067,14 @@ export async function onAssignmentStatus(projectKey, issueKey, statusCategory) {
   const current = await kvs.get(missionKey(projectKey));
   if (!issueInMission(current, prop, a, issueKey)) return { handled: false };
   await kvs.set(key, { ...a, returnedAt: new Date().toISOString() });
+  let proposal = null;
+  if (typeof propose === 'function') {
+    try {
+      proposal = await propose();
+    } catch (e) {
+      console.warn(`no proposal on ${issueKey}: ${e?.message ?? e}`);
+    }
+  }
   await jira.addComment(issueKey, [
     jira.adf.p(
       jira.adf.strong('Sightline: '),
@@ -2067,6 +2083,7 @@ export async function onAssignmentStatus(projectKey, issueKey, statusCategory) {
           'The map has not changed yet. Record how thoroughly they searched (30, 50, 70 or 90% POD) in the Sightline panel on this issue or on the mission page, and the map will update.',
       ),
     ),
+    ...(proposal?.text ? [jira.adf.p(jira.adf.text(proposal.text))] : []),
   ], { asApp: true }); // called from the issue-updated trigger: no user behind it
-  return { handled: true, sector: prop.sector };
+  return { handled: true, sector: prop.sector, ...(proposal ? { proposed: proposal.sectors, proposedReview: proposal.review?.id ?? null } : {}) };
 }

@@ -128,6 +128,10 @@ test('"confirm" records the proposal through the command paths, in one reply, an
   assert.equal(added.length, 1, "one reply on the assignment");
   assert.match(added[0], /recorded sector/);
   assert.match(added[0], /Confirmed by/);
+  // The confirmed result carries the proposal in the same reply, and nothing more is assigned.
+  assert.match(added[0], /Coordinator proposes/);
+  assert.match(added[0], /Proposed only; nothing was assigned\./);
+  assert.ok(r.proposed?.length >= 1);
   assert.doesNotMatch(added[0], CLEAR);
   assert.equal(site.llmCalls.length, 1, "confirm needs no model call");
 

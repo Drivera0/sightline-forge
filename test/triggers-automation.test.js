@@ -39,7 +39,9 @@ test("board drag: a payload that carries the issue's status marks the team back"
     issue: { key: issueKey, fields: { project: { key: P }, status: { name: "Done", statusCategory: { key: "done" } } } },
     changelog: { items: [statusItem] },
   });
-  assert.deepEqual(r, { handled: true, sector });
+  assert.equal(r.handled, true);
+  assert.equal(r.sector, sector);
+  assert.ok(Array.isArray(r.proposed) && r.proposed.length >= 1, "the status comment carries a proposal");
   assert.equal(await returned(P, sector), true);
   assert.equal(site.calls.slice(calls).some((c) => c.endsWith("?fields=status")), false, "no extra status fetch");
   const reply = site.issues.get(issueKey).comments.at(-1);
@@ -52,7 +54,8 @@ test("board drag: a payload with only a changelog status item reads the status f
   const { P, sector, issueKey } = await teamOut(site);
   site.issues.get(issueKey).status = "done"; // what Jira now holds after the drag
   const r = await onIssueUpdated({ issue: { key: issueKey, fields: { project: { key: P } } }, changelog: { items: [statusItem] } });
-  assert.deepEqual(r, { handled: true, sector });
+  assert.equal(r.handled, true);
+  assert.equal(r.sector, sector);
   assert.ok(site.calls.includes(`GET /rest/api/3/issue/${issueKey}?fields=status`), "status fetched as the app");
   assert.equal(await returned(P, sector), true);
 

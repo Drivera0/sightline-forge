@@ -7,6 +7,8 @@
  *   POD 70 spacing 20 sweep 25                           both: the map uses the lower of the two
  *   clue 49.3712,-122.9441 glove by the creek            files a clue report at that point
  *   sighting 49.37 -122.94 person in red jacket          files a sighting report
+ *   assign B3                                            creates the assignment for sector B3,
+ *                                                        assigned to the person who commented
  *   sightline help                                       explains the commands
  *
  * Only the first line counts. On an assignment issue the command can be written as is; anywhere
@@ -21,6 +23,10 @@
  * "confirm" from someone with permission records it through the same paths as the commands. If the
  * model is unavailable (quota, timeout), Sightline replies once that it could not read the comment.
  * A sector is never called clear: the reply says how thoroughly it was searched (POD).
+ *
+ * When a search result is recorded (a POD command, or "confirm"), the one reply also carries a short
+ * "Coordinator proposes" block (propose.js): the next sector(s) and the top review item, proposed
+ * only. "assign B3" on any Sightline issue of the mission acts on it, with the same checks as above.
  */
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
@@ -28,6 +34,7 @@ import * as mission from './mission.js';
 import * as jira from './jira.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { checkAccessAs } from './access.js';
+import { coordinatorProposal } from './propose.js';
 import { looksLikeFieldReport, clearlyFieldReport, extractFieldReport, hasRecordable, summarize } from './llm-fieldreport.js';
 
 const CHOICES = mission.POD_CHOICES.map((p) => Math.round(p * 100)); // [30, 50, 70, 90]
@@ -38,7 +45,8 @@ export const HELP_TEXT =
   `Report from the field with one line, as the first line of a comment on the team's assignment issue: ` +
   `"POD 70" (or "searched 70%") when the team is back and found nobody, with POD one of ${CHOICES.join(', ')}; ` +
   `"spacing 20 sweep 25" for track spacing and sweep width in metres (or "POD 70 spacing 20 sweep 25" for both; the map uses the lower); ` +
-  `"clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen" to file a report at a point. ` +
+  `"clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen" to file a report at a point; ` +
+  `"assign B3" on any Sightline issue of the mission to create the assignment for that sector, assigned to you. ` +
   `On any other issue in the project, start the line with "sightline" or "#sl".`;
 
 const help = (addressed, reason) => ({ type: 'help', addressed, ...(reason ? { reason } : {}) });
@@ -63,7 +71,7 @@ export function parseFieldComment(text) {
   if (lower === '' || lower === '?') return addressed ? help(true) : null;
 
   // Only lines that start with a command word are read; anything else is ordinary conversation.
-  const word = /^(pod|searched|spacing|clue|sighting|help)\b/.exec(lower)?.[1];
+  const word = /^(pod|searched|spacing|clue|sighting|help|assign)\b/.exec(lower)?.[1];
   if (!word) return null;
 
   // Without the prefix, a command word counts only with its argument right after it: a number for
@@ -76,12 +84,19 @@ export function parseFieldComment(text) {
       spacing: /^spacing\s*[:=]?\s*\.?\d/,
       clue: /^clue\s*[:=]?\s*-?\d/,
       sighting: /^sighting\s*[:=]?\s*-?\d/,
+      assign: /^assign\s+(?:sector\s+)?[a-z]\d{1,2}$/,
     }[word];
     if (!arg.test(lower)) return null;
   }
 
   let m;
   if (word === 'help') return help(addressed);
+
+  if (word === 'assign') {
+    m = /^assign\s+(?:sector\s+)?([a-z]\d{1,2})$/.exec(lower);
+    if (!m) return help(addressed, 'Write the sector after "assign", for example "assign B3".');
+    return { type: 'assign', sector: m[1].toUpperCase(), addressed };
+  }
 
   const EFFORT = `spacing\\s*[:=]?\\s*${NUM}\\s*m?\\s*[,;]?\\s*(?:and\\s+)?sweep(?:\\s*width)?\\s*[:=]?\\s*${NUM}\\s*m?`;
 
@@ -198,7 +213,10 @@ export async function handleFieldComment(event) {
 
   const prop = await jira.getIssueProperty(issueKey, mission.PROPERTY);
   const onAssignment = prop?.kind === 'assignment';
-  if (!parsed.addressed && !onAssignment) return { handled: false, why: 'not addressed to Sightline and not on an assignment issue' };
+  const onSightlineIssue = ['assignment', 'detection', 'report'].includes(prop?.kind);
+  // "assign B3" works on any Sightline issue of the mission; the other commands need the prefix off an assignment issue.
+  if (parsed.type === 'assign' && !onSightlineIssue && !parsed.addressed) return { handled: false, why: 'assign is not on a Sightline issue' };
+  if (!parsed.addressed && !onAssignment && parsed.type !== 'assign') return { handled: false, why: 'not addressed to Sightline and not on an assignment issue' };
 
   // The same comment delivered twice is handled once.
   if (await alreadySeen(comment.id, issueKey)) return { handled: false, why: 'already handled', duplicate: true };
@@ -218,9 +236,55 @@ export async function handleFieldComment(event) {
   }
   const ctx = { projectKey, issueKey, accountId, who, onAssignment, before: gate.before };
 
-  const out = parsed.type === 'pod' || parsed.type === 'effort' ? await recordSearch(ctx, parsed) : await fileReport(ctx, parsed);
+  if (parsed.type === 'assign') {
+    const out = onSightlineIssue ? await assignFromComment(ctx, parsed) : { content: [jira.adf.text(`"assign" works on a Sightline issue of the mission (an assignment, detection or report). Nothing was assigned.`)], result: { handled: true, did: 'help', reason: 'not a Sightline issue' } };
+    await reply(issueKey, ...out.content);
+    return out.result;
+  }
+  if (parsed.type === 'pod' || parsed.type === 'effort') {
+    const out = await recordSearch(ctx, parsed, { next: false });
+    const proposed = out.result.did === 'search' ? await proposalAfterResult(projectKey) : null;
+    await reply(issueKey, ...out.content, ...(proposed?.content ?? []));
+    return proposed?.proposal ? { ...out.result, proposed: proposed.proposal.sectors, proposedReview: proposed.proposal.review?.id ?? null } : out.result;
+  }
+  const out = await fileReport(ctx, parsed);
   await reply(issueKey, ...out.content);
   return out.result;
+}
+
+/**
+ * What follows a recorded result in the same reply: the "Coordinator proposes" block, or, when there
+ * is nothing to propose, the next recommended sector line. Returns { content, proposal }.
+ */
+async function proposalAfterResult(projectKey) {
+  const proposal = await coordinatorProposal(projectKey);
+  if (proposal) return { content: [jira.adf.text(` ${proposal.text}`)], proposal };
+  return { content: [jira.adf.text(nextLine(await mission.getMission(projectKey)))], proposal: null };
+}
+
+/**
+ * "assign B3": create the assignment for that sector through the same path as the page, assigned to
+ * the person who commented. The caller has already run missionGate (Create issues and Transition
+ * issues for the commenter, the issue is in the mission running now, the search has not ended).
+ */
+async function assignFromComment({ projectKey, accountId, who }, parsed) {
+  const t = jira.adf.text;
+  let r;
+  try {
+    r = await mission.createAssignment(projectKey, parsed.sector, accountId, 'comment', accountId);
+  } catch (e) {
+    return { content: [t(`nothing was assigned: ${e.message}`)], result: { handled: true, did: 'error', error: e.message } };
+  }
+  return {
+    content: [
+      t(`created ${r.issueKey}: search sector `),
+      jira.adf.strong(r.sector),
+      t(r.assignedTo ? ', assigned to ' : ', requested by '),
+      ...who,
+      t(`.${r.assignedTo ? '' : ' Jira did not accept the assignee, so nobody is assigned.'} The team records its POD on ${r.issueKey} when it is back.`),
+    ],
+    result: { handled: true, did: 'assign', issueKey: r.issueKey, sector: r.sector, assignedTo: r.assignedTo ?? null },
+  };
 }
 
 const projectOf = (event, issueKey) => event.issue?.fields?.project?.key ?? issueKey.split('-')[0];
@@ -460,8 +524,11 @@ async function confirmProposal(projectKey, issueKey, prop, comment, accountId) {
     results.push(out.result);
   }
   await kvs.delete(proposalKey(issueKey));
-  const after = await mission.getMission(projectKey);
-  content.push(jira.adf.text(` Confirmed by `), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('someone')]), jira.adf.text(`.${nextLine(after)}`));
+  content.push(jira.adf.text(` Confirmed by `), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('someone')]), jira.adf.text('.'));
+  // A recorded search result gets the proposal block; a report alone keeps the next-sector line.
+  const searched = results.some((x) => x.did === 'search');
+  const proposed = searched ? await proposalAfterResult(projectKey) : { content: [jira.adf.text(nextLine(await mission.getMission(projectKey)))], proposal: null };
+  content.push(...proposed.content);
   await reply(issueKey, ...content);
-  return { handled: true, did: 'confirmed', results };
+  return { handled: true, did: 'confirmed', results, ...(proposed.proposal ? { proposed: proposed.proposal.sectors } : {}) };
 }

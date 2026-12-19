@@ -93,7 +93,11 @@ test("POD 70 on an assignment issue records the search and posts one reply namin
   const rep = replies(site, issueKey);
   assert.equal(rep.length, 1);
   assert.ok(rep[0].includes(`searched at 70% POD`));
-  assert.ok(rep[0].includes(`Next recommended sector: ${after.recommendations[0].sector}`));
+  // The same reply carries the proposal for the next sector; nothing was assigned.
+  assert.ok(rep[0].includes(`Coordinator proposes`), rep[0]);
+  assert.ok(rep[0].includes(`send a team to ${after.recommendations[0].sector}`), rep[0]);
+  assert.ok(rep[0].includes("Proposed only; nothing was assigned."));
+  assert.deepEqual(r.proposed[0], after.recommendations[0].sector);
   assert.ok(!/clear/i.test(rep[0]));
   assert.equal(site.issues.get(issueKey).status, "done");
 });

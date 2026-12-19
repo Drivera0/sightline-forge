@@ -178,8 +178,9 @@ test("Who can go leaves out bot accounts from the Teamwork Graph and from the Ji
   assert.equal(r.source, "teamwork-graph");
   assert.deepEqual(r.people.map((p) => p.accountId), ["u-ann"]);
 
-  // Graph results are filtered by name only: the member query asks for no account type field
-  // (unverified in the schema; an unknown field would fail the whole query), so none is used.
+  // The member query asks for no account type field (unverified in the schema; an unknown field would
+  // fail the whole query). Account types come from one bulk Jira lookup instead; an account Jira does
+  // not return is kept on the name filter.
   let membersQuery = "";
   site.graph = (q, v, op) => {
     if (op === "sightline_userTeams") return page("atlassianUserInTeams", [{ __typename: "AtlassianTeam", id: "ari:t", displayName: "Ground team" }]);
@@ -191,7 +192,11 @@ test("Who can go leaves out bot accounts from the Teamwork Graph and from the Ji
   };
   r = await availableSearchers(site.projectKey, ME);
   assert.doesNotMatch(membersQuery, /accountType/);
-  assert.deepEqual(r.people.map((p) => p.accountId).sort(), ["u-ann", "u-app"], "an app named like a person is not caught by the name filter");
+  assert.deepEqual(r.people.map((p) => p.accountId).sort(), ["u-ann", "u-app"], "an app named like a person, unknown to Jira's lookup, is not caught by the name filter");
+  site.users = { "u-ann": { displayName: "Ann Talbot" }, "u-app": { displayName: "Jira Automation", accountType: "app" } };
+  r = await availableSearchers(site.projectKey, ME);
+  assert.deepEqual(r.people.map((p) => p.accountId), ["u-ann"], "the bulk lookup says u-app is an app, so it is dropped");
+  site.users = {};
 
   site.graph = null;
   site.assignableUsers = [
@@ -202,4 +207,38 @@ test("Who can go leaves out bot accounts from the Teamwork Graph and from the Ji
   r = await availableSearchers(site.projectKey, ME);
   assert.equal(r.source, "jira-fallback");
   assert.deepEqual(r.people.map((p) => p.accountId), ["u-dana"]);
+});
+
+test("graph members are checked with one bulk Jira lookup: an app account with a person-like name is dropped", async () => {
+  const site = fresh();
+  site.graph = twoTeams;
+  // Cy is an app account whose name does not look like a bot; Ana is a person; Jira does not return Ben.
+  site.users = { "acc-a": { displayName: "Ana", accountType: "atlassian" }, "acc-c": { displayName: "Cy", accountType: "app" } };
+  const r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "teamwork-graph");
+  assert.deepEqual(r.people.map((p) => p.accountId).sort(), ["acc-a", "acc-b"], "the app account is dropped; an account Jira did not return is kept");
+  const bulk = site.calls.filter((c) => c.startsWith("GET /rest/api/3/user/bulk?"));
+  assert.equal(bulk.length, 1, "one bulk call");
+  const asked = new URL(bulk[0].slice(4), "https://x").searchParams.getAll("accountId").sort();
+  assert.deepEqual(asked, ["acc-a", "acc-b", "acc-c"]);
+});
+
+test("if the bulk account lookup fails, the graph list keeps the name filter only", async () => {
+  const site = fresh();
+  site.graph = twoTeams;
+  site.failBulk = true;
+  site.users = { "acc-c": { displayName: "Cy", accountType: "app" } };
+  const r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "teamwork-graph");
+  assert.deepEqual(r.people.map((p) => p.accountId).sort(), ["acc-a", "acc-b", "acc-c"]);
+});
+
+test("a graph list that is all app accounts falls back to Jira's assignable users", async () => {
+  const site = fresh();
+  site.graph = twoTeams;
+  site.users = { "acc-a": { accountType: "app" }, "acc-b": { accountType: "app" }, "acc-c": { accountType: "customer" } };
+  site.assignableUsers = [{ accountId: "acc-z", displayName: "Zoe", active: true, accountType: "atlassian" }];
+  const r = await availableSearchers(site.projectKey, ME);
+  assert.equal(r.source, "jira-fallback");
+  assert.deepEqual(r.people.map((p) => p.accountId), ["acc-z"]);
 });
