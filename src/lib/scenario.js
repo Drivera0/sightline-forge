@@ -254,7 +254,10 @@ function distanceToBoxM(box, lat, lon) {
 }
 
 /** Check and normalise what a person typed for a new mission. Throws a readable error. */
-export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rings, category, segments }) {
+/** The longest time since last seen the start form takes: two weeks. */
+export const LAST_SEEN_MAX_H = 336;
+
+export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rings, category, segments, lastSeenHoursAgo }) {
   const n = String(name ?? '').trim();
   if (n.length < 3 || n.length > 80) throw new Error('Give the mission a name of 3 to 80 characters.');
   const la = Number(lat);
@@ -268,6 +271,15 @@ export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rin
   const s = Number(priorScaleM);
   if (!(s >= LIMITS.priorScaleM.min && s <= LIMITS.priorScaleM.max)) {
     throw new Error(`Typical travel distance must be between ${LIMITS.priorScaleM.min} and ${LIMITS.priorScaleM.max} m.`);
+  }
+  // Optional: how long ago the person was last seen. Kept as a time, used only to show how far they
+  // could have walked since (the map's chances do not depend on it).
+  let seenH = null;
+  if (lastSeenHoursAgo != null && String(lastSeenHoursAgo).trim() !== '') {
+    seenH = Number(lastSeenHoursAgo);
+    if (!Number.isFinite(seenH) || seenH < 0 || seenH > LAST_SEEN_MAX_H) {
+      throw new Error(`Hours since last seen must be a number between 0 and ${LAST_SEEN_MAX_H}, or left empty.`);
+    }
   }
   const seg = validateSegments(segments);
   // With segments the map covers the segments, not the search radius, so the rings need only fit
@@ -285,7 +297,7 @@ export function validateMissionInput({ name, lat, lon, radiusM, priorScaleM, rin
       );
     }
   }
-  return { name: n, lat: la, lon: lo, radiusM: r, priorScaleM: s, ...(d ? { rings: d } : {}), ...(cat ? { ringSource: cat.id } : {}), ...(seg ? { segments: seg.segments } : {}) };
+  return { name: n, lat: la, lon: lo, radiusM: r, priorScaleM: s, ...(d ? { rings: d } : {}), ...(cat ? { ringSource: cat.id } : {}), ...(seg ? { segments: seg.segments } : {}), ...(seenH != null ? { lastSeenHoursAgo: seenH } : {}) };
 }
 
 /** Notes about a segments file (what was left out or renamed), for the start form. Never throws. */

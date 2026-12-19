@@ -71,7 +71,7 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
   // Only a failed blocking check stops a start; a check that could not run does not.
   const blocked = pre.result?.ok === false;
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''], category: '', segments: '' });
+  const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''], category: '', segments: '', lastSeenHoursAgo: '' });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const [segFile, setSegFile] = useState(null);
   // A .geojson or .json file read in the browser into the same box as a paste; nothing is uploaded until Start.
@@ -205,6 +205,10 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
               <label>
                 Typical travel distance (m)
                 <input type="text" value={form.priorScaleM} onChange={set('priorScaleM')} disabled={usingRings} />
+              </label>
+              <label title="Optional. The map then shows how far the person could have walked over the terrain since. It does not change the chances.">
+                Last seen (hours ago, optional)
+                <input type="text" inputMode="decimal" value={form.lastSeenHoursAgo} onChange={set('lastSeenHoursAgo')} placeholder="3.5" />
               </label>
             </div>
             <label className="lpb-pick">

@@ -753,6 +753,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     // A real mission's consensus starting chances, if the planners set them: who rated, who set it and when.
     consensus: mission.geo?.consensus ? { planners: mission.geo.consensus.planners, setBy: mission.geo.consensus.setBy, setAt: mission.geo.consensus.setAt } : null,
     // Whether the starting map follows walking time over the terrain (real missions), who set it and when.
+    lastSeenAt: mission.geo?.lastSeenAt ?? null,
     travel: mission.geo?.walk ? { basis: 'walk', setBy: mission.geo.walk.setBy, setAt: mission.geo.walk.setAt } : null,
     areaKm2: mappedAreaKm2(map.grid, map.sectorsPerSide),
     startedAt: mission.startedAt,
@@ -957,6 +958,7 @@ export async function situation(projectKey) {
     ...(s.scn.params?.walk
       ? { startingMap: `The starting map measures distance from the last known point as walking time over the terrain, not in a straight line (set on the mission page at ${s.mission.geo.walk.setAt}). Ground that is slow to reach on foot holds less chance than its straight-line distance would give. This is a model (Tobler's hiking function, off path): it knows nothing of vegetation, water, injury or darkness. It can be switched back to distance under the map.` }
       : {}),
+    ...lastSeenWords(s.mission),
     lastKnownPoint: s.scn.lkp,
     droneSweep: s.scn.waves.length
       ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown${s.awaitingIssue ? `; issue being created for ${s.awaitingIssue} new detection${s.awaitingIssue === 1 ? '' : 's'}` : ''}`
@@ -1500,7 +1502,10 @@ export async function startLive(projectKey, accountId, input) {
   const valid = validateMissionInput(input);
   // The grid layout is stored with the mission, so a later change of the default never moves the
   // sectors of a mission already running.
-  const geo = valid.segments ? valid : { ...valid, sectorsPerSide: LIMITS.sectorsPerSide };
+  const { lastSeenHoursAgo, ...rest } = valid;
+  const geo = rest.segments ? rest : { ...rest, sectorsPerSide: LIMITS.sectorsPerSide };
+  // Stored as a time, so "how long missing" keeps counting while the mission runs.
+  if (lastSeenHoursAgo != null) geo.lastSeenAt = new Date(Date.now() - lastSeenHoursAgo * 3600e3).toISOString();
   // Segments from CalTopo or SARTopo: build the map once now, so a file that cannot be mapped is
   // refused here rather than on the first read.
   if (geo.segments) buildScenario(geo);
@@ -1538,6 +1543,30 @@ export async function setConsensus(projectKey, accountId, input) {
  * with the mission. Like a consensus, it can be changed at any time before the person is found: the map
  * is recomputed from the new starting map with every search, photo answer and report so far applied.
  */
+/**
+ * How long ago the person was last seen, for the agent; and, when the page has sent walking times over
+ * the terrain, how much of the map could have been walked to in that time. An upper bound on walking:
+ * it says where a person on foot cannot yet be, never where they are.
+ */
+function lastSeenWords(mission, now = Date.now()) {
+  const at = mission?.geo?.lastSeenAt;
+  if (!at || mission.found) return {};
+  const min = Math.max(0, Math.round((now - Date.parse(at)) / 60000));
+  const h = Math.floor(min / 60);
+  const ago = h ? `${h} h ${min % 60} min` : `${min} min`;
+  const tenths = mission.geo?.walk?.tenths;
+  let reach = '';
+  if (Array.isArray(tenths) && tenths.length) {
+    const inside = tenths.filter((t) => t != null && t >= 0 && t / 10 <= min).length;
+    const pct = Math.round((inside / tenths.length) * 100);
+    reach =
+      pct >= 100
+        ? ' On foot over this terrain, all of the map is within reach in that time.'
+        : ` On foot over this terrain, about ${pct}% of the map is within reach in that time; the rest is further than a walk of ${ago}. That is a limit on walking, not where the person is.`;
+  }
+  return { lastSeen: `Last seen ${ago} ago (entered when the mission started).${reach}` };
+}
+
 export async function setTravelBasis(projectKey, accountId, input) {
   const { mission } = await load(projectKey);
   if (!mission) throw new Error('No mission is running in this project.');

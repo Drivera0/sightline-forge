@@ -153,3 +153,46 @@ test("walking time works on a CalTopo segment mission", async () => {
   assert.ok(Math.abs(total(after) - total(before)) < 1e-6, "the same total over the segments");
   assert.ok(after.sectors.some((s, i) => Math.abs(s.poa - before.sectors[i].poa) > 0.01), "the shares moved");
 });
+
+test("last seen: the start form's hours become a stored time, the agent is told, and it never moves the map", async () => {
+  const { install } = await import("./helpers/fake-forge.js");
+  const mission = await import("../src/backend/mission.js");
+  const { validateMissionInput } = await import("../src/lib/scenario.js");
+  const base = { name: "Overdue hiker", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 };
+  assert.throws(() => validateMissionInput({ ...base, lastSeenHoursAgo: "-1" }), /between 0 and 336/);
+  assert.throws(() => validateMissionInput({ ...base, lastSeenHoursAgo: "soon" }), /between 0 and 336/);
+  assert.equal(validateMissionInput({ ...base, lastSeenHoursAgo: "" }).lastSeenHoursAgo, undefined);
+  install("LS1");
+  await mission.startLive("LS1", "u1", base);
+  const plain = await mission.getMission("LS1");
+  assert.equal(plain.lastSeenAt, null);
+  assert.equal((await mission.situation("LS1")).lastSeen, undefined);
+  install("LS2");
+  await mission.startLive("LS2", "u1", { ...base, lastSeenHoursAgo: "3.5" });
+  const m = await mission.getMission("LS2");
+  const ago = (Date.now() - Date.parse(m.lastSeenAt)) / 3600e3;
+  assert.ok(Math.abs(ago - 3.5) < 0.01);
+  // The chances are the same with and without it.
+  assert.deepEqual(m.sectors.map((s) => s.poa), plain.sectors.map((s) => s.poa));
+  const sit = await mission.situation("LS2");
+  assert.match(sit.lastSeen, /^Last seen 3 h 30 min ago/);
+  assert.doesNotMatch(sit.lastSeen, /within reach/);
+  // With walking times from the page, the agent can also say how much of the map is within a walk.
+  const cells = m.map.grid.rows * m.map.grid.cols;
+  const far = Array.from({ length: cells }, (_, k) => (k % 2 ? 60 : 600));
+  await mission.setTravelBasis("LS2", "u1", { minutes: far });
+  assert.match((await mission.situation("LS2")).lastSeen, /about 50% of the map is within reach.*limit on walking, not where the person is/);
+});
+
+test("walkReach: the outline holds the cells within the time, and is not drawn when all or none are", async () => {
+  const { walkReach } = await import("../src/lib/terrain.js");
+  const size = 32;
+  const minutes = new Float64Array(size * size);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) minutes[j * size + i] = Math.hypot(i - 16, j - 16) * 5;
+  const mid = walkReach({ minutes }, size, 40);
+  assert.ok(mid.share > 0.15 && mid.share < 0.25, String(mid.share));
+  assert.ok(mid.lines.length >= 1);
+  assert.equal(walkReach({ minutes }, size, 1000).lines.length, 0);
+  assert.equal(walkReach({ minutes }, size, 1000).share, 1);
+  assert.equal(walkReach({ minutes }, size, 0).lines.length, 0);
+});

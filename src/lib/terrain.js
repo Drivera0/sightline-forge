@@ -337,6 +337,24 @@ export function walkOutlines(terrain, fx, fy) {
   return { minutes, levels };
 }
 
+/**
+ * The edge of the ground that can be walked to within `limit` minutes of the start, from walkOutlines'
+ * field: `lines` in map fractions and `share`, the part of the map inside. No lines when all of the
+ * map, or almost none of it, is inside. An upper bound on walking, never a statement of where anyone is.
+ */
+export function walkReach({ minutes }, size, limit) {
+  if (!(limit > 0)) return { share: 0, lines: [] };
+  let inside = 0;
+  for (let k = 0; k < minutes.length; k++) if (minutes[k] <= limit) inside++;
+  const share = inside / minutes.length;
+  if (share >= 0.995 || share <= 0.005) return { share, lines: [] };
+  const field = blur(Float64Array.from(minutes, (v) => Math.min(v, limit * 2)), size, size);
+  const lines = joinLines(isoLines(field, size, size, limit, { open: true }))
+    .filter((l) => pathLength(l) >= 0.08)
+    .map((l) => roundCorners(l, 2));
+  return { share, lines };
+}
+
 /** Minutes on foot to map fractions (fx, fy), from walkOutlines' field; null where no route is known. */
 export function walkMinutesAt({ minutes }, size, fx, fy) {
   const i = Math.min(size - 1, Math.max(0, Math.floor(fx * size)));

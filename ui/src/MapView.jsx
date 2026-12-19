@@ -13,7 +13,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { pct, coord, toXY, toLatLon, sectorAt, sectorBox, decisionInfo, DECISION_VAR, teamWords, sectorFeatureWords, segmentShapes, segmentAt, shortName } from './format.js';
 import { animate } from './motion.js';
 import { upsample, chanceContours } from '../../src/lib/contours.js';
-import { elevationAt, pathLength, walkOutlines, walkMinutesAt, walkWords } from '../../src/lib/terrain.js';
+import { elevationAt, pathLength, walkOutlines, walkMinutesAt, walkReach, walkWords } from '../../src/lib/terrain.js';
 import { useTerrain, paintShade } from './terrain.js';
 
 /** Pixels per cell on the heat canvas: the cell grid is resampled smoothly to about 320 px a side. */
@@ -120,6 +120,7 @@ export default function MapView({
   drained = null, // sector whose team result just landed: its badge is the one to notice
   ringMode = 'distance', // 'distance': rings in metres round the last known point; 'walk': walking-time outlines
   onWalkReady = null, // given the walking minutes to each map cell once the terrain is loaded (null before)
+  onReach = null, // given { minutes, share, drawn } for the walked-since-last-seen outline, or null
 }) {
   // n: sectors per side of a grid mission; null for a mission started from segments (see `shapes`).
   const { grid, sectorsPerSide: n, p, missed, basemap } = data.map;
@@ -327,6 +328,24 @@ export default function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cellMinutes]);
   const walkOn = ringMode === 'walk' && walkReady;
+  // How far the person could have walked since they were last seen (a real mission that was given the
+  // time): an outline that grows each minute. A limit on walking, drawn on either ring setting.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const seenAt = data.lastSeenAt && !data.found ? Date.parse(data.lastSeenAt) : null;
+  useEffect(() => {
+    if (!seenAt) return undefined;
+    const t = setInterval(() => setNowMs(Date.now()), 60000);
+    return () => clearInterval(t);
+  }, [seenAt]);
+  const missingMin = seenAt ? Math.max(0, Math.round((nowMs - seenAt) / 60000)) : null;
+  const reach = useMemo(
+    () => (missingMin != null && walk?.minutes && terrain ? walkReach(walk, terrain.size, missingMin) : null),
+    [walk, terrain, missingMin],
+  );
+  useEffect(() => {
+    onReach?.(reach && missingMin != null ? { minutes: missingMin, share: reach.share, drawn: reach.lines.length > 0 } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reach?.share, reach?.lines.length, missingMin]);
   const lines = shapes ? [] : Array.from({ length: n + 1 }, (_, k) => (k / n) * 1000);
   const hovered = tip?.kind === 'sector' ? tip.sector : hoverSector;
   const src = basemap && BASEMAPS[basemap]?.[mode];
@@ -452,6 +471,9 @@ export default function MapView({
           </g>
         )}
         <g className="map-furniture" aria-hidden="true">
+          {reach?.lines.map((l, k) => (
+            <path key={`reach${k}`} className="ring reach" d={'M' + l.map(([x, y]) => `${(x * 1000).toFixed(1)},${(y * 1000).toFixed(1)}`).join('L')} />
+          ))}
           {walkOn &&
             walk.levels.map((lv) => {
               const longest = lv.lines.reduce((a, b) => (pathLength(b) > pathLength(a) ? b : a));

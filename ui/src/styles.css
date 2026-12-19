@@ -4641,6 +4641,21 @@ html[data-color-mode='dark'] .map-wrap svg.topo text.topo-label {
   stroke-dasharray: 9 5;
   stroke-linecap: round;
 }
+.map-furniture .ring.reach {
+  stroke: var(--reach, #5fd0c4);
+  stroke-opacity: 0.95;
+  stroke-width: 2.6;
+  stroke-dasharray: 2 7;
+  stroke-linecap: round;
+  fill: none;
+}
+.legend-reach i {
+  display: inline-block;
+  width: 26px;
+  border-top: 3px dotted var(--reach, #5fd0c4);
+  vertical-align: middle;
+  margin-right: 6px;
+}
 .map-wrap svg text.ring-label.walk {
   fill: var(--walk);
   fill-opacity: 1;

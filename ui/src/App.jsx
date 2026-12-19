@@ -140,6 +140,7 @@ export default function App() {
   const [layer, setLayer] = useState('probability');
   const [liveOn, setLiveOn] = useState(false); // live updates subscribed (else the 10 second poll alone)
   const [ringMode, setRingMode] = useState('distance'); // rings round the last known point: metres or walking time
+  const [reach, setReach] = useState(null); // the walked-since-last-seen outline: { minutes, share, drawn }
   const [walkReady, setWalkReady] = useState(null); // walking minutes to each map cell, once the terrain is loaded
   const [selSector, setSelSector] = useState(null);
   const [hoverSector, setHoverSector] = useState(null);
@@ -950,6 +951,7 @@ export default function App() {
               drained={callout?.sector ?? null}
               ringMode={ringMode}
               onWalkReady={setWalkReady}
+              onReach={setReach}
             />
             <div className="map-foot">
               {layer === 'probability' ? (
@@ -964,6 +966,16 @@ export default function App() {
               ) : (
                 <span className="ramp">
                   not searched <i style={{ background: 'linear-gradient(90deg, transparent, var(--searched))' }} /> searched thoroughly
+                </span>
+              )}
+              {reach && (
+                <span className="legend-reach" title="How far a person could walk over this terrain in the time since they were last seen. A limit on walking, not where they are. It does not change the chances.">
+                  <i />
+                  {(() => {
+                    const ago = reach.minutes >= 60 ? `${Math.floor(reach.minutes / 60)} h ${reach.minutes % 60} min` : `${reach.minutes} min`;
+                    if (reach.drawn) return `furthest on foot since last seen ${ago} ago (${Math.round(reach.share * 100)}% of the map)`;
+                    return reach.share >= 0.995 ? `all of the map is within a walk since last seen ${ago} ago` : `last seen ${ago} ago: still close to the last known point on foot`;
+                  })()}
                 </span>
               )}
               {walkReady && (
