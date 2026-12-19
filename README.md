@@ -5,65 +5,86 @@ issues, every decision is logged on the issue it changed, and a probability map 
 most likely is and how thoroughly each sector has been searched. A Rovo agent, the Search Coordinator,
 reads the live mission and proposes where to send teams; a person approves before anything is written.
 
-Sightline never declares an area empty. It reports how well each area was searched (probability of
+Sightline never says nobody is in an area. It reports how well each area was searched (probability of
 detection, POD), because a sector searched once at 60% still holds the person 40% of the time.
 
 Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonus: Best Agents.
 
 ## Judge quick start (about 10 minutes)
 
-**Needs:** a Jira site where you can install apps, and any project where you can create and delete
-issues. Rovo is needed only for step 10; every agent action also has a button on the page.
+Requires a site with Rovo enabled for the agent steps; everything else works without Rovo.
 
-1. **Install** with the installation link in the Devpost entry and pick your site.
-2. **Open the page.** Open any project and choose **Sightline mission** in the project's tab bar. If it
-   is not visible, look under **More**. If Jira asks you to allow access, allow it: the app checks your
-   own project permissions before every action. Open this page once before using the Rovo agent: that one-time allow is what lets the agent act for you.
-3. Click **Start the training mission**.
-   - Expect: a "Drone sweep in progress" bar, and 36 detections arriving as Jira issues in 6 waves within
-     about a minute. The waves are timed from the server clock. If you close the page, the waves that
-     fell due are released the next time someone who can create issues opens the page, or by the
-     hourly scheduled job. Rovo's reads and the issue panel do not release waves. Rovo or a second
-     person sees the same detections. Each issue has its photo crop attached and the label `sightline-training`. You do
-     not have to wait for the sweep to finish. No real person is missing.
-4. **Review a detection.** The **Review** card shows the first item in the queue. Answer **Person**,
-   **Not a person** or **Unsure**, or press **P**, **N** or **U** (click inside the page first so it has
-   the keyboard). **J** and **K** move to the next and previous item; **?** lists the shortcuts.
-   - Expect: the queue moves on, a comment with who decided appears on that issue, the issue moves in
-     its workflow, and a "Map updated" message says how the top sector's chance changed.
-5. **Assign a team.** Click a sector on the **Search map** (or **Show on map** in the **Where to search
-   next** card). The panel under the map shows the sector's numbers. Click **Assign a team**.
-   - Expect: a Jira issue "Search sector B2" (with your sector), assigned to you, moved to in progress
-     and linked to the detections in that sector that still need review.
-6. **Record how thoroughly they searched.** The same panel under the map now asks "Team back? How
-   thoroughly did they search:". Click **70%**.
-   - Expect: that sector's "Searched so far" rises, its chance falls, the other sectors rise, the
-     recommendation changes and the assignment issue moves to done. For a few seconds, **Where to
-     search next** shows "Nobody found in B2 at 70%: B2 now ..., next best ...".
-   - Optional, instead of clicking 70% straight away: click **From spacing…** and enter a track spacing
-     of 20 and a sweep width of 25. The panel shows "Coverage 1.25 → POD 71%". Then click **70%**. The
-     map uses the lower of the team's estimate and the coverage POD, and the sector panel says "Team
-     estimate 70% · coverage says 71% (sweep 25 m, spacing 20 m) · map uses 70%".
-7. **Plan several teams.** In **Where to search next**, open **Plan several teams**, pick **3**, click
-   **Plan 3 teams**, read the plan, then click **Assign all 3**.
-   - Expect: three assignment issues, one per sector, and a running chance of a find for the plan.
-8. **Mark the person found.** Click **Person found**, choose the detection or the sector, and click
-   **Mark person found**.
-   - Expect: a "Person found in sector ..." banner with the time from mission start, teams sent and
-     search effort at the time. The mission clock next to the name stops at "Found after ...". The
-     search is over: no more teams can be assigned. If teams were still out, the banner offers
-     **Recall N teams**: it comments on each open assignment and moves it to done, with no search
-     result recorded.
-9. Click **Write after-action report** on the banner. A link to the new Jira issue appears.
-10. **Ask the agent.** Open Rovo chat, choose **Search Coordinator**, and ask "What's the situation?" or
-    "Which detections still need review?". While a search is still open (before step 8, or in a new
-    mission) also try "Where should we send the next team?" and "I have three teams. Where should they
-    go?". Rovo asks you to approve before the agent creates or changes anything. On a site with Rovo,
-    **Ask the Coordinator: what needs doing now?** in **Where to search next** opens the agent with that
-    question already written.
-11. **Clean up.** Open **More** at the top, click **Reset mission**, then **Delete and reset**. This
-    deletes every issue the training mission created (detections, reports, assignments and after-action
-    reports all carry the label `sightline-training`) and its stored state.
+You need a Jira site where you can install apps, and any project where you can create and delete
+issues. Every number below is checked by `test/demo-replay.test.js`, which runs these steps against an
+in-memory Jira; a number that can vary is written "e.g.". Wording in quotation marks is what the page
+shows. Optional steps come last in their step and change no number a later step expects. Review only
+D-22 until step 8: the numbers in steps 4, 5 and 8 assume it.
+
+1. **Install and start.** Install with the installation link in the Devpost entry and pick your site.
+   Open any project and choose **Sightline mission** in the project's tab bar (or under **More**). If
+   Jira asks you to allow access, allow it; do this once before using the Rovo agent too. Click **Start
+   the training mission**.
+   - Expect: a "Drone sweep in progress" bar, then 36 detections arriving as Jira issues in 6 waves
+     within about a minute, each labelled `sightline-training`, on a map of 16 sectors. No real person
+     is missing.
+2. **Review one detection.** Wait until the sweep bar is gone. The top item in **Review** is D-22, at
+   82% detector confidence. Click **Person** (or click inside the page, then press **P**).
+   - Expect: "Training check: D-22 is a labelled person in the dataset. Your call matches." The
+     **Review** chip reads "Score 1/1". Click it: the **Training score** tab of **Insights** shows "1 of
+     1 correct", with reference marks at 59% precision and 68% recall. The issue has a comment with
+     your name.
+3. **A search that finds nobody.** In **Where to search next**, the top sector is D-22's sector. Click
+   **Assign a team to** that sector. Click the same sector on the **Search map**; under "Team back? How
+   thoroughly did they search:" click **70%**.
+   - Expect: that sector's chance drops, every other sector's chance rises, and the recommendation moves
+     to a different sector. For a few seconds **Where to search next** shows "Nobody found in ... at
+     70%: ...". The assignment issue moves to done and its comment says the map moved probability to
+     other sectors.
+   - Optional, before clicking 70%: click **From spacing…**, enter spacing 20 and sweep width 25. The
+     panel shows "Coverage 1.25 → POD 71%". Then click **70%**: the map uses the lower figure, 70%, so
+     nothing later changes.
+4. **Plan three teams.** In **Where to search next**, open **Plan several teams**, keep **3**, click
+   **Plan 3 teams**, then **Assign all 3**.
+   - Expect: B2, B3 and C2, each with a higher running chance than the one before, at 60% team POD.
+     Three "Search sector" issues, assigned to you and in progress.
+5. **Ask the agent (Rovo).** Open Rovo chat, choose **Search Coordinator**, ask "What's the
+   situation?".
+   - Expect: 36 detections, 35 waiting for review, 3 open assignments, and the recommended sector with
+     its numbers (POA, POD so far, and a team's chance of a find).
+   Then type "Team 2 is back from B3, searched at 50%" and confirm Rovo's approval card.
+   - Expect: nothing is written before you confirm. Then B3's assignment issue moves to done and B3's
+     chance drops; the mission page shows the change within about 10 seconds.
+   - Without Rovo: click B3 on the map, then **50%**. Same result.
+6. **Report from the field by comment.** Open the "Search sector B2" issue (in the browser or the Jira
+   mobile app) and add the comment `POD 70`.
+   - Expect, usually within a minute: one comment starting "Sightline reply:" that says B2 was searched
+     at 70% POD, gives B2's chance before and now, and names the next sector. The issue moves to done.
+     `POD 70 spacing 20 sweep 25` also works and adds the line "Team estimate 70% · coverage says 71.3%
+     (sweep 25 m, spacing 20 m) · map uses 70%".
+7. **Optional, on C2 only.** Either or both:
+   - Comment in plain words on the "Search sector C2" issue, for example "back from C2, covered it
+     pretty well, maybe 70 percent". Expect a reply starting "Sightline read this as:" that records
+     nothing yet, then reply `confirm` to record it. This uses Forge LLMs; if the app's LLM quota is
+     used up the comment gets no answer, and the commands in step 6 always work. Not yet checked live.
+   - On the project board, drag the C2 card to Done. Within about a minute the page's status line shows
+     "(1 back, result needed)" and **Needs you now** asks for that team's POD. The map does not move
+     until a POD is recorded.
+8. **Person found and the report.** Click **Person found**, choose D-22, click **Mark person found**.
+   Then click **Write after-action report** on the banner and open the issue it links to.
+   - Expect: a banner "Person found in sector ..." with the time from mission start. The clock next to
+     the mission name stops at "Found after ...". No more teams can be assigned. If C2's team is still
+     out, the banner offers e.g. **Recall 1 team**.
+   - The report has eight sections: Outcome, Summary, Sectors, Confirmed sightings and credible leads,
+     Training score: the review against the dataset labels, Decision log, Agent accountability, Method
+     and limits. The sector table has a row for each of the 16 sectors. It says "Drone sweep: 6 of 6
+     waves flown." and "Correct decisions" 1 of 1. Every log entry has a name and a time.
+9. **Clean up.** Open **More** at the top, click **Reset mission**, then **Delete and reset**. Every
+   `sightline-training` issue is deleted, with the mission's stored state.
+
+The same test checks the simulation numbers in "Does the recommendation help?" below: 5, 7 and 11 teams
+to reach a 50% chance when the person stayed close, and 15, 15 and 15 with a flat starting map.
+
+If something looks stuck, reload the page. If the sweep pauses, the page shows a **Resume sweep** button.
 
 Also on the page:
 
@@ -86,8 +107,7 @@ click **Start real mission**. Sightline builds a 40 × 40 cell map in 16 sectors
 missions are labelled `sightline-mission`. **More** then offers **End mission**: it keeps every issue
 as the record and removes the map, and only the person who started the mission can use it.
 
-**If something looks stuck:** reload the page. If the sweep pauses, the page shows a **Resume sweep**
-button. The panel on an issue from an ended mission says so instead of showing stale numbers.
+The panel on an issue from an ended mission says so instead of showing stale numbers.
 
 ## Why this exists
 
@@ -124,7 +144,7 @@ British Columbia is the motivating example; it is not a partner and has not used
 | GeoJSON in as well as out | In **Import detections**, paste or choose a GeoJSON export from CalTopo, SARTopo or a GIS tool. Markers with a confidence become detections to review, other markers become clue reports, and tracks and areas stay in the map tool (up to 50 points at a time). |
 | Field reports from the Jira mobile app | Forge panels do not show in the Jira mobile app, but comments do. A team comments on its assignment issue with "POD 70" (or "searched 70%"), "spacing 20 sweep 25", "POD 70 spacing 20 sweep 25" (both; the map uses the lower), "clue 49.3712,-122.9441 glove by the creek" or "sighting 49.37 -122.94 what was seen"; on other issues the line starts with "sightline" or "#sl". Sightline records the search or files the report as that person and answers with one comment, the only comment it adds for that field report: how the sector's chance moved and the next recommended sector. A POD other than 30, 50, 70 or 90 gets help, never a rounded value. Only someone who may change the mission (Create issues and Transition issues in the project) can record a result; anyone else gets a reply that nothing was recorded. A comment on an issue from an earlier mission in the project is refused the same way. Ordinary comments that do not start with a command are left alone. A comment delivered twice is recorded once, and comments written by apps, Sightline's own included, are ignored. |
 | Field reports in plain words | A comment on an open assignment issue with no command, such as "back from B2, covered it pretty well, maybe 70 percent, found a glove at 49.371 -122.944", is read by a language model (Claude, through the Forge LLMs `llm` module; the cheapest Haiku model the site offers). Sightline records nothing yet. It replies "Sightline read this as: ... Reply "confirm" to record it, or correct it with a command like POD 70." A reply of "confirm" from someone who may change the mission records it through the same paths as the commands. A POD, spacing or coordinate that is not written in the comment is dropped, so the model cannot add a number. A POD other than 30, 50, 70 or 90 is not read as a POD. A comment never marks the person found; the reply points to **Person found** instead. The model is only asked when the comment looks like a report, the author may change the mission and the issue belongs to the mission running now, at most once a minute per issue. A reading expires after 6 hours. If the model fails, times out or is out of quota, the comment is left alone, as before. |
-| Reusable search-theory skill and Automation actions | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows: POA, POD and POS, POD from track spacing and sweep width, and never calling an area clear. **What needs doing now** and **Situation** are also offered as Jira Automation actions. |
+| Reusable search-theory skill and Automation actions | A `rovo:skill` (skills/search-theory/SKILL.md) teaches any Rovo agent the rules this app follows: POA, POD and POS, POD from track spacing and sweep width, and reporting how well an area was searched, never a verdict that nobody is there. **What needs doing now** and **Situation** are also offered as Jira Automation actions. |
 | Who can go | **Who can go**, a fold in **Where to search next**, and the agent's **get-available-searchers** list the people the search manager could send, with how many open Sightline assignments each has. The list comes from the user's Atlassian teams in the Teamwork Graph; when the graph is not available it comes from Jira's assignable users, and the fold says which. App accounts and accounts named as bots (such as "Automation bot") are left out. The counts reload by themselves after assignments change. The agent can give an assignment to a named person from this list. It never says someone is free or on shift. |
 | Handover | **Handover**, in the **More** menu, shows the next search manager what happened in the last 2, 6, 12 or 24 hours, which sectors moved and by how much, which teams are still out, and what waits for review. |
 | Export map | **Export map**, in the **More** menu, gives the mission as GeoJSON: every sector as a polygon with its POA, POD so far and assignment issue, the last known point, detections and reports, and where the person was found. It loads into CalTopo, SARTopo or any GIS tool, so the numbers sit next to the team's own map. Built in the page; nothing is sent anywhere. |
@@ -188,7 +208,7 @@ The actions that change something are declared with the `CREATE` or `UPDATE` ver
 person to approve each one. Every action checks first, as the signed-in user, that they can browse the
 project (and create issues, for the actions that change something), because the agent's inputs come
 from a language model. The agent's prompt tells it to use the actions and never invent numbers, to give
-its reasons, to propose and wait for approval, and never to call an area empty. What the agent did is
+its reasons, to propose and wait for approval, and never to say that nobody is in an area. What the agent did is
 marked on the issue: "through the Rovo agent" on a decision, and "approved the Rovo agent's proposal"
 on an assignment. The decision log marks it "(through the Rovo agent)".
 
@@ -246,7 +266,7 @@ looks at a cell combine as 1 minus the product of their misses. Two rules keep t
 
 When a sector is searched again, its earlier searches stay on the map and in the decision log. Updates
 commute, so the order decisions arrive in does not change the map. A cell never reaches zero, which is
-why Sightline reports cumulative POD per sector instead of calling it empty.
+why Sightline reports cumulative POD per sector instead of saying nobody is there.
 
 ## Testing
 
@@ -326,7 +346,7 @@ mission page (status line, **More**, **Needs you now**, **Mission record** and *
   A real mission in this app works from field reports, team searches and detections imported from any
   detector's output (CSV or JSON).
 - A dismissed photo detection credits the cells around it at a review POD of 0.9: a person looked closely
-  at that crop and saw nobody. That is an assumption about a careful reviewer on a clear photo; under
+  at that crop and saw nobody. That is an assumption about a careful reviewer on a sharp photo; under
   trees or in poor light a real review is worth less, and the setting should be lower.
 - The app makes no outside network requests. The manifest declares no external addresses.
 - Plain-words field reports depend on Forge LLMs being available on the site. A language model can
