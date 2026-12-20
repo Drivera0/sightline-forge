@@ -4159,6 +4159,21 @@ async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
           ),
         ),
     ...(briefingRows(mission).length ? [ADF.heading(2, 'Team briefing notes'), jira.adf.p(jira.adf.text('As they stood when this report was written. Every change is in the decision log.')), ADF.table(['Field', 'Value'], briefingRows(mission))] : []),
+    // Each operational period with when it started and what it set out to do; searches recorded in it.
+    ...((mission.periods ?? []).length
+      ? [
+          ADF.heading(2, 'Operational periods'),
+          ADF.table(
+            ['Period', 'Started', 'Objectives', 'Searches recorded'],
+            [{ at: mission.startedAt, objectives: '' }, ...mission.periods].map((p, i, all) => {
+              const from = Date.parse(p.at);
+              const to = all[i + 1] ? Date.parse(all[i + 1].at) : Infinity;
+              const n = Object.values(assignments).reduce((sum, a) => sum + searchesOf(a).filter((x) => Date.parse(x.searchedAt ?? 0) >= from && Date.parse(x.searchedAt ?? 0) < to).length, 0);
+              return [String(i + 1), stamp(p.at), p.objectives || 'none recorded', String(n)];
+            }),
+          ),
+        ]
+      : []),
     ADF.heading(2, 'Summary'),
     ADF.bullets([
       [

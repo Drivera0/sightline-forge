@@ -824,3 +824,26 @@ test("a new operational period is numbered, logged, goes on the briefing, and on
   await mission.markFound(P, { sector: "B2" }, "u1");
   await assert.rejects(mission.startPeriod(P, "u1", {}), /has been found/);
 });
+
+test("the after-action report lists each operational period with its objectives and the searches recorded in it", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a1 = await mission.createAssignment(P, "B2", "u1");
+  await mission.completeAssignment(P, a1.issueKey, 0.5, "u1");
+  await new Promise((r) => setTimeout(r, 5));
+  await mission.startPeriod(P, "u1", { objectives: "Re-search the basin with a dog team" });
+  await new Promise((r) => setTimeout(r, 5));
+  for (const sec of ["C3", "B3"]) {
+    const a = await mission.createAssignment(P, sec, "u1");
+    await mission.completeAssignment(P, a.issueKey, 0.7, "u1");
+  }
+  const { issueKey } = await mission.createAfterActionReport(P, "u1");
+  const desc = JSON.stringify(site.issues.get(issueKey).description);
+  assert.match(desc, /Operational periods/);
+  assert.match(desc, /Re-search the basin with a dog team/);
+  const cells = [...desc.matchAll(/"text":"([^"]*)"/g)].map((x) => x[1]);
+  const at = cells.indexOf("Re-search the basin with a dog team");
+  assert.equal(cells[at + 1], "2", "two searches were recorded in period 2");
+  const first = cells.indexOf("none recorded");
+  assert.equal(cells[first + 1], "1", "one search was recorded in period 1");
+});
