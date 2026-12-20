@@ -68,6 +68,7 @@ const BASE_PAYLOADS = (P) => ({
   writeAfterActionReport: { projectKey: P },
   recallTeams: { projectKey: P },
   addTask: { projectKey: P, kind: "route", what: "Creek trail to the falls" },
+  endTask: { projectKey: P, task: "T-01" },
   stressTest: { projectKey: P },
   checkPlan: { projectKey: P },
 });
@@ -265,7 +266,7 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions } = manifestActions();
-  assert.equal(agentActions.length, 21);
+  assert.equal(agentActions.length, 22);
   // No outside MCP server: writes reach Jira only through Rovo's approval card or the app's buttons.
   assert.doesNotMatch(readFileSync(new URL("../manifest.yml", import.meta.url), "utf8"), /rovo:mcp|automation:actionProvider/);
   assert.deepEqual(Object.keys(actions).sort(), [...agentActions].sort(), "every action module is on the agent");
@@ -447,4 +448,12 @@ test("Send Team 3 up the creek trail -> add-task creates a logged task marked as
   assert.deepEqual(m.sectors.map((x) => x.poa), before.sectors.map((x) => x.poa));
   assert.ok(m.events.some((e) => /^Route task T-01 started: Creek trail to the falls \(Team 3\) \(.*Rovo/.test(e.what)), JSON.stringify(m.events.map((e) => e.what)));
   assert.match((await rovo.addTask({ projectKey: P, kind: "patrol", what: "Ridge" }, CTX)).error, /Task type must be one of/);
+  // The open task is in get-situation, so the agent can name it; end-task closes it with the result.
+  assert.deepEqual((await rovo.getSituation({ projectKey: P }, CTX)).openTasks.map((t) => t.id), ["T-01"]);
+  const e = await rovo.endTask({ projectKey: P, task: "T-01", result: "Nothing seen" }, CTX);
+  assert.equal(e.ended, true);
+  assert.match((await rovo.endTask({ projectKey: P, task: "T-01" }, CTX)).error, /already ended/);
+  const after = await mission.getMission(P);
+  assert.ok(after.events.some((x) => /^Route task T-01 ended: Nothing seen \(.*Rovo/.test(x.what)));
+  assert.deepEqual((await rovo.getSituation({ projectKey: P }, CTX)).openTasks, []);
 });

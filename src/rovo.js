@@ -403,6 +403,15 @@ const addTaskVia = (via) =>
   { write: true, name: 'add-task' },
 );
 
+const endTaskVia = (via) =>
+  action(
+  async ({ payload, projectKey, accountId }) => {
+    const r = await mission.closeTask(projectKey, payload.task, payload.result, accountId, via);
+    return { ended: true, ...r, message: `Ended task ${r.id} (${r.issueKey}): ${r.what}. No search credit was given on the map. Any clue the team found should be filed with report-sighting.` };
+  },
+  { write: true, name: 'end-task' },
+);
+
 const writeAfterActionReportVia = (via) =>
   action(
   async ({ projectKey, accountId }) => {
@@ -424,6 +433,7 @@ export const markPersonFound = markPersonFoundVia('rovo');
 export const reportSighting = reportSightingVia('rovo');
 export const recallTeams = recallTeamsVia('rovo');
 export const addTask = addTaskVia('rovo');
+export const endTask = endTaskVia('rovo');
 export const writeAfterActionReport = writeAfterActionReportVia('rovo');
 
 export { action };

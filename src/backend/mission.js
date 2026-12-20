@@ -633,7 +633,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     ]),
     ...(mission.tasks ?? []).flatMap((t) => [
       { at: t.createdAt, by: t.createdBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} started: ${t.what}${t.team ? ` (${t.team})` : ''}${channelNote(t.via)}`, issueKey: t.issueKey },
-      ...(t.closedAt ? [{ at: t.closedAt, by: t.closedBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} ended${t.result ? `: ${t.result}` : ''}`, issueKey: t.issueKey }] : []),
+      ...(t.closedAt ? [{ at: t.closedAt, by: t.closedBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} ended${t.result ? `: ${t.result}` : ''}${channelNote(t.closedVia)}`, issueKey: t.issueKey }] : []),
     ]),
     ...(mission.reopenLog ?? []).flatMap((r) => [
       { at: r.foundAt, by: null, what: `Person reported found in sector ${r.sector} (later withdrawn)`, issueKey: null },
@@ -1081,6 +1081,8 @@ export async function situation(projectKey) {
     started: true,
     mission: s.mission.name ?? s.scn.name,
     kind: s.scn.kind,
+    // Route and containment tasks still open. They give no search credit on the map.
+    openTasks: openTasksOf(s.mission).map((t) => ({ id: t.id, type: t.kind, what: t.what, team: t.team ?? null, issueKey: t.issueKey })),
     note:
       s.scn.kind === 'training'
         ? 'Training mission: real aerial test photos on a simulated flight path. No real person is missing.'
@@ -2671,7 +2673,7 @@ export async function createTask(projectKey, input, accountId, via) {
 }
 
 /** End a route or containment task with what the team reported. Gives no search credit. */
-export async function closeTask(projectKey, id, result, accountId) {
+export async function closeTask(projectKey, id, result, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission || mission.resetting) throw new Error(NO_MISSION);
   const ref = String(id ?? '').trim().toUpperCase();
@@ -2685,7 +2687,7 @@ export async function closeTask(projectKey, id, result, accountId) {
     if (!t) return {};
     if (t.closedAt) return (already = true), {};
     task = t;
-    return { mission: { ...latest, tasks: latest.tasks.map((x) => (x.id === ref ? { ...x, closedAt: at, closedBy: accountId ?? null, ...(text ? { result: text } : {}) } : x)) } };
+    return { mission: { ...latest, tasks: latest.tasks.map((x) => (x.id === ref ? { ...x, closedAt: at, closedBy: accountId ?? null, ...(text ? { result: text } : {}), ...(via ? { closedVia: via } : {}) } : x)) } };
   });
   if (!w.current) throw new Error(NO_MISSION);
   if (already) throw new Error(`Task ${ref} has already ended. Refresh to see what was recorded.`);
@@ -2696,7 +2698,7 @@ export async function closeTask(projectKey, id, result, accountId) {
       .catch(softJira('task comment')),
     jira.transitionToCategory(task.issueKey, 'done').catch(softJira('task status')),
   ]);
-  return { id: ref, issueKey: task.issueKey };
+  return { id: ref, issueKey: task.issueKey, kind: task.kind, what: task.what };
 }
 
 /**

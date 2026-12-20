@@ -14,6 +14,7 @@ export {
   reportSighting,
   recallTeams,
   addTask,
+  endTask,
   planTeams,
   planShift,
   markPersonFound,

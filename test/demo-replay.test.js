@@ -260,10 +260,10 @@ test("Insights > Does re-ranking help? on the training mission: 11 / 13 / 14 tea
   assert.ok(!CLEAR.test(r.note));
 });
 
-test("demo replay, shot 10: a Rovo agent with twenty-one actions; the only outside address is the public terrain tiles", () => {
+test("demo replay, shot 10: a Rovo agent with twenty-two actions; the only outside address is the public terrain tiles", () => {
   const text = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
   const agentActions = [.../\n      actions:\n((?:        - [\w-]+\n)+)/.exec(text)[1].matchAll(/- ([\w-]+)/g)];
-  assert.equal(agentActions.length, 21);
+  assert.equal(agentActions.length, 22);
   for (const mod of ["jira:projectPage:", "jira:issuePanel:", "rovo:agent:", "trigger:", "scheduledTrigger:"]) assert.ok(text.includes(`\n  ${mod}\n`), mod);
   // One outside address: public elevation tiles, fetched by the page, carrying no end-user data.
   const addresses = [...text.matchAll(/- address: ['"]?([^'"\n]+)/g)].map((m) => m[1]);

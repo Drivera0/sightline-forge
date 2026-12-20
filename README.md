@@ -345,7 +345,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record: standard Jira tasks with labels and issue properties; no custom fields, issue
   types or project setup.
 
-**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 21 actions (21 `action` modules); a `rovo:skill` (skills/search-theory); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); and an `llm` module (`field-report-reader`).
+**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 22 actions (22 `action` modules); a `rovo:skill` (skills/search-theory); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); and an `llm` module (`field-report-reader`).
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members, for Who can go).
 

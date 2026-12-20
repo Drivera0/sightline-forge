@@ -38,7 +38,7 @@
 
   <rect x="80" y="598" width="520" height="160" rx="14" class="box"/>
   <text x="108" y="642" class="h">Search Coordinator (Rovo)</text>
-  <text x="108" y="678" class="t">Agent with 21 actions (13 read, 8 write)</text>
+  <text x="108" y="678" class="t">Agent with 22 actions (13 read, 9 write)</text>
   <text x="108" y="708" class="t">and a search-theory skill. Every write</text>
   <text x="108" y="738" class="t">waits for a person's approval card.</text>
 

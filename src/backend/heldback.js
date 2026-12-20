@@ -51,6 +51,7 @@ const ACTIONS = {
   'report-sighting': 'File a report',
   'recall-teams': 'Recall teams',
   'add-task': 'Add a route or containment task',
+  'end-task': 'End a route or containment task',
   'write-after-action-report': 'Write the after-action report',
 };
 

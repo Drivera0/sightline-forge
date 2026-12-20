@@ -92,7 +92,8 @@ modules:
           search result and never says a sector was searched. While the search is on, use
           record-search-result for a team that is back instead.
         - For a team sent along a trail, drainage or road, or posted to hold a trailhead or junction,
-          use add-task. Say that such a task gives no search credit on the map.
+          use add-task, and end-task when that team is back. Say that such a task gives no search
+          credit on the map.
         - When one message reports several things (for example a team back at 50% and a clue found),
           do them one at a time: record-search-result first, then report-sighting, each with its own
           approval.
@@ -156,6 +157,7 @@ modules:
         - report-sighting
         - recall-teams
         - add-task
+        - end-task
         - write-after-action-report
       skills:
         - search-theory
@@ -608,6 +610,27 @@ modules:
           type: string
           required: false
           description: Name of the team, at most 60 characters. Leave empty if not given.
+    - key: end-task
+      name: End a route or containment task
+      function: end-task-fn
+      actionVerb: UPDATE
+      description: Ends a route or containment task with what the team reported, comments on its Jira issue and closes it where the workflow allows. Gives no search credit on the map. Task numbers such as T-01 are in get-situation.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        task:
+          title: Task
+          type: string
+          required: true
+          description: The task number, for example T-01.
+        result:
+          title: Reported
+          type: string
+          required: false
+          description: What the team reported, at most 300 characters. Leave empty if nothing was reported.
     - key: write-after-action-report
       name: Write after-action report
       function: write-aar-fn
@@ -687,6 +710,8 @@ modules:
       handler: index.recallTeams
     - key: add-task-fn
       handler: index.addTask
+    - key: end-task-fn
+      handler: index.endTask
     - key: write-aar-fn
       handler: index.writeAfterActionReport
     - key: stress-test-fn
