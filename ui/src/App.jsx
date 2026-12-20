@@ -755,7 +755,7 @@ export default function App() {
     if (r) {
       setLkpDlg(null);
       const mv = r.lkpMove;
-      toast(mv?.recentred === false ? `Last known point recorded. ${mv.notes.join(' ')}` : mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
+      toast(mv?.withdrawn ? mv.notes.join(' ') : mv?.recentred === false ? `Last known point recorded. ${mv.notes.join(' ')}` : mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
     }
   };
   const openBrief = () => setBriefDlg({ subject: data.briefing?.subject ?? '', hazards: data.briefing?.hazards ?? '', radio: data.briefing?.radio ?? '', checkInMin: String(data.checkInMin ?? 30) });
@@ -1849,7 +1849,7 @@ export default function App() {
           </label>
           <p className="hint">
             Untick to record the point only. The map then keeps its chances centred on the planning point, as the distance statistics are measured from where the person was first known to be, and shows the new point
-            as a marker.
+            as a marker. To take a recorded point off again, move the point back to the planning point with the box ticked.
           </p>
           <footer>
             <Btn kind="ghost" onClick={() => setLkpDlg(null)}>

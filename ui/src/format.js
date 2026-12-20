@@ -185,7 +185,9 @@ export function needsNow(data, max = 3, now = Date.now()) {
   if (waiting) items.push({ kind: 'review', key: 'review', count: waiting, firstId: data.queueIds[0] });
   const top = recs[0];
   if (top && !top.confirmedSighting) items.push({ kind: 'assign', key: `assign-${top.sector}`, sector: top.sector, poa: top.poa, pos: top.pos });
-  return items.slice(0, max);
+  // Missed check-ins are all shown, on top of the usual few: one must never hide a team that is back.
+  const alarms = items.filter((i) => i.kind === 'contact');
+  return [...alarms, ...items.filter((i) => i.kind !== 'contact').slice(0, max)];
 }
 
 /**

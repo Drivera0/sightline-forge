@@ -256,13 +256,15 @@ const scenarioCache = new Map();
 const LEGACY_SECTORS_PER_SIDE = 4;
 
 function scenarioOf(mission) {
-  if (mission.kind !== 'live') return { ...training, kind: 'training' };
+  if (mission.kind !== 'live') return { ...training, kind: 'training', lkpWord: 'last known point' };
   const cacheKey = JSON.stringify(mission.geo);
   if (!scenarioCache.has(cacheKey)) {
     // A mission keeps the sector layout it started with: 4 x 4 for missions started before the layout
     // was stored with the mission (Dec 19, 2026), the stored value after.
     const geo = { ...mission.geo, sectorsPerSide: mission.geo.sectorsPerSide ?? LEGACY_SECTORS_PER_SIDE };
-    scenarioCache.set(cacheKey, { ...buildScenario(geo), kind: 'live', simulatedPath: false, waves: [], detections: [] });
+    // Distances are measured from where the chances are centred. Once a later point has been recorded
+    // without re-centring, that centre is the planning point, and is called so.
+    scenarioCache.set(cacheKey, { ...buildScenario(geo), kind: 'live', simulatedPath: false, waves: [], detections: [], lkpWord: mission.geo.lkpNow ? 'planning point' : 'last known point' });
   }
   return scenarioCache.get(cacheKey);
 }
@@ -646,7 +648,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     ...(mission.lkpLog ?? []).map((x) => ({
       at: x.at,
       by: x.by ?? null,
-      what: x.recentred === false ? `Last known point recorded at ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}, ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} of the point before: ${x.reason}. The starting chances stay centred on the planning point${channelNote(x.via)}` : `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
+      what: x.withdrawn ? `Later last known point at ${x.from.lat.toFixed(5)}, ${x.from.lon.toFixed(5)} withdrawn: ${x.reason}. The planning point is the last known point again${channelNote(x.via)}` : x.recentred === false ? `Last known point recorded at ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}, ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} of the point before: ${x.reason}. The starting chances stay centred on the planning point${channelNote(x.via)}` : `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
       issueKey: null,
     })),
     ...(mission.notes ?? []).map((n) => ({ at: n.at, by: n.by ?? null, what: `Log entry: ${endStop(n.text)}${channelNote(n.via)}`, issueKey: null })),
@@ -744,7 +746,7 @@ function rankFor({ scn, map, openSectors, confirmedSectors }, teamPod) {
       ...r,
       teamPod: r.teamPod ?? teamPod,
       confirmedSighting: confirmedSectors.has(r.sector),
-      fromLkp: { distanceM: distanceM(scn.lkp, centre), bearing: bearing(scn.lkp, centre).word },
+      fromLkp: { distanceM: distanceM(scn.lkp, centre), bearing: bearing(scn.lkp, centre).word, word: scn.lkpWord },
       centre,
     };
   });
@@ -777,7 +779,7 @@ function reasonFor(r, list) {
   const parts = [];
   if (r.confirmedSighting) parts.push(`${r.sector} holds a detection reviewed as a person or a field report judged a credible lead.`);
   parts.push(
-    `${pct(r.poa)} chance the person is in ${r.sector} (${km(r.fromLkp.distanceM)} ${r.fromLkp.bearing} of the last known point); searched so far to ${pct(r.coverage)} POD.`,
+    `${pct(r.poa)} chance the person is in ${r.sector} (${km(r.fromLkp.distanceM)} ${r.fromLkp.bearing} of the ${r.fromLkp.word ?? 'last known point'}); searched so far to ${pct(r.coverage)} POD.`,
   );
   parts.push(`A team searching it at ${pct(r.teamPod)} POD would find them with ${pct(r.pos)} probability.`);
   const tie = list ? tieNote(r, list) : null;
@@ -1111,7 +1113,8 @@ export async function situation(projectKey) {
       ? { startingMap: `The starting map measures distance from the last known point as walking time over the terrain, not in a straight line (set on the mission page at ${s.mission.geo.walk.setAt}). Ground that is slow to reach on foot holds less chance than its straight-line distance would give. This is a model (Tobler's hiking function, off path): it knows nothing of vegetation, water, injury or darkness. It can be switched back to distance under the map.` }
       : {}),
     ...lastSeenWords(s.mission),
-    lastKnownPoint: s.scn.lkp,
+    lastKnownPoint: s.mission.geo?.lkpNow ?? s.scn.lkp,
+    ...(s.mission.geo?.lkpNow ? { planningPoint: s.scn.lkp, planningPointNote: 'The last known point is a later point recorded without re-centring the map. Distances and the starting chances are still measured from the planning point, where the mission started.' } : {}),
     droneSweep: s.scn.waves.length
       ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown${s.awaitingIssue ? `; issue being created for ${s.awaitingIssue} new detection${s.awaitingIssue === 1 ? '' : 's'}` : ''}`
       : 'none',
@@ -1460,7 +1463,7 @@ export async function planTeams(projectKey, teams, { teamNotes = null, hoursAvai
   });
   const plan = picks.map((p, i) => {
     const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, p.sector);
-    const where = `${km(distanceM(s.scn.lkp, centre))} ${bearing(s.scn.lkp, centre).word} of the last known point`;
+    const where = `${km(distanceM(s.scn.lkp, centre))} ${bearing(s.scn.lkp, centre).word} of the ${s.scn.lkpWord ?? 'last known point'}`;
     const lead = leads.includes(p.sector);
     const opening = lead
       ? `${p.sector} holds a confirmed sighting or credible lead, so it goes first`
@@ -1535,7 +1538,7 @@ function teamAdviceFor(s, plan, teams, hrs) {
     const t = teamFor[p.sector];
     const centre = sectorCentre(s.map.grid, s.map.sectorsPerSide, p.sector);
     const travelM = distanceM(s.scn.lkp, centre);
-    const travel = `${p.sector}'s centre is ${km(travelM)} ${bearing(s.scn.lkp, centre).word} of the last known point`;
+    const travel = `${p.sector}'s centre is ${km(travelM)} ${bearing(s.scn.lkp, centre).word} of the ${s.scn.lkpWord ?? 'last known point'}`;
     const who = t ? `${t.name}${t.people ? ` (${t.people} ${t.people === 1 ? 'person' : 'people'})` : ''}` : 'a team';
     const rank = byPoa.findIndex((x) => x.p.sector === p.sector);
     const why =
@@ -1756,7 +1759,9 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
   // (the initial planning point), as search practice keeps it. The default rebuilds them round the point.
   const recentre = input?.recentre !== false;
   const movedM = distanceM(recentre ? scn0.lkp : mission.geo.lkpNow ?? scn0.lkp, to);
-  if (movedM < 1) throw new Error('That is where the last known point already is.');
+  // Moving the point back onto the planning point takes a later recorded point off the map.
+  const withdraw = recentre && !!mission.geo.lkpNow && movedM < 1;
+  if (movedM < 1 && !withdraw) throw new Error('That is where the last known point already is.');
   const at = new Date().toISOString();
   let hadWalk = false;
   const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
@@ -1764,6 +1769,11 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
     const { walk: oldWalk, ...geo } = latest.geo;
     hadWalk = !!oldWalk;
     const from = scenarioOf(latest).lkp;
+    if (withdraw) {
+      const { lkpNow: gone, ...keep } = latest.geo;
+      if (!gone) throw new Error('That is where the last known point already is.');
+      return { mission: { ...latest, geo: keep, lkpLog: [...(latest.lkpLog ?? []), { at, by: accountId ?? null, from: gone, to, reason: why, withdrawn: true, ...(via ? { via } : {}) }].slice(-20) } };
+    }
     const entry = { at, by: accountId ?? null, from: recentre ? from : latest.geo.lkpNow ?? from, to, reason: why, ...(recentre ? {} : { recentred: false }), ...(via ? { via } : {}) };
     const log = [...(latest.lkpLog ?? []), entry].slice(-20);
     // Recorded only: the map's centre, the walking times and the planners' ratings all stay as they are.
@@ -1772,6 +1782,7 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
     return { mission: { ...latest, geo: { ...rest, moved: to }, lkpLog: log } };
   });
   if (!r.current) throw new Error('This mission ended while the last known point was being moved. Nothing was changed.');
+  if (withdraw) return { moved: true, withdrawn: true, at, to, movedM: 0, notes: ['The later point was withdrawn. The planning point is the last known point again; nothing else on the map changed.'] };
   if (!recentre) return { moved: true, recentred: false, at, to, movedM: Math.round(movedM), bearing: bearing(mission.geo.lkpNow ?? scn0.lkp, to).word, notes: ['The starting chances stay centred on the planning point. Nothing on the map changed but the marker.'] };
   const notes = [
     'The sectors did not move, and every recorded search and review still counts where it was made.',
@@ -1810,7 +1821,8 @@ export async function setBriefing(projectKey, accountId, input, via) {
   if (refused) throw refused;
   const next = {};
   for (const [key, [label, max]] of Object.entries(BRIEFING_FIELDS)) {
-    const text = String(input?.[key] ?? '').replace(/\s+/g, ' ').trim();
+    if (input?.[key] === undefined) continue; // not sent: keep what the notes say now
+    const text = String(input[key] ?? '').replace(/\s+/g, ' ').trim();
     if (text.length > max) throw new Error(`Keep the ${label} to ${max} characters or fewer (it is ${text.length}).`);
     next[key] = text;
   }
@@ -1821,17 +1833,19 @@ export async function setBriefing(projectKey, accountId, input, via) {
   }
   const at = new Date().toISOString();
   let changed = [];
+  let saved = {};
   const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
     if (latest.found) throw new Error('The person has been found; no more teams are briefed.');
     const was = latest.briefing ?? {};
-    changed = Object.keys(BRIEFING_FIELDS).filter((k) => (was[k] ?? '') !== next[k]);
+    saved = Object.fromEntries(Object.keys(BRIEFING_FIELDS).map((k) => [k, next[k] ?? was[k] ?? '']));
+    changed = Object.keys(BRIEFING_FIELDS).filter((k) => (was[k] ?? '') !== saved[k]);
     const everyChanged = every != null && every !== checkInMinOf(latest);
     if (!changed.length && !everyChanged) throw new Error('The briefing notes already say that. Nothing was changed.');
-    const entry = { at, by: accountId, via: via ?? null, fields: [...changed.map((k) => (next[k] ? k : `${k} removed`)), ...(everyChanged ? [`check-in every ${every} min`] : [])] };
-    return { mission: { ...latest, ...(everyChanged ? { checkInMin: every } : {}), briefing: { ...next, setBy: accountId, setAt: at }, briefingLog: [...(latest.briefingLog ?? []), entry].slice(-20) } };
+    const entry = { at, by: accountId, via: via ?? null, fields: [...changed.map((k) => (saved[k] ? k : `${k} removed`)), ...(everyChanged ? [`check-in every ${every} min`] : [])] };
+    return { mission: { ...latest, ...(everyChanged ? { checkInMin: every } : {}), briefing: { ...saved, setBy: accountId, setAt: at }, briefingLog: [...(latest.briefingLog ?? []), entry].slice(-20) } };
   });
   if (!r.current) throw new Error('This mission ended while the briefing notes were being changed. Nothing was changed.');
-  return { set: true, at, changed, briefing: briefingOf({ briefing: { ...next, setAt: at } }) };
+  return { set: true, at, changed, briefing: briefingOf({ briefing: { ...saved, setAt: at } }) };
 }
 
 /** When a team out was last heard from: its last logged check-in, else when it was sent. */
@@ -2119,7 +2133,7 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
   const at = new Date().toISOString();
   const report = { kind: k, lat: la, lon: lo, sector, note: text, reportedBy: accountId, reportedAt: at, ...(via ? { via } : {}) };
   const id = await claimNextId(projectKey, mission, 'R', (mission.reportIds?.length ?? 0) + 1, { report });
-  const fromLkp = `${km(distanceM(scn.lkp, report))} ${bearing(scn.lkp, report).word} of the last known point`;
+  const fromLkp = `${km(distanceM(scn.lkp, report))} ${bearing(scn.lkp, report).word} of the ${scn.lkpWord ?? 'last known point'}`;
   const issueKey = await jira.createIssue({
     projectKey,
     issueTypeId: mission.issueTypeId,
@@ -2254,7 +2268,7 @@ export async function importDetections(projectKey, accountId, text) {
     const id = await claimNextId(projectKey, mission, 'I', n, { imported });
     n = Number(id.slice(2)) + 1;
     const conf = r.confidence == null ? 'confidence not given' : `${Math.round(r.confidence * 100)}% confidence`;
-    const fromLkp = `${km(distanceM(scn.lkp, r))} ${bearing(scn.lkp, r).word} of the last known point`;
+    const fromLkp = `${km(distanceM(scn.lkp, r))} ${bearing(scn.lkp, r).word} of the ${scn.lkpWord ?? 'last known point'}`;
     try {
       const issueKey = await jira.createIssue({
         projectKey,
@@ -2465,7 +2479,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
         ADF.table(
           ['Field', 'Value'],
           [
-            ['Division / sector', `${sec}: centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, about ${Math.round(fromLkp.distanceM)} m ${fromLkp.bearing} of the last known point`],
+            ['Division / sector', `${sec}: centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, about ${Math.round(fromLkp.distanceM)} m ${fromLkp.bearing} of the ${scn.lkpWord ?? 'last known point'}`],
             ['Area', `about ${sectorAreaKm2(scn.grid, layoutOf(scn), sec).toFixed(2)} km²${isSegmentLayout(layoutOf(scn)) ? ` (about ${Math.round(sectorAreaKm2(scn.grid, layoutOf(scn), sec) * 247.105)} acres), the segment as drawn in the CalTopo or SARTopo file` : ''}`],
             ['Work assignment', `Search sector ${sec} for the missing person${toReview.length ? `. Check the ${toReview.length} undecided detection${toReview.length > 1 ? 's' : ''} and report${toReview.length > 1 ? 's' : ''} linked to this issue first` : ''}.`],
             ...briefingRows(mission),
@@ -3143,7 +3157,7 @@ export async function teamBriefing(projectKey, ref) {
     radio: briefingOf(s.mission)?.radio ?? undefined,
     reportBack: 'Report how thoroughly the sector was searched as a POD of 30, 50, 70 or 90 percent. Never report it as empty.',
     radioBriefing:
-      `Sector ${sector}. Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, ${dist} metres ${dir} of the last known point, about ${sectorAreaKm2(s.map.grid, s.map.sectorsPerSide, sector).toFixed(2)} square kilometres. ` +
+      `Sector ${sector}. Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, ${dist} metres ${dir} of the ${s.scn.lkpWord ?? 'last known point'}, about ${sectorAreaKm2(s.map.grid, s.map.sectorsPerSide, sector).toFixed(2)} square kilometres. ` +
       `${pct(s.poa[sector])} chance the subject is here, searched so far to ${pct(s.coverage[sector])}. ` +
       briefingSpoken(s.mission) +
       checkFirstLine(toCheck) +
@@ -3604,7 +3618,7 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   }
   for (const t of openTasksOf(s.mission)) {
     const quiet = Math.floor((now - Date.parse(contactAtOf(t))) / 60e3);
-    if (!s.found && quiet >= every) steps.unshift({ priority: 1, what: `No contact with the team on task ${t.id} (${t.what}) for ${quiet} min (check-in every ${every} min). Radio them now, then log the check-in on the mission page.`, task: t.id, issueKey: t.issueKey, action: 'end-task' });
+    if (!s.found && quiet >= every) steps.unshift({ priority: 1, what: `No contact with the team on task ${t.id} (${t.what}) for ${quiet} min (check-in every ${every} min). Radio them now, then log the check-in on the mission page.`, task: t.id, issueKey: t.issueKey });
     const hours = (now - Date.parse(t.createdAt)) / 3600e3;
     if (hours >= overdueHours) steps.push({ priority: 2, what: `${TASK_KINDS[t.kind] ?? 'Other'} task ${t.id} (${t.what}) has been open ${hours.toFixed(1)} h, longer than ${overdueHours} h. Check in by radio, and end the task when the team is back.`, task: t.id, issueKey: t.issueKey, action: 'end-task' });
   }
@@ -4024,7 +4038,11 @@ export function stampIn(timeZone) {
       fmt = null;
     }
   }
-  return (at) => (fmt ? fmt.format(new Date(at)) : new Date(at).toUTCString());
+  return (at) => {
+    const d = new Date(at);
+    if (at == null || Number.isNaN(+d)) return 'time not recorded';
+    return fmt ? fmt.format(d) : d.toUTCString();
+  };
 }
 
 export async function createAfterActionReport(projectKey, accountId, via, timeZone) {
@@ -4103,8 +4121,8 @@ async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
       [
         jira.adf.text(
           segmentMission
-            ? `Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; ${sectors.length} search segments imported from a CalTopo or SARTopo file, ${mappedAreaKm2(map.grid, map.sectorsPerSide).toFixed(2)} km² in all.`
-            : `Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; mapped area ${(sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2).toFixed(2)} km² in ${map.sectorsPerSide ** 2} sectors.`,
+            ? `${mission.geo?.lkpNow ? `Planning point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; last known point, recorded later, ${mission.geo.lkpNow.lat.toFixed(5)}, ${mission.geo.lkpNow.lon.toFixed(5)}` : `Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}`}; ${sectors.length} search segments imported from a CalTopo or SARTopo file, ${mappedAreaKm2(map.grid, map.sectorsPerSide).toFixed(2)} km² in all.`
+            : `${mission.geo?.lkpNow ? `Planning point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}; last known point, recorded later, ${mission.geo.lkpNow.lat.toFixed(5)}, ${mission.geo.lkpNow.lon.toFixed(5)}` : `Last known point ${scn.lkp.lat.toFixed(5)}, ${scn.lkp.lon.toFixed(5)}`}; mapped area ${(sectorAreaKm2(map.grid, map.sectorsPerSide) * map.sectorsPerSide ** 2).toFixed(2)} km² in ${map.sectorsPerSide ** 2} sectors.`,
         ),
       ],
       ...(scn.waves.length ? [[jira.adf.text(`Drone sweep: ${mission.wavesReleased} of ${scn.waves.length} waves flown.`)]] : []),

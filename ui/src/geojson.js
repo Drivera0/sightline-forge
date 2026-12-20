@@ -56,7 +56,8 @@ export function missionGeoJSON(data, now = new Date()) {
       'marker-color': d.decision === 'confirmed' ? '#de350b' : d.decision === 'pending' ? '#ff991f' : '#5e6c84',
     },
   }));
-  const lkp = { type: 'Feature', geometry: { type: 'Point', coordinates: pt(data.lkp.lat, data.lkp.lon) }, properties: { title: 'Last known point', 'marker-color': '#172b4d' } };
+  const lkp = { type: 'Feature', geometry: { type: 'Point', coordinates: pt(data.lkp.lat, data.lkp.lon) }, properties: { title: data.lkpNow ? 'Planning point' : 'Last known point', 'marker-color': '#172b4d' } };
+  const lkpNow = data.lkpNow ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: pt(data.lkpNow.lat, data.lkpNow.lon) }, properties: { title: 'Last known point (recorded later)', 'marker-color': '#172b4d' } }] : [];
   // Found at a detection's spot if one was chosen, otherwise at the centre of the sector.
   let found = [];
   if (data.found) {
@@ -69,6 +70,6 @@ export function missionGeoJSON(data, now = new Date()) {
   return {
     type: 'FeatureCollection',
     name: `${data.name ?? 'Sightline mission'} (${now.toISOString().slice(0, 16).replace('T', ' ')} UTC)`,
-    features: [...sectors, lkp, ...points, ...found],
+    features: [...sectors, lkp, ...lkpNow, ...points, ...found],
   };
 }

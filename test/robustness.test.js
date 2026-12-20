@@ -760,3 +760,42 @@ test("a new last known point can be recorded without re-centring the chances, an
   await mission.moveLastKnownPoint(P, "u1", { ...m0.lkp, reason: "The pings were a different phone" });
   assert.equal((await mission.getMission(P)).ipp, null);
 });
+
+test("review fixes: alarms never hide a team that is back, a recorded point can be withdrawn, partial briefing input keeps the rest", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  // Missed check-ins sit on top of the usual three items; they do not replace them.
+  const out = (sector, extra = {}) => ({ sector, poa: 0.1, coverage: 0, assignment: { status: "assigned", issueKey: "X-1", contactAt: "2026-12-19T00:00:00Z", ...extra } });
+  const data = { started: true, checkInMin: 30, sectors: [out("A1"), out("A2"), out("A3"), out("A4", { returned: true })], tasks: [], recommendations: [], queueIds: [] };
+  const q = needsNow(data, 3, Date.parse("2026-12-19T02:00:00Z"));
+  assert.equal(q.filter((i) => i.kind === "contact").length, 3);
+  assert.ok(q.some((i) => i.kind === "result" && i.sector === "A4"), "the team that is back is still listed");
+  // Briefing notes: a call that sends only the interval keeps the notes.
+  await mission.setBriefing(P, "u1", { subject: "Adult hiker, red jacket", hazards: "Creek is high", radio: "Channel 4" });
+  const b = await mission.setBriefing(P, "u1", { checkInMin: 20 });
+  assert.deepEqual(b.changed, []);
+  assert.equal(b.briefing.subject, "Adult hiker, red jacket");
+  const m = await mission.getMission(P);
+  assert.equal(m.checkInMin, 20);
+  assert.equal(m.briefing.radio, "Channel 4");
+  // A time that is missing never fails the report.
+  assert.equal(mission.stampIn("Asia/Tokyo")(undefined), "time not recorded");
+  assert.equal(mission.stampIn()("nonsense"), "time not recorded");
+  // A point recorded without re-centring: distances are then named from the planning point.
+  const to = { lat: m.lkp.lat + 0.002, lon: m.lkp.lon + 0.002 };
+  await mission.moveLastKnownPoint(P, "u1", { ...to, reason: "Phone ping", recentre: false });
+  const a = await mission.createAssignment(P, "B2", "u1");
+  const issue = JSON.stringify(a);
+  void issue;
+  const m1 = await mission.getMission(P);
+  assert.ok(m1.lkpNow);
+  // ...and it can be taken off again by moving the point back to the planning point.
+  const w = await mission.moveLastKnownPoint(P, "u1", { ...m.lkp, reason: "The ping was another phone" });
+  assert.equal(w.withdrawn, true);
+  const m2 = await mission.getMission(P);
+  assert.equal(m2.lkpNow, null);
+  assert.equal(m2.ipp, null);
+  assert.deepEqual(m2.lkp, m.lkp);
+  assert.ok(m2.events.some((e) => /Later last known point at .* withdrawn: The ping was another phone/.test(e.what)));
+  await assert.rejects(mission.moveLastKnownPoint(P, "u1", { ...m.lkp, reason: "Again" }), /already is/);
+});

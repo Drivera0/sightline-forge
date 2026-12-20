@@ -233,7 +233,7 @@ export function MapHelp({ data, layer }) {
           ))}
         </ul>
         <p className="hint">
-          Last seen <span className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</span> · {data.areaKm2.toFixed(2)} km² · {data.sectors.length} sectors · outside the map{' '}
+          {data.lkpNow ? 'Planning point' : 'Last seen'} <span className="mono">{coord(data.lkp.lat)}, {coord(data.lkp.lon)}</span> · {data.areaKm2.toFixed(2)} km² · {data.sectors.length} sectors · outside the map{' '}
           <b className={data.outside > 0.2 ? 'warn-text' : undefined}>{pct(data.outside)}</b>
           {data.outside > 0.2 ? ' (high: consider a wider search area)' : ''}
         </p>
