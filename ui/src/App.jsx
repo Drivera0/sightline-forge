@@ -9,7 +9,7 @@ import { call, seedCrop, crop, subscribeLive } from './api.js';
 import { pct, coord, ago, duration, needsNow, mapMovedText } from './format.js';
 import { missionGeoJSON } from './geojson.js';
 import { podNote } from '../../src/lib/coverage.js';
-import { parseCoord } from '../../src/lib/coords.js';
+import { gridBox } from '../../src/lib/coords.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
 import Receipt from './Receipt.jsx';
@@ -133,15 +133,7 @@ const Logo = () => (
   </svg>
 );
 
-/**
- * What typing in a latitude box sets: a whole position pasted there (a UTM or MGRS / USNG grid
- * reference, or "lat, lon") fills both boxes in decimal degrees; anything else is just the latitude.
- */
-export const latTyped = (v) => {
-  const p = parseCoord(v);
-  return p ? { lat: p.lat.toFixed(5), lon: p.lon.toFixed(5) } : { lat: v };
-};
-const GRID_HINT = 'Decimal degrees. Or paste a whole position here: UTM (10U 503712 5469345), MGRS / USNG (10U EV 0371 6934), or "lat, lon".';
+const GRID_HINT = 'Decimal degrees. Or enter a whole position here: UTM (10U 503712 5469345), MGRS / USNG (10U EV 0371 6934), or "lat, lon". It is converted when you paste it or leave the box.';
 
 export default function App() {
   const [data, setData] = useState(null);
@@ -1293,7 +1285,7 @@ export default function App() {
                 <div className="row2">
                   <label>
                     Latitude
-                    <input type="text" className="mono" value={report.lat} onChange={(e) => setReport({ ...report, ...latTyped(e.target.value) })} placeholder={coord(data.lkp.lat)} title={GRID_HINT} />
+                    <input type="text" className="mono" value={report.lat} onChange={(e) => setReport({ ...report, lat: e.target.value })} {...gridBox((p) => setReport((d) => d && { ...d, ...p }))} placeholder={coord(data.lkp.lat)} title={GRID_HINT} />
                   </label>
                   <label>
                     Longitude
@@ -1698,7 +1690,7 @@ export default function App() {
           <div className="row">
             <label>
               Latitude
-              <input type="text" inputMode="decimal" value={lkpDlg.lat} onChange={(e) => setLkpDlg({ ...lkpDlg, ...latTyped(e.target.value) })} title={GRID_HINT} placeholder={data.lkp ? data.lkp.lat.toFixed(5) : '49.37120'} />
+              <input type="text" inputMode="decimal" value={lkpDlg.lat} onChange={(e) => setLkpDlg({ ...lkpDlg, lat: e.target.value })} {...gridBox((p) => setLkpDlg((d) => d && { ...d, ...p }))} title={GRID_HINT} placeholder={data.lkp ? data.lkp.lat.toFixed(5) : '49.37120'} />
             </label>
             <label>
               Longitude
@@ -2125,7 +2117,7 @@ export default function App() {
           <div className="row">
             <label>
               Latitude of the find (optional)
-              <input type="text" inputMode="decimal" value={foundDlg.lat} onChange={(e) => setFoundDlg({ ...foundDlg, ...latTyped(e.target.value) })} title={GRID_HINT} placeholder="or paste UTM / MGRS" />
+              <input type="text" inputMode="decimal" value={foundDlg.lat} onChange={(e) => setFoundDlg({ ...foundDlg, lat: e.target.value })} {...gridBox((p) => setFoundDlg((d) => d && { ...d, ...p }))} title={GRID_HINT} placeholder="or UTM / MGRS" />
             </label>
             <label>
               Longitude

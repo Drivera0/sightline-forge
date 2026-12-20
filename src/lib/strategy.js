@@ -23,6 +23,7 @@ import {
   sectorProbabilities,
   rankSectors,
   recordMissed,
+  teamPodIn,
 } from './searchmap.js';
 import { sectorCentre, distanceM, sectorAreaKm2, layoutOf } from './scenario.js';
 
@@ -37,7 +38,7 @@ export function runStrategy(scn, chooseNext, teams, teamPod) {
   const foundBy = [];
   for (let n = 0; n < teams; n++) {
     const sector = chooseNext(state, missed, n);
-    const cells = cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPod]);
+    const cells = cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPodIn(sectorsPerSide, sector, teamPod)]);
     state = applyNegativeSearch(state, cells);
     missed = recordMissed(missed, cells);
     foundBy.push(prior.reduce((a, p, i) => a + p * (1 - missed[i]), 0));
@@ -84,7 +85,7 @@ export function runStrategyWithDrift(scn, chooseNext, teams, teamPod, drift) {
   const foundBy = [];
   for (let n = 0; n < teams; n++) {
     const sector = chooseNext(state, missed, n);
-    const cells = cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPod]);
+    const cells = cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPodIn(sectorsPerSide, sector, teamPod)]);
     state = applyNegativeSearch(state, cells);
     missed = recordMissed(missed, cells);
     for (const [i, pod] of cells) {
@@ -192,7 +193,7 @@ export function effortChooser(scn, { teamPod = EFFORT_DEFAULTS.teamPod, ...rates
     let best = null;
     let bestRate = -Infinity;
     for (const s of Object.keys(poa).sort()) {
-      const rate = (poa[s] * teamPod) / costs[s].total;
+      const rate = (poa[s] * teamPodIn(sectorsPerSide, s, teamPod)) / costs[s].total;
       if (rate > bestRate + 1e-15) {
         best = s;
         bestRate = rate;
@@ -219,7 +220,7 @@ export function runStrategyByHours(scn, chooseNext, { hours = 24, teamPod = EFFO
   for (let n = 0; t < hours; n++) {
     const sector = chooseNext(state, missed, n);
     const c = costs[sector];
-    const cells = cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPod]);
+    const cells = cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPodIn(sectorsPerSide, sector, teamPod)]);
     state = applyNegativeSearch(state, cells);
     missed = recordMissed(missed, cells);
     const after = prior.reduce((a, p, i) => a + p * (1 - missed[i]), 0);

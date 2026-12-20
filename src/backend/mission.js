@@ -349,6 +349,11 @@ function crossCheckOf(a) {
   if (!a || a.podCoverage == null) return {};
   return { podTeam: a.podTeam ?? null, podCoverage: a.podCoverage, effort: a.effort ?? null };
 }
+/** The share of the sector an incomplete search covered and the team's POD on that part, when given. */
+const shareOf = (a) => (a?.covered != null ? { covered: a.covered, ...(a.podPart != null ? { podPart: a.podPart } : {}) } : {});
+/** What an early recall leaves on the record, so it survives the sector being assigned again. */
+const recallOf = (a) =>
+  a?.status === 'recalled' ? { status: 'recalled', recalledAt: a.recalledAt ?? null, recalledBy: a.recalledBy ?? null, ...(a.recallReason ? { recallReason: a.recallReason } : {}), ...(a.recalledVia ? { recalledVia: a.recalledVia } : {}) } : {};
 /** " (Team estimate 70% · coverage says 71.3% (sweep 25 m, spacing 20 m) · map uses 70%)", or "". */
 const podNoteSuffix = (a) => {
   // An incomplete search is credited across the sector at the team's POD times the share searched.
@@ -447,7 +452,7 @@ export const teamLabel = (t) => (t?.name ? `${t.name}${t.type ? ` (${TEAM_TYPES[
 const teamOf = (a) => (a?.team ? { team: a.team } : {});
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
-  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...debriefOf(a), ...trackOf(a), ...teamOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
+  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...shareOf(a), ...debriefOf(a), ...trackOf(a), ...teamOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
   return [...(a.earlier ?? []), ...current].filter((x) => x.pod > 0);
 }
 /** Every team sent to a sector, oldest first: who assigned it, when, and through what. */
@@ -603,7 +608,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     ...Object.entries(assignments).flatMap(([s, a]) => [
       ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.team ? ` to ${teamLabel(x.team)}` : ''}${x.via === 'rovo' ? ' (asked through the Search Coordinator in Rovo, approved in Rovo)' : x.via === 'mcp' ? channelNote('mcp') : ''}`, issueKey: x.issueKey })),
       ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched${x.team ? ` by ${teamLabel(x.team)}` : ''} at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}${x.debrief ? `. Debrief: ${debriefText(x.debrief)}` : ''}`, issueKey: x.issueKey })),
-      ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} ${recalledWords(a)}${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
+      ...[...(a.earlier ?? []), a].filter((x) => x.status === 'recalled' && x.recalledAt).map((x) => ({ at: x.recalledAt, by: x.recalledBy ?? null, what: `Team for ${s} ${recalledWords(x)}${channelNote(x.recalledVia)}`, issueKey: x.issueKey })),
     ]),
     ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: `After-action report written${channelNote(mission.report.via)}`, issueKey: mission.report.issueKey }] : []),
     ...(mission.found
@@ -926,7 +931,16 @@ export async function getMission(projectKey, { release = true } = {}) {
     overallPod: s.overallPod,
     // Share of the map's ground that any recorded search has touched, however thoroughly. A different
     // question from overallPod: a little ground can hold much of the chance.
-    groundSearched: s.map.missed.length ? s.map.missed.filter((v) => v < 1).length / s.map.missed.length : 0,
+    groundSearched: (() => {
+      let inSector = 0;
+      let searched = 0;
+      s.map.missed.forEach((v, i) => {
+        if (sectorOfCell(s.map.grid, s.map.sectorsPerSide, i) === null) return; // ground between drawn segments is not in the search
+        inSector++;
+        if (v < 1) searched++;
+      });
+      return inSector ? searched / inSector : 0;
+    })(),
     // The team searches so far against the same searches in map order; null before the first one.
     outcome: s.outcome,
     // Training only: a simulated radio call from a team that reached a confirmed person; else null.
@@ -1530,7 +1544,7 @@ function teamAdviceFor(s, plan, teams, hrs) {
   lines.push(
     `Assumptions: sweep width ${ASSUMED.sweepWidthM} m per searcher (a planning figure; use the team's own when known), ${ASSUMED.searchKmh} km of search track per searcher per hour, ` +
       `walking ${ASSUMED.walkKmh} km/h straight from the last known point, ${ONE_PLACE(hrs.hours)} h available${hrs.given ? '' : ' (assumed; give the hours to change it)'}; POD = 1 - e^(-W/S). ` +
-      `${segments ? "Segments differ in size, so each pick's expected POD uses that segment's own area; a bigger team still goes where the chance here now is highest. " : "Every sector is the same size, so a bigger team goes where the chance here now is highest. "}The pick order and the table still use ${pct(TEAM_POD_DEFAULT)} POD per team.`,
+      `${segments ? "Segments differ in size, so each pick's expected POD uses that segment's own area; a bigger team still goes where the chance here now is highest. " : "Every sector is the same size, so a bigger team goes where the chance here now is highest. "}The pick order and the table still use ${pct(TEAM_POD_DEFAULT)} POD per team${segments ? ' in a segment of average size (more in a smaller segment, less in a larger one)' : ''}.`,
   );
   return { lines, teamFor: Object.fromEntries(Object.entries(teamFor).map(([k, v]) => [k, v ? { name: v.name, people: v.people } : null])) };
 }
@@ -2322,15 +2336,20 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const earlier = existing
     ? [
         ...(existing.earlier ?? []),
-        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), ...debriefOf(existing), ...trackOf(existing), ...teamOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
+        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), ...shareOf(existing), ...recallOf(existing), ...debriefOf(existing), ...trackOf(existing), ...teamOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
       ]
     : [];
   // Stored under the mission lock, only while this mission is still running (see recordNewIssue).
   // Checked again under the lock: a find recorded while the issue was being created stops the assignment.
   let foundMeanwhile = false;
+  let suspendedMeanwhile = false;
   await recordNewIssue(projectKey, mission, issueKey, async (latest) => {
     if (latest.found) {
       foundMeanwhile = true;
+      return;
+    }
+    if (suspendedOf(latest)) {
+      suspendedMeanwhile = true;
       return;
     }
     await kvs.set(asgKey(projectKey, sec), fitRecord({
@@ -2347,6 +2366,10 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   if (foundMeanwhile) {
     await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey} after the find: ${e.message}`));
     throw new Error(FOUND_MESSAGE);
+  }
+  if (suspendedMeanwhile) {
+    await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey} after the search was suspended: ${e.message}`));
+    throw new Error(SUSPENDED_MESSAGE);
   }
   const [, assigned, , ...linked] = await Promise.all([
     jira.addComment(issueKey, [
@@ -2485,6 +2508,14 @@ export async function markFound(projectKey, { detectionId, sector, note, lat, lo
       throw new Error('Give the position of the find as latitude and longitude in decimal degrees, or leave both empty.');
     }
     position = { lat: Math.round(la * 1e6) / 1e6, lon: Math.round(lo * 1e6) / 1e6 };
+    // A person can be found just off the map, but not a country away: that is a mistyped number,
+    // and a find cannot be corrected without withdrawing it.
+    const scnF = scenarioOf(mission);
+    const far = distanceM(scnF.lkp, position);
+    const limit = scnF.grid.cols * scnF.grid.cellM + 5000;
+    if (far > limit) {
+      throw new Error(`That position is ${Math.round(far / 1000)} km from the last known point, far outside the search map, so nothing was recorded. Check the numbers, or leave the position empty and describe the place in the note.`);
+    }
   }
   const ref = String(detectionId ?? '').trim().toUpperCase();
   const secRaw = String(sector ?? '').trim();
@@ -2640,15 +2671,18 @@ export async function suspendSearch(projectKey, reason, accountId) {
   if (suspendedOf(mission)) throw new Error('The search is already suspended.');
   const why = reasonText(reason, 'suspending the search', 500);
   const sectors = sectorLabels(layoutOf(scenarioOf(mission)));
-  const out = (await Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec))))).map((a, i) => (isTeamOut(a) ? sectors[i] : null)).filter(Boolean);
-  if (out.length) throw new Error(`${out.length === 1 ? 'A team is' : `${out.length} teams are`} still out (${out.join(', ')}). Record ${out.length === 1 ? 'its result or recall it' : 'their results or recall them'} before suspending the search.`);
   const at = new Date().toISOString();
-  const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
+  // Teams out are read under the mission lock, where assignments are stored, so a team cannot be
+  // sent out between the check and the suspension.
+  const w = await inMission(projectKey, missionIdOf(mission), async (latest) => {
     if (latest.found || suspendedOf(latest)) return { raced: true };
+    const out = (await Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec))))).map((a, i) => (isTeamOut(a) ? sectors[i] : null)).filter(Boolean);
+    if (out.length) return { out };
     return { mission: { ...latest, suspendLog: [...(latest.suspendLog ?? []), { at, by: accountId ?? null, reason: why }].slice(-20) } };
   });
   if (!w.current) throw new Error(NO_MISSION);
   if (w.raced) throw new Error('The mission changed just now. Refresh to see where it stands.');
+  if (w.out) throw new Error(`${w.out.length === 1 ? 'A team is' : `${w.out.length} teams are`} still out (${w.out.join(', ')}). Record ${w.out.length === 1 ? 'its result or recall it' : 'their results or recall them'} before suspending the search.`);
   return { suspended: { at, reason: why } };
 }
 
@@ -3359,7 +3393,7 @@ export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAv
       ? `Review ${reviewFirst.map((d) => d.id).join(', ')} first${pendingCount > reviewFirst.length ? ` (${pendingCount} are waiting in all)` : ''}.`
       : reviewNote,
     plan.length
-      ? `Send ${plan.length} team${plan.length === 1 ? '' : 's'} to ${plan.map((p) => p.sector).join(', ')}: together a ${last.chanceFoundByPlanSoFar} chance of finding the person, at ${pct(planned.teamPod)} POD each.`
+      ? `Send ${plan.length} team${plan.length === 1 ? '' : 's'} to ${plan.map((p) => p.sector).join(', ')}: together a ${last.chanceFoundByPlanSoFar} chance of finding the person, at ${pct(planned.teamPod)} POD each${isSegmentLayout(layoutOf(s.scn)) ? ' in a segment of average size (more in a smaller segment, less in a larger one)' : ''}.`
       : planned.message ?? 'No sector is free to plan.',
     teamsBack.length ? `${teamsBack.length} team${teamsBack.length === 1 ? ' is' : 's are'} back and need${teamsBack.length === 1 ? 's' : ''} a POD: ${teamsBack.map((t) => t.sector).join(', ')}.` : 'No team is back waiting for a POD.',
   ]
@@ -3593,7 +3627,7 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
     return {};
   });
   if (!w.current) throw new Error('This assignment belongs to a mission that has ended or was reset.');
-  if (w.stale === 'recalled') throw new Error(`The team for sector ${prop.sector} was recalled after the person was found. No search result can be recorded for it.`);
+  if (w.stale === 'recalled') throw new Error(`The team for sector ${prop.sector} was recalled, so no search result can be recorded for it. Assign the sector again to search it.`);
   if (w.stale) throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
   await Promise.all([
     // A result reported by a field team comment gets one answer on the issue: the reply that the
@@ -3791,18 +3825,24 @@ async function writeAfterActionReport(projectKey, accountId, via) {
     properties: { [PROPERTY]: propFor(mission, { kind: 'report-document', mission: mission.kind }) },
     description: { type: 'doc', version: 1, content },
   });
+  const logMissing = [];
   for (let i = 0; i < earlierLog.length; i += AAR_LOG_PER_COMMENT) {
     const part = earlierLog.slice(i, i + AAR_LOG_PER_COMMENT);
-    await jira
-      .addComment(issueKey, [jira.adf.p(jira.adf.text(`Decision log, entries ${i + 1} to ${i + part.length} of ${wholeLog.length} (oldest first).`)), ADF.bullets(part.map(logLine))])
-      .catch(softJira('after-action report log comment'));
+    const body = [jira.adf.p(jira.adf.text(`Decision log, entries ${i + 1} to ${i + part.length} of ${wholeLog.length} (oldest first).`)), ADF.bullets(part.map(logLine))];
+    const wrote = await jira.addComment(issueKey, body).then(() => true, () => jira.addComment(issueKey, body).then(() => true, () => false));
+    if (!wrote) {
+      logMissing.push(`${i + 1} to ${i + part.length}`);
+      await jira
+        .addComment(issueKey, [jira.adf.p(jira.adf.strong('Decision log incomplete here. '), jira.adf.text(`Entries ${i + 1} to ${i + part.length} of ${wholeLog.length} could not be added to this report. Write the report again before ending the mission, so the whole log is kept.`))])
+        .catch(softJira('after-action report log comment'));
+    }
   }
   // Remember the latest report on the mission record, so the page can link to it after a reload, and
   // every report this mission wrote (reportIssueKeys), so resetting a training mission can remove them.
   await inMission(projectKey, missionIdOf(mission), (latest) => ({
     mission: { ...latest, report: { issueKey, at: now, by: accountId, ...(via ? { via } : {}) }, reportIssueKeys: [...(latest.reportIssueKeys ?? []), issueKey] },
   }));
-  return { issueKey };
+  return { issueKey, ...(logMissing.length ? { logMissing } : {}) };
 }
 
 // ---------- ending a mission ----------

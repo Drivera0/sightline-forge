@@ -86,3 +86,36 @@ test('a field comment can give a clue or sighting as a UTM or MGRS grid referenc
   assert.deepEqual([c.lat, c.lon, c.note], [49.3712, -122.9441, 'glove']);
   assert.match(JSON.stringify(parseFieldComment('sightline clue somewhere near the creek')), /UTM or MGRS/);
 });
+
+test("review fixes: hemisphere letters, band check, band edges, near the equator, Norway and Svalbard", async () => {
+  const { leadingCoord: lc, parseCoord: pc, utmText: ut, gridFill: gf } = await import("../src/lib/coords.js");
+  // S written for "south" (GIS style) and the band form give the same place (Sydney).
+  const band = pc("56H 334873 6252187");
+  const hemi = pc("56S 334873 6252187");
+  assert.ok(band.lat < -33.8 && band.lat > -33.9, String(band.lat));
+  assert.deepEqual({ lat: hemi.lat, lon: hemi.lon }, { lat: band.lat, lon: band.lon });
+  // A real band S position (32 to 40 N) stays in the north.
+  assert.ok(pc("10S 550000 4180000").lat > 37);
+  // A band letter that disagrees with the numbers is refused.
+  assert.equal(pc("10C 503712 5469345"), null);
+  // References just inside a band edge, and low-precision ones, are placed (they were refused).
+  for (const [ref, lat, lon] of [["37G BG 84889 81760", -47.9813, 36.1172], ["49H BR 46093 72149", -39.9627, 108.0273]]) {
+    const p = pc(ref);
+    assert.ok(p && Math.abs(p.lat - lat) < 0.001 && Math.abs(p.lon - lon) < 0.001, `${ref} ${JSON.stringify(p)}`);
+  }
+  for (const ref of ["10U EU 0 1", "10V EH 0 0", "36M WS 0 1"]) assert.ok(pc(ref), ref);
+  // Within 100 km north of the equator the northing has fewer than six digits.
+  const eq = pc("37N 500000 55000");
+  assert.ok(eq && eq.lat > 0.49 && eq.lat < 0.51, JSON.stringify(eq));
+  // Read-back uses the zones maps use in Norway and on Svalbard.
+  assert.match(ut(60.3913, 5.3221), /^32V 297\d{3} 6700\d{3}$/);
+  assert.match(ut(79, 10), /^33X /);
+  assert.match(ut(78.9, 20), /^33X /);
+  // What a latitude box converts: grid references and "lat, lon" with decimal points, nothing else.
+  assert.deepEqual(gf("10U 503712 5469345"), { lat: "49.37680", lon: "-122.94886" });
+  assert.deepEqual(gf("49.3712, -122.9441"), { lat: "49.37120", lon: "-122.94410" });
+  assert.equal(gf("49,3712"), null);
+  assert.equal(gf("49,37"), null);
+  assert.equal(gf("49.3712"), null);
+  assert.ok(lc("10U 503712 5469345 glove").rest === "glove");
+});

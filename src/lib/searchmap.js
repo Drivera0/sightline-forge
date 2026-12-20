@@ -220,7 +220,7 @@ export function rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPo
   const within = distance ? (a, b) => dist(a.sector) - dist(b.sector) || a.sector.localeCompare(b.sector) : (a, b) => b.pos - a.pos || a.sector.localeCompare(b.sector);
   const byPos = Object.keys(poa)
     .filter((s) => !skip.has(s))
-    .map((s) => ({ sector: s, poa: poa[s], coverage: coverage[s], pos: pos[s], teamPod: teamPodIn(sectorsPerSide, s, teamPod) }))
+    .map((s) => ({ sector: s, poa: poa[s], coverage: coverage[s], pos: pos[s], teamPod: Math.min(teamPodIn(sectorsPerSide, s, teamPod), podCap) }))
     .sort((a, b) => b.pos - a.pos || a.sector.localeCompare(b.sector));
   const out = [];
   for (let i = 0; i < byPos.length; ) {
@@ -311,7 +311,7 @@ export function planTeams(state, missed, prior, grid, sectorsPerSide, { teams = 
     const credited = capLook(m, cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, podHere]), podCap);
     const pos = credited.reduce((sum, [i, pod]) => sum + s.p[i] * pod, 0);
     allMiss *= 1 - pos;
-    plan.push({ sector, poa, coverage, pos, cumulativePos: 1 - allMiss, tiedWith: tied[sector], teamPod: podHere });
+    plan.push({ sector, poa, coverage, pos, cumulativePos: 1 - allMiss, tiedWith: tied[sector], teamPod: Math.min(podHere, podCap) });
     s = applyNegativeSearch(s, credited);
     m = recordMissed(m, credited);
   }

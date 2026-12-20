@@ -18,8 +18,8 @@ function arc(phi) {
 }
 
 /** UTM easting and northing (and zone) of a latitude and longitude. Northing is from the equator; false northing is added in the south. */
-export function toUtm(lat, lon) {
-  const zone = Math.min(60, Math.max(1, Math.floor((lon + 180) / 6) + 1));
+export function toUtm(lat, lon, inZone = null) {
+  const zone = inZone ?? Math.min(60, Math.max(1, Math.floor((lon + 180) / 6) + 1));
   const phi = (lat * Math.PI) / 180;
   const lam = ((lon - (zone * 6 - 183)) * Math.PI) / 180;
   const N = A / Math.sqrt(1 - E2 * Math.sin(phi) ** 2);
@@ -52,11 +52,27 @@ export function fromUtm(zone, easting, northing, north = true) {
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 const okLatLon = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
 
+/** Is this latitude inside the band a letter names (with half a degree to spare at the edges)? */
+function inBand(B, lat) {
+  const south = -80 + 8 * BANDS.indexOf(B);
+  return lat >= south - 0.5 && lat <= south + (B === 'X' ? 12.5 : 8.5);
+}
+
 function utmPoint(zone, band, easting, northing) {
   if (zone < 1 || zone > 60 || easting < 100000 || easting > 900000 || northing < 0 || northing > 10000000) return null;
+  const B = band.toUpperCase();
+  const at = (north) => {
+    const p = fromUtm(zone, easting, northing, north);
+    return okLatLon(p.lat, p.lon) ? { lat: r6(p.lat), lon: r6(p.lon) } : null;
+  };
   // The letter is the latitude band (as GPS units show it): N and later are north of the equator.
-  const p = fromUtm(zone, easting, northing, band.toUpperCase() >= 'N');
-  return okLatLon(p.lat, p.lon) ? { lat: r6(p.lat), lon: r6(p.lon) } : null;
+  // The position has to fall in that band, or the letter and the numbers disagree.
+  const p = at(B >= 'N');
+  if (p && inBand(B, p.lat)) return p;
+  // Many GIS tools write N or S for the hemisphere instead of the band. A real band N or S
+  // position has already matched above, so here the letter can only mean the hemisphere.
+  if (B === 'N' || B === 'S') return at(B === 'N');
+  return null;
 }
 
 function mgrsPoint(zone, band, square, digits) {
@@ -74,17 +90,20 @@ function mgrsPoint(zone, band, square, digits) {
   // Row letters repeat every 2,000 km: take the repeat that falls in the latitude band.
   const bandSouth = -80 + 8 * BANDS.indexOf(B);
   const north = B >= 'N';
-  const minN = toUtm(bandSouth, zone * 6 - 183).northing; // carries the false northing south of the equator
-  while (northing < minN - 1) northing += 2000000;
-  if (northing > 10000000) return null;
-  const p = fromUtm(zone, easting, northing, north);
-  if (!okLatLon(p.lat, p.lon) || p.lat < bandSouth - 0.5 || p.lat > bandSouth + (B === 'X' ? 12.5 : 8.5)) return null;
-  return { lat: r6(p.lat), lon: r6(p.lon) };
+  // Bands are at most 12 degrees tall and the repeats are about 18 degrees apart, so at most one
+  // repeat lands in the band. Trying each (rather than starting from the band's south edge) keeps
+  // references just inside a band edge, where the edge's own northing is not a safe floor.
+  void bandSouth;
+  for (; northing <= 10000000; northing += 2000000) {
+    const p = fromUtm(zone, easting, northing, north);
+    if (okLatLon(p.lat, p.lon) && inBand(B, p.lat)) return { lat: r6(p.lat), lon: r6(p.lon) };
+  }
+  return null;
 }
 
 const DEC = '(-?\\d{1,3}(?:\\.\\d+)?)';
 const RE_DECIMAL = new RegExp(`^${DEC}\\s*(?:,\\s*|\\s+)${DEC}(?![\\d.])`);
-const RE_UTM = /^(\d{1,2})\s*([C-HJ-NP-X])\s+(\d{6})(?:\.\d+)?\s*(?:m?E)?\s*[,\s]\s*(\d{6,7})(?:\.\d+)?\s*(?:m?N)?(?![\d.])/i;
+const RE_UTM = /^(\d{1,2})\s*([C-HJ-NP-X])\s+(\d{6})(?:\.\d+)?\s*(?:m?E)?\s*[,\s]\s*(\d{1,7})(?:\.\d+)?\s*(?:m?N)?(?![\d.])/i;
 const RE_MGRS = /^(\d{1,2})\s*([C-HJ-NP-X])\s*([A-HJ-NP-Z]{2})\s*(\d{1,5}\s+\d{1,5}|\d{2,10})(?![\d.])/i;
 
 /**
@@ -118,9 +137,48 @@ export function parseCoord(text) {
   return p && !p.rest ? { lat: p.lat, lon: p.lon, format: p.format } : null;
 }
 
+/** The UTM zone maps use at a place: the 6 degree zone, except in south-west Norway (32V) and on Svalbard (31X, 33X, 35X, 37X). */
+export function gridZone(lat, lon) {
+  const zone = Math.min(60, Math.max(1, Math.floor((lon + 180) / 6) + 1));
+  if (lat >= 56 && lat < 64 && lon >= 3 && lon < 12) return 32;
+  if (lat >= 72 && lat <= 84 && lon >= 0 && lon < 42) return lon < 9 ? 31 : lon < 21 ? 33 : lon < 33 ? 35 : 37;
+  return zone;
+}
+
+/**
+ * What a whole position entered in a latitude box fills in: { lat, lon } as text in decimal degrees,
+ * or null when the text is not one. A grid reference always counts. "lat, lon" counts only when both
+ * numbers have a decimal point, so a latitude written with a decimal comma ("49,37") is left alone.
+ */
+export function gridFill(text) {
+  const t = String(text ?? '').trim();
+  const p = parseCoord(t);
+  if (!p) return null;
+  if (p.format === 'decimal' && !/^-?\d+\.\d+\s*(?:,\s*|\s+)-?\d+\.\d+$/.test(t)) return null;
+  return { lat: p.lat.toFixed(5), lon: p.lon.toFixed(5) };
+}
+
+/**
+ * Props for a latitude box that also takes a whole position: it is converted when pasted, or when
+ * the box is left, never while typing (a half-typed grid reference is a valid shorter one).
+ */
+export const gridBox = (apply) => ({
+  onPaste: (e) => {
+    const p = gridFill(e.clipboardData?.getData('text'));
+    if (p) {
+      e.preventDefault();
+      apply(p);
+    }
+  },
+  onBlur: (e) => {
+    const p = gridFill(e.target.value);
+    if (p) apply(p);
+  },
+});
+
 /** A position as UTM text, e.g. "10U 503712 5469345", for reading back over the radio. */
 export function utmText(lat, lon) {
   if (!okLatLon(lat, lon) || lat < -80 || lat > 84) return '';
-  const u = toUtm(lat, lon);
+  const u = toUtm(lat, lon, gridZone(lat, lon));
   return `${u.zone}${u.band} ${Math.round(u.easting)} ${Math.round(u.northing)}`;
 }

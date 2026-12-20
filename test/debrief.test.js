@@ -71,7 +71,7 @@ test("an incomplete search with clues: stored, counted at the team's POD, in the
   assert.match(comments, /Report each clue with Report a sighting/);
   assert.doesNotMatch(comments, /\bclear(ed)?\b/i);
 
-  assert.ok(m.events.some((e) => /searched at 25% POD, nobody found\. Debrief: Incomplete search/.test(e.what)), "decision log carries the debrief");
+  assert.ok(m.events.some((e) => /searched at 25% POD \(50% on the 50% of the sector that was searched\), nobody found\. Debrief: Incomplete search/.test(e.what)), "decision log carries the debrief");
 
   // A later round keeps the earlier debrief on the record.
   await mission.createAssignment(P, sector, ME);

@@ -1,5 +1,5 @@
 /** Shown before a mission exists: what Sightline does, the one-click training mission, and the real mission form. */
-import { parseCoord } from '../../src/lib/coords.js';
+import { gridBox } from '../../src/lib/coords.js';
 import { LPB_CATEGORIES, LPB_CITATION, LPB_EVIDENCE, lpbRingsM } from '../../src/lib/lpb.js';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Btn } from './panels.jsx';
@@ -197,14 +197,12 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
                   type="text"
                   className="mono"
                   value={form.lat}
-                  onChange={(e) => {
-                    const p = parseCoord(e.target.value);
-                    setForm(p ? { ...form, lat: p.lat.toFixed(5), lon: p.lon.toFixed(5) } : { ...form, lat: e.target.value });
-                  }}
+                  onChange={set('lat')}
+                  {...gridBox((p) => setForm((f) => ({ ...f, ...p })))}
                   placeholder="49.37000"
-                  title='Decimal degrees. Or paste a whole position here: UTM (10U 503712 5469345), MGRS / USNG (10U EV 0371 6934), or "lat, lon".'
+                  title='Decimal degrees. Or enter a whole position here: UTM (10U 503712 5469345), MGRS / USNG (10U EV 0371 6934), or "lat, lon". It is converted when you paste it or leave the box.'
                 />
-                <span className="hint">Or paste a UTM or MGRS / USNG grid reference here.</span>
+                <span className="hint">Or enter a UTM or MGRS / USNG grid reference here; it is converted when you leave the box.</span>
               </label>
               <label>
                 Longitude

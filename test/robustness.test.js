@@ -444,3 +444,40 @@ test("ground searched is the share of the map touched, separate from search effo
   assert.ok(Math.abs(m.groundSearched - 1 / 25) < 0.005, String(m.groundSearched));
   assert.ok(m.overallPod > m.groundSearched, "the middle sector holds more of the chance than of the ground");
 });
+
+test("an early recall and its reason stay in the log after the sector is assigned again", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  await mission.setTeam(P, a.issueKey, { name: "Dog 1", type: "dog" }, "u1");
+  await mission.recallTeam(P, a.issueKey, "Lightning on the ridge", "u1");
+  const b = await mission.createAssignment(P, "B2", "u1");
+  const m = await mission.getMission(P);
+  const recalled = m.events.filter((e) => /recalled before finishing \(Lightning on the ridge\)/.test(e.what));
+  assert.equal(recalled.length, 1);
+  assert.equal(recalled[0].issueKey, a.issueKey);
+  assert.ok(m.events.some((e) => e.what === "Sector B2 assigned" && e.issueKey === b.issueKey));
+  const text = site.text((await mission.createAfterActionReport(P, "u1")).issueKey);
+  assert.match(text, /Lightning on the ridge/);
+});
+
+test("a find position far off the map is refused; one just off it is kept", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  await assert.rejects(mission.markFound(P, { sector: "A1", lat: "4.948165", lon: "-122.96652" }, "u1"), /far outside the search map, so nothing was recorded/);
+  assert.equal((await mission.getMission(P)).found ?? null, null);
+  const here = (await mission.getMission(P)).lkp;
+  await mission.markFound(P, { sector: "A1", lat: here.lat + 0.03, lon: here.lon }, "u1");
+  assert.ok((await mission.getMission(P)).found.position);
+});
+
+test("an incomplete search keeps the team's own POD and the share in the log, also after a second round", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "C3", "u1");
+  await mission.completeAssignment(P, a.issueKey, 0.7, "u1", undefined, { debrief: { completed: false, covered: 50 } });
+  const line = (m) => m.events.find((e) => /^Sector C3 searched at 35% POD/.test(e.what))?.what ?? "";
+  assert.match(line(await mission.getMission(P)), /70% on the 50%/);
+  await mission.createAssignment(P, "C3", "u1");
+  assert.match(line(await mission.getMission(P)), /70% on the 50%/);
+});
