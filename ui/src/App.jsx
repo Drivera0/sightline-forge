@@ -736,6 +736,15 @@ export default function App() {
     const r = await run(`team-${s.sector}`, () => call('setTeam', { issueKey: s.assignment.issueKey, name, type: type || undefined }), false);
     if (r) toast(`Team for ${s.sector} saved: ${name}.`);
   };
+  const addTeam = async (s, name, type) => {
+    const r = await run(`team-${s.sector}`, () => call('setTeam', { issueKey: s.assignment.issueKey, name, type: type || undefined, add: true }), false);
+    if (r) toast(`${name} added to ${s.sector}. Record one combined result for the sector when the teams are back.`);
+    return !!r;
+  };
+  const removeTeam = async (s, name) => {
+    const r = await run(`team-${s.sector}`, () => call('setTeam', { issueKey: s.assignment.issueKey, name, remove: true }), false);
+    if (r) toast(`${name} taken off ${s.sector}.`);
+  };
   const moveLkp = async () => {
     const { lat, lon, reason } = lkpDlg;
     const r = await run('lkp', () => call('moveLastKnownPoint', { lat, lon, reason }), false);
@@ -1247,7 +1256,7 @@ export default function App() {
                 )}
                 {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
                   <>
-                    <TeamNamer key={`team-${sel.sector}-${sel.assignment.issueKey}`} s={sel} free={free} busy={busy} onSave={saveTeam} />
+                    <TeamNamer key={`team-${sel.sector}-${sel.assignment.issueKey}`} s={sel} free={free} busy={busy} onSave={saveTeam} onAdd={addTeam} onRemove={removeTeam} />
                     <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
                     <button type="button" className="linklike" disabled={!free} onClick={() => setRecallDlg({ sector: sel.sector, issueKey: sel.assignment.issueKey, reason: '' })} title="Call this team back before it finished. No search result is recorded.">
                       Recall this team…

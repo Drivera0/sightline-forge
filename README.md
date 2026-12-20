@@ -228,7 +228,7 @@ this app.
 | Move the last known point | When new evidence puts the person elsewhere (a confirmed sighting, a phone ping), the last known point is moved from the More menu, with a reason. Only the search manager in charge can. The starting chances are rebuilt around the new point and every recorded search is applied again; the sectors stay where they are. The point must be on the map. |
 | Grid references | Positions can be given as decimal degrees, UTM (`10U 503712 5469345`) or MGRS / USNG (`10U EV 0371 6934`): pasted or typed into a latitude box on the page (converted on paste or on leaving the box, never mid-typing), or written in a field comment (`clue 10U 503712 5469345 glove by the creek`). An MGRS reference names a square; its middle is used. A UTM letter is read as the latitude band and must agree with the numbers; N or S that does not is read as the hemisphere. |
 | Where and how the person was found | Marking the person found can record the exact position and their condition. Both go in the after-action report, the position also as UTM. A position far outside the map is refused as a likely typing mistake. |
-| Team name and type | The team on an assignment can be named and typed (ground, dog, drone, vehicle, boat) from the sector's panel. The issue, the decision log and the after-action report then say who searched what. |
+| Team name and type | The team on an assignment can be named and typed (ground, dog, drone, vehicle, boat) from the sector's panel. Further teams can be added to the same sector (up to six) and taken off again; they share one combined result. The issue, the decision log and the after-action report then say who searched what. |
 | Route and containment tasks | A team running a trail or drainage, or holding a trailhead or road junction, is added from the More menu. Each task has its own Jira issue, shows on the mission page until it is ended, and is in the decision log and the after-action report. Tasks give no search credit on the map. |
 | Withdraw a wrong find | If the report that the person was found turns out to be wrong, the search manager in charge can withdraw it from the More menu. The search opens again with the map, searches and decisions as they were, and the withdrawn find stays in the decision log. |
 | Recall a team early | A team called back before it finished (weather, injury, a better lead) is recalled with a reason from the sector's panel. No search result is recorded, so the map credits nothing, and the sector can be assigned again. |
@@ -392,7 +392,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 513 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 514 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -545,7 +545,8 @@ site admin, and Reset. The unit tests cover their backend logic.
 - The last known point can be moved only within the map the mission started with. The map itself
   cannot grow or shift: evidence beyond its edge needs a new mission. A report from outside the map is
   refused for the same reason.
-- One team per sector at a time, and every task is an area search of a sector. Route (hasty) and
+- One assignment per sector at a time. Up to six teams can be named on it, but they share one
+  combined result: the map takes one POD for the sector, not one per team. Route (hasty) and
   containment tasks are tracked and logged but give no search credit and have no line on the map, and a
   team's type is recorded but does not change the planning POD.
 - One mission per project at a time. A wrong find can be withdrawn (More, Withdraw the find), which

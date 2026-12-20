@@ -430,7 +430,69 @@ export function TaskList({ tasks, free, busy, onEnd }) {
 }
 
 /** Name the team on an open assignment and say what kind it is; shows the saved team until edited. */
-export function TeamNamer({ s, free, busy, onSave }) {
+const TEAM_TYPE_OPTIONS = [
+  ['', 'type not stated'],
+  ['ground', 'ground team'],
+  ['dog', 'dog team'],
+  ['drone', 'drone team'],
+  ['vehicle', 'vehicle team'],
+  ['boat', 'boat team'],
+  ['other', 'other resource'],
+];
+const typeWord = (t) => TEAM_TYPE_OPTIONS.find(([v]) => v === t)?.[1] ?? '';
+
+/** Further teams working the same sector under the same assignment: listed, removable, with a row to add one. */
+function MoreTeams({ s, free, busy, onAdd, onRemove }) {
+  const others = s.assignment?.team?.others ?? [];
+  const [name, setName] = useState('');
+  const [type, setType] = useState('');
+  const working = busy === `team-${s.sector}`;
+  return (
+    <div className="team-namer more-teams">
+      {others.length > 0 && (
+        <span className="team-chips" aria-label="Other teams in this sector">
+          Also here:
+          {others.map((o) => (
+            <span className="chip" key={o.name}>
+              {o.name}
+              {o.type ? ` (${typeWord(o.type)})` : ''}
+              <button type="button" disabled={!free || working} onClick={() => onRemove(s, o.name)} aria-label={`Take ${o.name} off this sector`} title={`Take ${o.name} off this sector`}>
+                ×
+              </button>
+            </span>
+          ))}
+        </span>
+      )}
+      <label>
+        Add a team{' '}
+        <input type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Team 4" aria-label="Name of the team to add" disabled={!free} />
+      </label>
+      <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type of the team to add" disabled={!free}>
+        {TEAM_TYPE_OPTIONS.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+      <Btn
+        kind="ghost"
+        busy={working}
+        disabled={!free || !name.trim()}
+        onClick={async () => {
+          if (await onAdd(s, name.trim(), type)) {
+            setName('');
+            setType('');
+          }
+        }}
+        title="Several teams can work one sector. Record one combined result for the sector when they are back."
+      >
+        Add team
+      </Btn>
+    </div>
+  );
+}
+
+export function TeamNamer({ s, free, busy, onSave, onAdd, onRemove }) {
   const saved = s.assignment?.team ?? null;
   const [name, setName] = useState(saved?.name ?? '');
   const [type, setType] = useState(saved?.type ?? '');
@@ -453,6 +515,7 @@ export function TeamNamer({ s, free, busy, onSave }) {
       <Btn kind="ghost" busy={busy === `team-${s.sector}`} disabled={!free || !name.trim() || !changed} onClick={() => onSave(s, name.trim(), type)} title="Save who is searching this sector. It goes on the issue, the decision log and the after-action report.">
         {saved && !changed ? 'Saved' : 'Save team'}
       </Btn>
+      {saved && onAdd && <MoreTeams s={s} free={free} busy={busy} onAdd={onAdd} onRemove={onRemove} />}
     </div>
   );
 }

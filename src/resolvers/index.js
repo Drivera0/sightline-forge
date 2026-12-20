@@ -190,7 +190,7 @@ resolver.define(
   'setTeam',
   write(async ({ payload, context }) => {
     const projectKey = projectOf(context);
-    await mission.setTeam(projectKey, issueInProject(payload, projectKey), { name: payload?.name, type: payload?.type }, context.accountId);
+    await mission.setTeam(projectKey, issueInProject(payload, projectKey), { name: payload?.name, type: payload?.type, add: payload?.add === true, remove: payload?.remove === true }, context.accountId);
     return mission.getMission(projectKey);
   }),
 );

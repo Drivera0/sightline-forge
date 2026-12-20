@@ -539,3 +539,27 @@ test("route and containment tasks are tracked, logged and reported, and give no 
   assert.match(text, /None of the 7 recorded actions came through the Rovo agent/);
   assert.match(text, /Counted: 1 mission start, 1 after-action report and 5 command decisions\./);
 });
+
+test("several teams can work one sector under one assignment, with one combined result on the record", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  await assert.rejects(mission.setTeam(P, a.issueKey, { name: "Team 4", add: true }, "u1"), /Name the first team/);
+  await mission.setTeam(P, a.issueKey, { name: "Dog 1", type: "dog" }, "u1");
+  const r = await mission.setTeam(P, a.issueKey, { name: "Team 4", type: "ground", add: true }, "u1");
+  assert.equal(r.team.label, "Dog 1 (dog team) with Team 4 (ground team)");
+  await assert.rejects(mission.setTeam(P, a.issueKey, { name: "team 4", add: true }, "u1"), /already on sector B2/);
+  await mission.setTeam(P, a.issueKey, { name: "Drone A", type: "drone", add: true }, "u1");
+  await mission.setTeam(P, a.issueKey, { name: "Drone A", remove: true }, "u1");
+  await assert.rejects(mission.setTeam(P, a.issueKey, { name: "Drone A", remove: true }, "u1"), /not an added team/);
+  // Renaming the first team keeps the added ones.
+  await mission.setTeam(P, a.issueKey, { name: "Dog 2", type: "dog" }, "u1");
+  let m = await mission.getMission(P);
+  const view = m.sectors.find((x) => x.sector === "B2").assignment.team;
+  assert.equal(view.label, "Dog 2 (dog team) with Team 4 (ground team)");
+  assert.deepEqual(view.others, [{ name: "Team 4", type: "ground" }]);
+  assert.match(site.issues.get(a.issueKey).comments.join(" "), /added Team 4 \(ground team\) to sector B2.*one combined result/);
+  await mission.completeAssignment(P, a.issueKey, 0.7, "u1");
+  m = await mission.getMission(P);
+  assert.ok(m.events.some((e) => /^Sector B2 searched by Dog 2 \(dog team\) with Team 4 \(ground team\) at 70% POD/.test(e.what)), JSON.stringify(m.events.map((e) => e.what)));
+});

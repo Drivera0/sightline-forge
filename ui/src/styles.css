@@ -4867,3 +4867,37 @@ button.linklike {
   flex: 1;
   min-width: 0;
 }
+
+/* Further teams in the same sector: chips with a remove button, then a row to add one. */
+.team-namer .more-teams {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+}
+.team-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--text-2);
+}
+.team-chips .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 999px;
+  background: var(--sunken);
+  color: var(--text);
+}
+.team-chips .chip button {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 4px;
+}
+.team-chips .chip button:hover:not(:disabled) {
+  color: var(--text);
+}

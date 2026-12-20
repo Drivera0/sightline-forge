@@ -449,7 +449,10 @@ export const trackNote = (a) =>
 /** The kinds of team that can be sent, as they read in the record. */
 export const TEAM_TYPES = { ground: 'ground team', dog: 'dog team', drone: 'drone team', vehicle: 'vehicle team', boat: 'boat team', other: 'other resource' };
 /** "Dog 1 (dog team)" for a team's name and type, or "" when the team was not named. */
-export const teamLabel = (t) => (t?.name ? `${t.name}${t.type ? ` (${TEAM_TYPES[t.type]})` : ''}` : '');
+const oneTeam = (t) => `${t.name}${t.type ? ` (${TEAM_TYPES[t.type]})` : ''}`;
+/** Up to this many teams can work one sector together, under one assignment and one combined result. */
+export const MAX_TEAMS_PER_SECTOR = 6;
+export const teamLabel = (t) => (t?.name ? [t, ...(t.others ?? [])].map(oneTeam).join(' with ') : '');
 const teamOf = (a) => (a?.team ? { team: a.team } : {});
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
@@ -904,7 +907,7 @@ export async function getMission(projectKey, { release = true } = {}) {
       ...(isSegmentLayout(map.sectorsPerSide) ? { areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide, sec) } : {}),
       poa: poa[sec],
       coverage: coverage[sec],
-      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), ...(assignments[sec].status === 'searched' && assignments[sec].track ? { track: { lengthM: assignments[sec].track.lengthM, sweepWidthM: assignments[sec].track.sweepWidthM, touchedShare: assignments[sec].track.touchedShare } } : {}), ...(assignments[sec].team ? { team: { name: assignments[sec].team.name, type: assignments[sec].team.type ?? null, label: teamLabel(assignments[sec].team) } } : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
+      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), ...(assignments[sec].status === 'searched' && assignments[sec].track ? { track: { lengthM: assignments[sec].track.lengthM, sweepWidthM: assignments[sec].track.sweepWidthM, touchedShare: assignments[sec].track.touchedShare } } : {}), ...(assignments[sec].team ? { team: { name: assignments[sec].team.name, type: assignments[sec].team.type ?? null, label: teamLabel(assignments[sec].team), others: (assignments[sec].team.others ?? []).map((o) => ({ name: o.name, type: o.type ?? null })) } } : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
     })),
     detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
@@ -2596,19 +2599,42 @@ export async function setTeam(projectKey, ref, input, accountId) {
   const type = input?.type == null || input.type === '' ? null : String(input.type).trim().toLowerCase();
   if (type && !TEAM_TYPES[type]) throw new Error(`Team type must be one of: ${Object.keys(TEAM_TYPES).join(', ')}.`);
   const { issueKey, sector } = await resolveAssignment(projectKey, ref);
-  const team = { name, ...(type ? { type } : {}), setBy: accountId ?? null, setAt: new Date().toISOString() };
+  const at = new Date().toISOString();
+  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  let team = null;
+  let said = '';
   const w = await inMission(projectKey, missionIdOf(mission), async () => {
     const latest = await kvs.get(asgKey(projectKey, sector));
     if (!isTeamOut(latest) || latest.issueKey !== issueKey) return { skip: true };
+    const others = latest.team?.others ?? [];
+    if (input?.add) {
+      // A further team in the same sector: one assignment, one combined result when they are back.
+      if (!latest.team?.name) return { refuse: 'Name the first team before adding another.' };
+      if (same(latest.team.name, name) || others.some((o) => same(o.name, name))) return { refuse: `${name} is already on sector ${sector}.` };
+      if (others.length + 1 >= MAX_TEAMS_PER_SECTOR) return { refuse: `A sector holds up to ${MAX_TEAMS_PER_SECTOR} teams at once.` };
+      team = { ...latest.team, others: [...others, { name, ...(type ? { type } : {}), addedBy: accountId ?? null, addedAt: at }] };
+      said = ` added ${oneTeam({ name, type })} to sector ${sector}. Teams there now: ${teamLabel(team)}. Record one combined result for the sector when they are back.`;
+    } else if (input?.remove) {
+      if (!others.some((o) => same(o.name, name))) return { refuse: `${name} is not an added team on sector ${sector}.` };
+      const rest = others.filter((o) => !same(o.name, name));
+      const { others: _dropped, ...first } = latest.team;
+      team = rest.length ? { ...first, others: rest } : first;
+      said = ` took ${name} off sector ${sector}. Teams there now: ${teamLabel(team)}.`;
+    } else {
+      if (others.some((o) => same(o.name, name))) return { refuse: `${name} is already an added team on sector ${sector}.` };
+      team = { name, ...(type ? { type } : {}), setBy: accountId ?? null, setAt: at, ...(others.length ? { others } : {}) };
+      said = ` set the team for sector ${sector}: ${teamLabel(team)}.`;
+    }
     await kvs.set(asgKey(projectKey, sector), { ...latest, team });
     return {};
   });
   if (!w.current) throw new Error(NO_MISSION);
   if (w.skip) throw new Error(`No team is out on sector ${sector} any more. Refresh to see what was recorded.`);
+  if (w.refuse) throw new Error(w.refuse);
   await jira
-    .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(` set the team for sector ${sector}: ${teamLabel(team)}.`))])
+    .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(said))])
     .catch(softJira('team comment'));
-  return { sector, issueKey, team: { name, type, label: teamLabel(team) } };
+  return { sector, issueKey, team: { name: team.name, type: team.type ?? null, label: teamLabel(team), others: (team.others ?? []).map((o) => ({ name: o.name, type: o.type ?? null })) } };
 }
 
 /** Tasks that are not an area search of a sector, as they read on the record. */
