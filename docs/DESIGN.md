@@ -61,6 +61,12 @@ reference brand colours, web fonts.
 | Menus, popovers, toasts: overlay surface, hairline, pop shadow | shadcn | The only shadows in the app | Floating layers need to separate from the page |
 | Dialogs: title bar, content, sticky right-aligned action bar | Slite, Fibery, Kickstarter | Cancel then the action; destructive action in red | Standard confirmation pattern |
 | Start screen options and the pre-flight box: bordered boxes, the suggested option outlined in the primary colour | Rejects list | No left stripes | Stripes were the last of the old treatment |
+| Review card lays itself out from its own width (a container query), with the three answers as one list and a footer bar for the queue | Linear detail, Cake audit log | Picture, facts, question, footer; no rule per column | It was styled twice, once per column, and the empty photo frame took a third of the card |
+| Map key and its switches are one bar along the bottom of the map card; the selected sector is a row under it | Chargetrip | Sunken bar, hairline above; switches are small segmented buttons | The key was loose text under the map and the selected sector was a box inside the card |
+| Timeline: a filter bar, then log rows edge to edge with the time in mono | Cake audit log | Hairline between rows, hover on the row | Reads as a log, not a paragraph |
+| Popovers use the same overlay surface as the menu; the map help button is a square header button | shadcn | One floating treatment | Three slightly different floating boxes |
+| Quick start and the folded insights row are 40 px bars like a card header | Linear | Same height and padding as headers | They were a different height from everything round them |
+| Plan lists are rows with hairlines, not grey pills | Linear, Attio | Same row rule as the other lists | Last of the boxes inside boxes |
 | Each selector is defined once | Maintenance | Change the rule in place | The stylesheet had rules defined two and three times and unused rules; these were merged or removed |
 
 ## Rules the tests hold
