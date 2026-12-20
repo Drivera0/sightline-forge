@@ -883,3 +883,21 @@ test("limits: period 30 is the last, the newest 200 check-ins are kept and the r
   assert.match(text, /Team check-ins: the log holds the newest 200/);
   assert.equal((text.match(/Check-in logged with the team in B2/g) ?? []).length, 200);
 });
+
+test("operational periods follow the mission lead after a handover, work while suspended and on a training mission", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  await mission.handOverMission(P, "u2-night", "u1");
+  await assert.rejects(mission.startPeriod(P, "u1", {}), /can start a new operational period/);
+  await assert.rejects(mission.setConsensus(P, "u1", { planners: [] }), /can set the starting chances/);
+  assert.equal((await mission.startPeriod(P, "u2-night", { objectives: "Night shift: hold containment" })).period, 2);
+  const h = await mission.handover(P);
+  assert.equal(h.operationalPeriod.n, 2);
+  assert.equal(h.operationalPeriod.objectives, "Night shift: hold containment");
+  await mission.suspendSearch(P, "Dark and raining, teams stood down", "u2-night");
+  assert.equal((await mission.startPeriod(P, "u2-night", {})).period, 3);
+  install(P);
+  await mission.startTraining(P, "u1");
+  assert.equal((await mission.startPeriod(P, "u1", { objectives: "Practice" })).period, 2);
+  assert.equal((await mission.getMission(P)).period.objectives, "Practice");
+});
