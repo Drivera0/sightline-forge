@@ -866,3 +866,20 @@ test("many check-ins do not push the rest off the page's log, and a period alone
   assert.doesNotMatch(desc, /Team briefing notes/);
   void a;
 });
+
+test("limits: period 30 is the last, the newest 200 check-ins are kept and the report says so, and the period is on the assignment issue", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  for (let i = 2; i <= 30; i++) assert.equal((await mission.startPeriod(P, "u1", { objectives: i === 30 ? "Final sweep of the basin" : "" })).period, i);
+  await assert.rejects(mission.startPeriod(P, "u1", {}), /operational period 30, the most it keeps/);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  const issue = JSON.stringify(site.issues.get(a.issueKey).description);
+  assert.match(issue, /Operational period/);
+  assert.match(issue, /30\. Objectives: Final sweep of the basin/);
+  for (let i = 0; i < 205; i++) await mission.recordContact(P, "B2", "u1");
+  const { issueKey } = await mission.createAfterActionReport(P, "u1");
+  const report = site.issues.get(issueKey);
+  const text = JSON.stringify(report.description) + report.comments.join(" ");
+  assert.match(text, /Team check-ins: the log holds the newest 200/);
+  assert.equal((text.match(/Check-in logged with the team in B2/g) ?? []).length, 200);
+});
