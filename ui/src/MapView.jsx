@@ -594,6 +594,9 @@ export default function MapView({
           const props = {
             className: `pin d-${d.decision}${sel ? ' sel' : ''}${picking ? ' inert' : ''}`,
             fill,
+            // Named for screen readers; keyboard users reach the same items in the detections table and with J and K.
+            role: 'img',
+            'aria-label': `${d.source === 'report' ? `Field report (${d.kind})` : data.kind === 'training' ? 'Drone detection' : 'Imported detection'} ${d.id} in sector ${d.sector}: ${decisionInfo(d).text}${sel ? ', selected' : ''}`,
             onMouseMove: enter,
             onClick: (e) => {
               e.stopPropagation();

@@ -12,11 +12,16 @@ import TrackPod from './TrackPod.jsx';
 
 export const POD_CHOICES = [0.3, 0.5, 0.7, 0.9];
 
-/** Makes a table row act as a button for keyboard users. */
-const rowKeys = (fn) => ({
+/**
+ * Lets keyboard users choose a table row with Enter or Space. The row keeps its table role, so a
+ * screen reader still reads it cell by cell under its column headers; the chosen row is marked with
+ * aria-current as well as by its look.
+ */
+const rowKeys = (fn, current = false) => ({
   tabIndex: 0,
-  role: 'button',
+  'aria-current': current ? 'true' : undefined,
   onKeyDown: (e) => {
+    if (e.target !== e.currentTarget) return; // a link or button inside the row handles its own keys
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       fn();
@@ -1089,7 +1094,7 @@ export function Sectors({ data, selected, onSelect, onHover, bare }) {
           </thead>
           <tbody>
             {shown.map((s) => (
-              <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
+              <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector), selected === s.sector)} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
                 <td>
                   <b className="sector-name" title={s.sector}>{s.sector}</b>
                 </td>
@@ -1277,7 +1282,7 @@ export function SectorsMini({ data, selected, onSelect, onHover }) {
                 );
               const st = state(s.assignment);
               return (
-                <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector))} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
+                <tr key={s.sector} className={selected === s.sector ? 'sel' : ''} onClick={() => onSelect(s.sector)} {...rowKeys(() => onSelect(s.sector), selected === s.sector)} onMouseEnter={() => onHover(s.sector)} onMouseLeave={() => onHover(null)}>
                   <td>
                     <b className="sector-name" title={s.sector}>{s.sector}</b>
                   </td>
@@ -1407,7 +1412,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
             </thead>
             <tbody>
               {shown.map((d) => (
-                <tr key={d.id} className={selectedId === d.id ? 'sel' : ''} onClick={() => onSelect(d.id)} {...rowKeys(() => onSelect(d.id))}>
+                <tr key={d.id} className={selectedId === d.id ? 'sel' : ''} onClick={() => onSelect(d.id)} {...rowKeys(() => onSelect(d.id), selectedId === d.id)}>
                   <td className="mono">{d.id}</td>
                   <td>{d.source === 'report' ? `Report (${d.kind})` : data.kind === 'training' ? 'Drone' : 'Imported'}</td>
                   <td>{d.sector}</td>
