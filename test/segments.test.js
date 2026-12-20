@@ -420,6 +420,6 @@ test("a segment mission 18 km across builds: every segment has cells, areas are 
   }
   const st = initialState(scn);
   const total = Object.values(sectorProbabilities(st, scn.grid, layout)).reduce((a, b) => a + b, 0) + st.outside;
-  assert.ok(total > 0.999 && total < 1.001, );
+  assert.ok(total > 0.999 && total < 1.001, "the chances sum to one");
   assert.ok(scn.grid.cols * scn.grid.cellM > 18000 && scn.grid.cols * scn.grid.cellM < 21000);
 });
