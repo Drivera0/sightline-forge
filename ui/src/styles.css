@@ -4934,3 +4934,22 @@ button.linklike {
   max-height: calc(100vh - 48px);
   overflow-y: auto;
 }
+
+/* The subject, hazards and radio channel every team is briefed with, under the status line. */
+.brief-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text-2);
+}
+.brief-line b {
+  font-weight: var(--w-semibold);
+  color: var(--text);
+  margin-right: 4px;
+}
+.brief-line.none {
+  color: var(--text-3);
+}

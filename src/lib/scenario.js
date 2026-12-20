@@ -485,8 +485,8 @@ export function gridLabels(sectorsPerSide) {
 }
 
 /**
- * Consensus starting chances (the Mattson consensus): each planner rates every sector from 1 (least
- * likely) to 9 (most likely), as on an ICS 215A worksheet. Each planner's ratings become shares of
+ * Consensus starting chances (the proportional consensus method): each planner rates every sector from 1 (least
+ * likely) to 9 (most likely). Each planner's ratings become shares of
  * the mapped area, and the shares are averaged over the planners. No sector can be rated 0: a sector
  * with no chance at the start could never gain one, whatever the searches show. Throws a readable error.
  * Returns { planners: [{ planner, scores }], shares: { A1: 0.0.. } } with shares summing to 1.

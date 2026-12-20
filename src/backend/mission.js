@@ -649,6 +649,12 @@ async function snapshot(projectKey, { release = false } = {}) {
       what: `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
       issueKey: null,
     })),
+    ...(mission.briefingLog ?? []).map((b) => ({
+      at: b.at,
+      by: b.by ?? null,
+      what: `Team briefing notes changed (${b.fields.map((f) => f.replace('subject', 'subject description').replace('radio', 'radio channel')).join(', ')}). They go on every assignment and task issued from then on${channelNote(b.via)}`,
+      issueKey: null,
+    })),
     ...(mission.travelLog ?? []).map((t) => ({
       at: t.at,
       by: t.by,
@@ -875,6 +881,8 @@ export async function getMission(projectKey, { release = true } = {}) {
     travel: mission.geo?.walk ? { basis: 'walk', setBy: mission.geo.walk.setBy, setAt: mission.geo.walk.setAt } : null,
     areaKm2: mappedAreaKm2(map.grid, map.sectorsPerSide),
     startedAt: mission.startedAt,
+    // What every team is told before it leaves: the subject's description, hazards, radio channel.
+    briefing: briefingOf(mission),
     // Set once someone marks the person found; null while the search is still on.
     found: s.found,
     // Who is in charge of a real mission, and the open suspension ({ at, by, reason }) or null.
@@ -1758,6 +1766,50 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
   return { moved: true, at, to, movedM: Math.round(movedM), bearing: bearing(scn0.lkp, to).word, notes };
 }
 
+/** The lines a team needs before it leaves: who it is looking for, the hazards, the radio channel. */
+export const BRIEFING_FIELDS = { subject: ['subject description', 500], hazards: ['hazards', 300], radio: ['radio channel', 80] };
+const briefingOf = (mission) => {
+  const b = mission?.briefing;
+  return b && (b.subject || b.hazards || b.radio) ? { subject: b.subject || null, hazards: b.hazards || null, radio: b.radio || null, setAt: b.setAt ?? null } : null;
+};
+/** Table rows for an assignment or task issue, and one spoken line for the radio. Empty when nothing is set. */
+const briefingRows = (mission) => {
+  const b = briefingOf(mission);
+  if (!b) return [];
+  return [...(b.subject ? [['Subject', b.subject]] : []), ...(b.hazards ? [['Hazards and safety', b.hazards]] : []), ...(b.radio ? [['Radio', b.radio]] : [])];
+};
+const briefingSpoken = (mission) => briefingRows(mission).map(([k, v]) => `${k}: ${endStop(v)} `).join('');
+
+/**
+ * Sets the subject description, hazards and radio channel that go on every assignment and task
+ * issued from then on, and into the radio briefing. Issues already created keep what they said.
+ */
+export async function setBriefing(projectKey, accountId, input, via) {
+  const { mission } = await load(projectKey);
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.found) throw new Error('The person has been found; no more teams are briefed.');
+  const refused = notInCharge(mission, accountId, 'change the team briefing notes');
+  if (refused) throw refused;
+  const next = {};
+  for (const [key, [label, max]] of Object.entries(BRIEFING_FIELDS)) {
+    const text = String(input?.[key] ?? '').replace(/\s+/g, ' ').trim();
+    if (text.length > max) throw new Error(`Keep the ${label} to ${max} characters or fewer (it is ${text.length}).`);
+    next[key] = text;
+  }
+  const at = new Date().toISOString();
+  let changed = [];
+  const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
+    if (latest.found) throw new Error('The person has been found; no more teams are briefed.');
+    const was = latest.briefing ?? {};
+    changed = Object.keys(BRIEFING_FIELDS).filter((k) => (was[k] ?? '') !== next[k]);
+    if (!changed.length) throw new Error('The briefing notes already say that. Nothing was changed.');
+    const entry = { at, by: accountId, via: via ?? null, fields: changed.map((k) => (next[k] ? k : `${k} removed`)) };
+    return { mission: { ...latest, briefing: { ...next, setBy: accountId, setAt: at }, briefingLog: [...(latest.briefingLog ?? []), entry].slice(-20) } };
+  });
+  if (!r.current) throw new Error('This mission ended while the briefing notes were being changed. Nothing was changed.');
+  return { set: true, at, changed, briefing: briefingOf({ briefing: { ...next, setAt: at } }) };
+}
+
 export async function setTravelBasis(projectKey, accountId, input) {
   const { mission } = await load(projectKey);
   if (!mission) throw new Error('No mission is running in this project.');
@@ -2326,6 +2378,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
             ['Division / sector', `${sec}: centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, about ${Math.round(fromLkp.distanceM)} m ${fromLkp.bearing} of the last known point`],
             ['Area', `about ${sectorAreaKm2(scn.grid, layoutOf(scn), sec).toFixed(2)} km²${isSegmentLayout(layoutOf(scn)) ? ` (about ${Math.round(sectorAreaKm2(scn.grid, layoutOf(scn), sec) * 247.105)} acres), the segment as drawn in the CalTopo or SARTopo file` : ''}`],
             ['Work assignment', `Search sector ${sec} for the missing person${toReview.length ? `. Check the ${toReview.length} undecided detection${toReview.length > 1 ? 's' : ''} and report${toReview.length > 1 ? 's' : ''} linked to this issue first` : ''}.`],
+            ...briefingRows(mission),
             ['Probability when assigned', `${pct(poa)} chance the person is here; searched so far to ${pct(coverage)} POD${r ? `; a team at ${pct(r.teamPod)} POD has a ${pct(r.pos)} chance of a find` : ''}`],
             ['Special instructions', confirmedHere.length ? `A confirmed sighting or credible lead is in this sector (${confirmedHere.map((d) => d.id).join(', ')}). Search it first.` : 'None from Sightline. Add the search manager\'s own instructions in a comment.'],
             ['Report back', 'Record how thoroughly the team searched (30, 50, 70 or 90% POD) in the Sightline panel on this issue, or tell the Search Coordinator in Rovo. Do not report a sector as empty: report the POD.'],
@@ -2682,6 +2735,7 @@ export async function createTask(projectKey, input, accountId, via) {
       content: [
         ...(mission.kind === 'training' ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Practice task, no real search.'))] : []),
         jira.adf.p(jira.adf.strong(`${TASK_KINDS[kind]} task. `), jira.adf.text(`${endStop(what)}${team ? ` Team: ${endStop(team)}` : ''}`)),
+        ...briefingRows(mission).map(([k, v]) => jira.adf.p(jira.adf.strong(`${k}. `), jira.adf.text(endStop(v)))),
         jira.adf.p(jira.adf.text('This task is tracked on the Sightline mission page and in the decision log. It gives no search credit on the probability map: only an area search of a sector, recorded with a POD, does. End the task on the mission page with what the team reports.')),
       ],
     },
@@ -2994,10 +3048,14 @@ export async function teamBriefing(projectKey, ref) {
     searchedSoFarPod: pct(s.coverage[sector]),
     chanceATeamAt60PercentFindsThem: r ? pct(r.pos) : null,
     checkFirst: toCheck,
+    subject: briefingOf(s.mission)?.subject ?? 'No description entered. Ask the search manager before the team leaves.',
+    hazards: briefingOf(s.mission)?.hazards ?? undefined,
+    radio: briefingOf(s.mission)?.radio ?? undefined,
     reportBack: 'Report how thoroughly the sector was searched as a POD of 30, 50, 70 or 90 percent. Never report it as empty.',
     radioBriefing:
       `Sector ${sector}. Centre ${centre.lat.toFixed(5)}, ${centre.lon.toFixed(5)}, ${dist} metres ${dir} of the last known point, about ${sectorAreaKm2(s.map.grid, s.map.sectorsPerSide, sector).toFixed(2)} square kilometres. ` +
       `${pct(s.poa[sector])} chance the subject is here, searched so far to ${pct(s.coverage[sector])}. ` +
+      briefingSpoken(s.mission) +
       checkFirstLine(toCheck) +
       'Report back your POD: 30, 50, 70 or 90 percent.',
     note: s.scn.kind === 'training' ? 'Training mission: no real person is missing.' : undefined,
@@ -3670,6 +3728,7 @@ export async function handover(projectKey, since) {
     overallChanceFoundBySearchingSoFar: `${pct(overallPodOf(s.scn.prior, mapThen.missed))} -> ${pct(s.overallPod)}`,
     teamsOut,
     openTasks: openTasksOf(s.mission).map((t) => ({ id: t.id, type: t.kind, what: t.what, team: t.team ?? null, issueKey: t.issueKey, startedAt: t.createdAt })),
+    briefing: briefingOf(s.mission),
     waitingForReview: count('pending'),
     unsure: count('unsure'),
     droneSweep: !s.found && s.scn.waves.length > 0 && s.mission.wavesReleased < s.scn.waves.length ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown; more detections will arrive` : undefined,
@@ -3925,6 +3984,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
             `Nobody has marked the person found. ${Math.max(0, Math.round((Date.parse(now) - Date.parse(mission.startedAt)) / 60000))} minutes into the mission, ${s.teamsSent} team${s.teamsSent === 1 ? ' has' : 's have'} been sent and the searching recorded has a ${pct(s.overallPod)} chance of having found the person, wherever the starting map put them.`,
           ),
         ),
+    ...(briefingRows(mission).length ? [ADF.heading(2, 'Team briefing notes'), jira.adf.p(jira.adf.text('As they stood when this report was written. Every change is in the decision log.')), ADF.table(['Field', 'Value'], briefingRows(mission))] : []),
     ADF.heading(2, 'Summary'),
     ADF.bullets([
       [

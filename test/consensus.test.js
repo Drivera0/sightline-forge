@@ -1,5 +1,5 @@
 /**
- * Consensus starting chances (the Mattson consensus) on a real mission: each planner rates every
+ * Consensus starting chances (the proportional consensus method) on a real mission: each planner rates every
  * sector 1-9, the ratings become shares and are averaged, and the map is recomputed from them with
  * every recorded search still applied.
  */

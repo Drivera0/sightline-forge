@@ -176,6 +176,7 @@ export default function App() {
   const [taskDlg, setTaskDlg] = useState(null);
   const [handDlg, setHandDlg] = useState(null);
   const [recallDlg, setRecallDlg] = useState(null);
+  const [briefDlg, setBriefDlg] = useState(null); // subject, hazards, radio for every team briefing
   const [lkpDlg, setLkpDlg] = useState(null); // move the last known point: { lat, lon, reason }
   const [help, setHelp] = useState(false);
   const [wroteReport, setWroteReport] = useState(false);
@@ -756,6 +757,14 @@ export default function App() {
       toast(mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
     }
   };
+  const openBrief = () => setBriefDlg({ subject: data.briefing?.subject ?? '', hazards: data.briefing?.hazards ?? '', radio: data.briefing?.radio ?? '' });
+  const saveBrief = async () => {
+    const r = await run('brief', () => call('setBriefing', briefDlg), false);
+    if (r) {
+      setBriefDlg(null);
+      toast('Briefing notes saved. They go on every assignment and task issued from now on.');
+    }
+  };
   const addTask = async () => {
     const t = taskDlg;
     const r = await run('task', () => call('createTask', { kind: t.kind, what: t.what.trim(), team: t.team.trim() || undefined }), false);
@@ -1045,6 +1054,7 @@ export default function App() {
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
     ...(!found ? [{ label: 'Add a route or containment task', onSelect: () => setTaskDlg({ kind: 'route', what: '', team: '' }), disabled: !free || !!data.suspended, title: data.suspended ? 'The search is suspended. Resume it to send a team.' : 'A trail or drainage to run, or a point to hold: tracked and logged, with no search credit on the map' }] : []),
+    ...(!found ? [{ label: 'Subject and briefing notes', onSelect: openBrief, disabled: !free, title: 'Who the teams are looking for, the hazards and the radio channel: they go on every assignment and task' }] : []),
     ...(!found && !training
       ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '' }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
       : []),
@@ -1573,6 +1583,38 @@ export default function App() {
         </div>
       </header>
       <StatusSentence data={data} onJump={onJump} free={peopleFree} />
+      {!found &&
+        (data.briefing ? (
+          <p className="brief-line">
+            {data.briefing.subject && (
+              <span>
+                <b>Subject</b> {data.briefing.subject}
+              </span>
+            )}
+            {data.briefing.hazards && (
+              <span>
+                <b>Hazards</b> {data.briefing.hazards}
+              </span>
+            )}
+            {data.briefing.radio && (
+              <span>
+                <b>Radio</b> {data.briefing.radio}
+              </span>
+            )}
+            <button type="button" className="linkish" onClick={openBrief} disabled={!free}>
+              Edit
+            </button>
+          </p>
+        ) : (
+          !training && (
+            <p className="brief-line none">
+              Teams are being briefed without a description of the subject.
+              <button type="button" className="linkish" onClick={openBrief} disabled={!free}>
+                Add one
+              </button>
+            </p>
+          )
+        ))}
 
       <Toasts items={toasts} dismiss={dismiss} />
 
@@ -1691,6 +1733,31 @@ export default function App() {
         {data.simulatedPath && <span>Training data: real aerial test photos on a simulated flight path. No real person is missing.</span>}
       </div>
 
+      {briefDlg && (
+        <Dialog title="Subject and briefing notes" onClose={() => setBriefDlg(null)}>
+          <p>What every team needs before it leaves. These go on each assignment and task issued from now on, into the radio briefing and into the after-action report. Issues already created keep what they said.</p>
+          <label>
+            Subject: name, age, build, clothing, medical, will they answer a call
+            <textarea rows={3} maxLength={500} value={briefDlg.subject} onChange={(e) => setBriefDlg({ ...briefDlg, subject: e.target.value })} placeholder="Sam, 34, tall, red jacket, grey pack. Diabetic. Answers to Sam." />
+          </label>
+          <label>
+            Hazards and safety
+            <textarea rows={2} maxLength={300} value={briefDlg.hazards} onChange={(e) => setBriefDlg({ ...briefDlg, hazards: e.target.value })} placeholder="Creek is high. Cliffs above 600 m. Turn back by 16:30." />
+          </label>
+          <label>
+            Radio channel and check-in
+            <textarea rows={1} maxLength={80} value={briefDlg.radio} onChange={(e) => setBriefDlg({ ...briefDlg, radio: e.target.value })} placeholder="Channel 4, check in every 30 min" />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setBriefDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="primary" busy={busy === 'brief'} disabled={!free} onClick={saveBrief}>
+              Save the notes
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
       {lkpDlg && (
         <Dialog title="Move the last known point" onClose={() => setLkpDlg(null)}>
           <p>
@@ -2026,8 +2093,8 @@ export default function App() {
       {consensusDlg && (
         <Dialog title="Starting chances from your planners" onClose={() => setConsensusDlg(null)}>
           <p className="hint">
-            Each planner rates every sector from 1 (least likely) to 9 (most likely), on their own, as on an ICS 215A worksheet. Sightline turns each planner's
-            ratings into shares and averages them (the Mattson consensus). Within a sector the chance still leans towards the last known point. Every search,
+            Each planner rates every sector from 1 (least likely) to 9 (most likely), on their own. Sightline turns each planner's
+            ratings into shares and averages them (the proportional consensus method). Within a sector the chance still leans towards the last known point. Every search,
             photo answer and report recorded so far is applied to the new starting chances, so nothing recorded is lost.
           </p>
           {data.consensus && (

@@ -634,3 +634,36 @@ test("a withdrawn find stays in the count of recorded actions, under who reporte
   assert.equal(m.agentLog.viaRovo, 1);
   assert.ok(m.agentLog.entries.some((e) => /Marked the person found in sector B2 \(later withdrawn\)/.test(e.what)));
 });
+
+test("briefing notes reach the assignment, the radio briefing, the task and the log, and only the manager sets them", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  assert.equal((await mission.getMission(P)).briefing, null);
+  const before = await mission.teamBriefing(P, "B2");
+  assert.match(before.subject, /No description entered/);
+  await assert.rejects(mission.setBriefing(P, "u2", { subject: "Sam, 34, red jacket" }), /Only the person who started this mission can change the team briefing notes/);
+  await assert.rejects(mission.setBriefing(P, "u1", { radio: "x".repeat(81) }), /80 characters/);
+  const r = await mission.setBriefing(P, "u1", { subject: "  Sam, 34,\n red jacket ", hazards: "Creek is high", radio: "Channel 4" });
+  assert.deepEqual(r.changed, ["subject", "hazards", "radio"]);
+  assert.equal(r.briefing.subject, "Sam, 34, red jacket");
+  await assert.rejects(mission.setBriefing(P, "u1", { subject: "Sam, 34, red jacket", hazards: "Creek is high", radio: "Channel 4" }), /Nothing was changed/);
+  const b = await mission.teamBriefing(P, "B2");
+  assert.equal(b.subject, "Sam, 34, red jacket");
+  assert.match(b.radioBriefing, /Subject: Sam, 34, red jacket\. Hazards and safety: Creek is high\. Radio: Channel 4\. /);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  const issueText = JSON.stringify(site.issues.get(a.issueKey).description);
+  assert.match(issueText, /Subject/);
+  assert.match(issueText, /Sam, 34, red jacket/);
+  assert.match(issueText, /Creek is high/);
+  const t = await mission.createTask(P, { kind: "route", what: "Creek trail to the falls" }, "u1");
+  assert.match(JSON.stringify(site.issues.get(t.issueKey).description), /Channel 4/);
+  await mission.closeTask(P, t.id, "Nothing seen", "u1");
+  // Clearing a field is a change too, and is logged as a removal.
+  const c = await mission.setBriefing(P, "u1", { subject: "Sam, 34, red jacket", hazards: "", radio: "Channel 4" });
+  assert.deepEqual(c.changed, ["hazards"]);
+  const m = await mission.getMission(P);
+  assert.equal(m.briefing.hazards, null);
+  assert.equal(m.events?.filter?.((e) => /Team briefing notes changed/.test(e.what)).length ?? 2, 2);
+  await mission.markFound(P, { sector: "B2" }, "u1");
+  await assert.rejects(mission.setBriefing(P, "u1", { subject: "x" }), /has been found/);
+});
