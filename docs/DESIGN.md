@@ -96,6 +96,9 @@ Direction: Linear leads for structure, density and surfaces. Chargetrip contribu
 | Flat sections split by hairlines, no boxed cards in the views | Linear | 44 px section headers, 13 px semibold titles, rows 40 px | Boxes inside boxes were the main thing that looked generated |
 | Neutral greys, ink for the primary action, 8 and 6 px corners | Linear | Orange stays "needs a person", green success, red danger | Colour is left for signals |
 | Map labels are small tags: name and figure on one line | Chargetrip map tags | 4 px corners, regular weight for the figure | The large pills covered the map |
+| A picked sector's figures and actions head the panel beside the map | Linear properties panel | Click on the map, read and act on the right | They sat under the map, below the fold |
+| Quick start sits at the foot of the sidebar; only alerts appear above a view | Linear sidebar | A view starts directly under its title bar | Three strips stacked above every view pushed the work down |
+| Sectors view is the full table; Insights is always open in the workspace | own constraint | One table per view | The short grouped list and the folded panel were leftovers of the long page |
 | Anything that sends the user to a panel opens its view first | own constraint | Nothing is scrolled to, or answered by key, while hidden | Quick start, progress and the status figures all jump to panels |
 
 Rejected: the dock of tabs, the charcoal header plate, warm paper surfaces, mono labels (all tried earlier the same day),

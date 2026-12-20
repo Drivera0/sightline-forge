@@ -5268,13 +5268,26 @@ button.stage-btn:hover .stage-t {
   min-width: 0;
   flex: 1;
 }
-.main-body > :not(.view):not(.footer-row) {
-  margin: 12px 16px 0;
+.alerts {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.alerts:empty {
+  display: none;
+}
+.alerts > * {
+  margin: 0;
+}
+.guided {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 16px 16px;
 }
 .view {
   min-width: 0;
-  margin-top: 12px;
-  border-top: 1px solid var(--border);
 }
 .view[hidden] {
   display: none;
@@ -5344,6 +5357,54 @@ button.stage-btn:hover .stage-t {
 .brief-grid .card {
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+/* The picked sector's figures and actions head the panel beside the map. */
+.inspector .inspect {
+  grid-template-columns: auto minmax(0, 1fr);
+  border-top: 0;
+}
+.inspector .inspect .act {
+  grid-column: 1 / -1;
+  justify-content: flex-start;
+}
+.inspector .outcome {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.view .analyse-card {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Quick start sits at the foot of the sidebar. */
+.side .qs-strip {
+  padding-top: 12px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+.side .qs-line {
+  gap: 6px 8px;
+  min-height: 0;
+  padding: 0 8px;
+}
+.side .qs-line > .spacer {
+  display: none;
+}
+.side .qs-go {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+.side .qs-next {
+  flex-basis: 100%;
+  font-size: var(--fs-small);
+  line-height: 18px;
+  color: var(--text-3);
 }
 
 /* ---------- Segmented control ---------- */

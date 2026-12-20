@@ -1017,7 +1017,7 @@ export default function App() {
     setConsoleChosen(brief);
   };
   const calm = qs.active; // fold Insights, the extra Mission record tabs and the shift plan details
-  const showInsights = !calm || insightsOpen || insightsTab !== null;
+  const showInsights = !brief || !calm || insightsOpen || insightsTab !== null;
   // Console layout: the record sits under the map as a compact log strip, every tab shown, log first.
   const recTab = recordTab ?? (wide ? 'log' : 'sectors');
   const showAllRecord = wide || !calm || recordAll || recTab !== 'sectors';
@@ -1135,6 +1135,118 @@ export default function App() {
 
   /* The page's parts, placed by the layout below: a three-column console when the app is wide, the
      stacked page otherwise. Each part is one element, so ids and quick start markers stay unique. */
+  const inspectPart = sel ? (
+              <div className="inspect">
+                <div className={sel.sector.length > 3 ? "tag long" : "tag"} title={sel.sector}>{sel.sector}</div>
+                <div className="nums">
+                  <span>
+                    Chance person is here <Receipt key={sel.sector} sector={sel.sector} poa={sel.poa} />
+                  </span>
+                  <span>
+                    Searched so far <b>{pct(sel.coverage)}</b>
+                  </span>
+                  <span>
+                    {detections.filter((d) => d.sector === sel.sector && d.decision === 'pending').length} to review here
+                  </span>
+                </div>
+                <div className="act">
+                  {found ? null : !sel.assignment || sel.assignment.status === 'searched' ? (
+                    <Btn busy={busy === `assign-${sel.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => assign(sel.sector)}>
+                      {sel.assignment ? 'Search again' : 'Assign a team'}
+                    </Btn>
+                  ) : (
+                    <IssueLink k={sel.assignment.issueKey} />
+                  )}
+                  {!found && <Btn
+                    kind="ghost"
+                    busy={busy === `brief-${sel.sector}`}
+                    disabled={!free}
+                    title="A briefing for the team going to this sector, ready to read over the radio"
+                    onClick={async () => {
+                      const b = await run(`brief-${sel.sector}`, () => call('teamBriefing', { sector: sel.sector }), false);
+                      if (b?.radioBriefing) setBriefing({ sector: sel.sector, text: b.radioBriefing });
+                    }}
+                  >
+                    Team briefing
+                  </Btn>}
+                  {!found && (
+                    <Btn
+                      kind="ghost"
+                      busy={busy === `whatif-${sel.sector}`}
+                      disabled={!free}
+                      title="What the map would do if a team searched this sector at 70% and found nobody. Nothing is recorded."
+                      onClick={async () => {
+                        const w = await run(`whatif-${sel.sector}`, () => call('whatIf', { sector: sel.sector, pod: 70 }), false);
+                        if (w?.searchedSector) setBriefing({ sector: sel.sector, whatIf: w });
+                      }}
+                    >
+                      What if searched?
+                    </Btn>
+                  )}
+                </div>
+                {briefing?.sector === sel.sector && (
+                  <div className="briefing" role="region" aria-label={`Radio briefing for sector ${sel.sector}`}>
+                    {briefing.whatIf ? (
+                      <p>
+                        <b>If a team searched {sel.sector} at 70% and found nobody</b> (nothing is recorded): {sel.sector} {briefing.whatIf.searchedSector.chancePersonIsHere.replace('->', '→')};{' '}
+                        {briefing.whatIf.sectorsThatGainMost.map((g) => `${g.sector} ${g.chancePersonIsHere.replace('->', '→')}`).join(', ')}. Next to search:{' '}
+                        {briefing.whatIf.rankingAfter.map((r) => r.sector).join(', ')}
+                        {briefing.whatIf.topChanges ? ' (the top pick changes).' : ' (same top pick).'}
+                      </p>
+                    ) : (
+                      <p>{briefing.text}</p>
+                    )}
+                    <div>
+                      {briefing.text && (
+                        <Btn
+                          kind="ghost"
+                          onClick={() =>
+                            navigator.clipboard?.writeText(briefing.text).then(
+                              () => toast('Briefing copied.'),
+                              () => toast('Copy is blocked here. Select the text and copy it.'),
+                            )
+                          }
+                        >
+                          Copy
+                        </Btn>
+                      )}
+                      <Btn kind="ghost" onClick={() => setBriefing(null)}>
+                        Close
+                      </Btn>
+                    </div>
+                  </div>
+                )}
+                {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
+                  <>
+                    <TeamNamer key={`team-${sel.sector}-${sel.assignment.issueKey}`} s={sel} free={free} busy={busy} onSave={saveTeam} onAdd={addTeam} onRemove={removeTeam} />
+                    {!sel.assignment.returned && sel.assignment.contactAt && (
+                      <p className="hint contact-line">
+                        Last heard from {Math.max(0, Math.floor((Date.now() - Date.parse(sel.assignment.contactAt)) / 60000))} min ago · check-in every {data.checkInMin ?? 30} min{' '}
+                        <button type="button" className="linklike" disabled={!free} onClick={() => logContact(sel.sector)} title="Log that you heard from this team. Its check-in clock starts again.">
+                          Log a check-in
+                        </button>
+                      </p>
+                    )}
+                    <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
+                    <button type="button" className="linklike" disabled={!free} onClick={() => setRecallDlg({ sector: sel.sector, issueKey: sel.assignment.issueKey, reason: '' })} title="Call this team back before it finished. No search result is recorded.">
+                      Recall this team…
+                    </button>
+                  </>
+                ) : (
+                  <div className="hint">
+                    {sel.assignment?.status === 'searched'
+                      ? sel.assignment.track
+                        ? `Last team's GPS track: ${sel.assignment.track.lengthM >= 1000 ? `${(sel.assignment.track.lengthM / 1000).toFixed(1)} km` : `${sel.assignment.track.lengthM} m`} walked, sweep width ${sel.assignment.track.sweepWidthM} m, ${Math.round(sel.assignment.track.touchedShare * 100)}% of the sector covered; ${pct(sel.assignment.pod)} searched overall. The map credits each cell along the path, so the part they did not reach keeps its chance.`
+                        : `Last team searched it ${pct(sel.assignment.pod)} thoroughly${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}.${found ? '' : ' A sector can always be searched again.'}`
+                      : sel.assignment?.status === 'recalled'
+                        ? `The last team was recalled before a result was recorded.${found ? '' : ' A sector can always be searched again.'}`
+                        : found && sel.assignment
+                          ? 'A team is still out here. Recall it from the banner at the top.'
+                          : 'No team has searched this sector yet.'}
+                  </div>
+                )}
+              </div>
+            ) : null;
   const mapCard = (
         <section className="card" id="map-card" tabIndex={-1} aria-labelledby="map-h">
           <header>
@@ -1247,118 +1359,7 @@ export default function App() {
                 </span>
               )}
             </div>
-            {sel ? (
-              <div className="inspect">
-                <div className={sel.sector.length > 3 ? "tag long" : "tag"} title={sel.sector}>{sel.sector}</div>
-                <div className="nums">
-                  <span>
-                    Chance person is here <Receipt key={sel.sector} sector={sel.sector} poa={sel.poa} />
-                  </span>
-                  <span>
-                    Searched so far <b>{pct(sel.coverage)}</b>
-                  </span>
-                  <span>
-                    {detections.filter((d) => d.sector === sel.sector && d.decision === 'pending').length} to review here
-                  </span>
-                </div>
-                <div className="act">
-                  {found ? null : !sel.assignment || sel.assignment.status === 'searched' ? (
-                    <Btn busy={busy === `assign-${sel.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => assign(sel.sector)}>
-                      {sel.assignment ? 'Search again' : 'Assign a team'}
-                    </Btn>
-                  ) : (
-                    <IssueLink k={sel.assignment.issueKey} />
-                  )}
-                  {!found && <Btn
-                    kind="ghost"
-                    busy={busy === `brief-${sel.sector}`}
-                    disabled={!free}
-                    title="A briefing for the team going to this sector, ready to read over the radio"
-                    onClick={async () => {
-                      const b = await run(`brief-${sel.sector}`, () => call('teamBriefing', { sector: sel.sector }), false);
-                      if (b?.radioBriefing) setBriefing({ sector: sel.sector, text: b.radioBriefing });
-                    }}
-                  >
-                    Team briefing
-                  </Btn>}
-                  {!found && (
-                    <Btn
-                      kind="ghost"
-                      busy={busy === `whatif-${sel.sector}`}
-                      disabled={!free}
-                      title="What the map would do if a team searched this sector at 70% and found nobody. Nothing is recorded."
-                      onClick={async () => {
-                        const w = await run(`whatif-${sel.sector}`, () => call('whatIf', { sector: sel.sector, pod: 70 }), false);
-                        if (w?.searchedSector) setBriefing({ sector: sel.sector, whatIf: w });
-                      }}
-                    >
-                      What if searched?
-                    </Btn>
-                  )}
-                </div>
-                {briefing?.sector === sel.sector && (
-                  <div className="briefing" role="region" aria-label={`Radio briefing for sector ${sel.sector}`}>
-                    {briefing.whatIf ? (
-                      <p>
-                        <b>If a team searched {sel.sector} at 70% and found nobody</b> (nothing is recorded): {sel.sector} {briefing.whatIf.searchedSector.chancePersonIsHere.replace('->', '→')};{' '}
-                        {briefing.whatIf.sectorsThatGainMost.map((g) => `${g.sector} ${g.chancePersonIsHere.replace('->', '→')}`).join(', ')}. Next to search:{' '}
-                        {briefing.whatIf.rankingAfter.map((r) => r.sector).join(', ')}
-                        {briefing.whatIf.topChanges ? ' (the top pick changes).' : ' (same top pick).'}
-                      </p>
-                    ) : (
-                      <p>{briefing.text}</p>
-                    )}
-                    <div>
-                      {briefing.text && (
-                        <Btn
-                          kind="ghost"
-                          onClick={() =>
-                            navigator.clipboard?.writeText(briefing.text).then(
-                              () => toast('Briefing copied.'),
-                              () => toast('Copy is blocked here. Select the text and copy it.'),
-                            )
-                          }
-                        >
-                          Copy
-                        </Btn>
-                      )}
-                      <Btn kind="ghost" onClick={() => setBriefing(null)}>
-                        Close
-                      </Btn>
-                    </div>
-                  </div>
-                )}
-                {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
-                  <>
-                    <TeamNamer key={`team-${sel.sector}-${sel.assignment.issueKey}`} s={sel} free={free} busy={busy} onSave={saveTeam} onAdd={addTeam} onRemove={removeTeam} />
-                    {!sel.assignment.returned && sel.assignment.contactAt && (
-                      <p className="hint contact-line">
-                        Last heard from {Math.max(0, Math.floor((Date.now() - Date.parse(sel.assignment.contactAt)) / 60000))} min ago · check-in every {data.checkInMin ?? 30} min{' '}
-                        <button type="button" className="linklike" disabled={!free} onClick={() => logContact(sel.sector)} title="Log that you heard from this team. Its check-in clock starts again.">
-                          Log a check-in
-                        </button>
-                      </p>
-                    )}
-                    <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
-                    <button type="button" className="linklike" disabled={!free} onClick={() => setRecallDlg({ sector: sel.sector, issueKey: sel.assignment.issueKey, reason: '' })} title="Call this team back before it finished. No search result is recorded.">
-                      Recall this team…
-                    </button>
-                  </>
-                ) : (
-                  <div className="hint">
-                    {sel.assignment?.status === 'searched'
-                      ? sel.assignment.track
-                        ? `Last team's GPS track: ${sel.assignment.track.lengthM >= 1000 ? `${(sel.assignment.track.lengthM / 1000).toFixed(1)} km` : `${sel.assignment.track.lengthM} m`} walked, sweep width ${sel.assignment.track.sweepWidthM} m, ${Math.round(sel.assignment.track.touchedShare * 100)}% of the sector covered; ${pct(sel.assignment.pod)} searched overall. The map credits each cell along the path, so the part they did not reach keeps its chance.`
-                        : `Last team searched it ${pct(sel.assignment.pod)} thoroughly${podNote(sel.assignment, pct) ? ` (${podNote(sel.assignment, pct)})` : ''}.${found ? '' : ' A sector can always be searched again.'}`
-                      : sel.assignment?.status === 'recalled'
-                        ? `The last team was recalled before a result was recorded.${found ? '' : ' A sector can always be searched again.'}`
-                        : found && sel.assignment
-                          ? 'A team is still out here. Recall it from the banner at the top.'
-                          : 'No team has searched this sector yet.'}
-                  </div>
-                )}
-              </div>
-            ) : null}
+            {brief ? inspectPart : null}
             <Replay ring={ring} index={replaySnap ? replayAt : null} onIndex={setReplayAt} />
             <Credits data={data} />
           </div>
@@ -1645,8 +1646,10 @@ export default function App() {
         <>
           <div className="view-stage">{mapCard}</div>
           <aside className="inspector" aria-label="Where to search next">
+            {inspectPart}
             {reportPart}
             {nextPart}
+            <OutcomeStrip outcome={data.outcome} found={!!found} />
           </aside>
         </>
       ),
@@ -1664,7 +1667,7 @@ export default function App() {
       ),
     },
     { key: 'teams', label: 'Teams', n: teamsOutCount, body: <>{teamsCard}{tasksCard}</> },
-    { key: 'sectors', label: data.map?.segments ? 'Segments' : 'Sectors', n: 0, body: sectorsMiniCard },
+    { key: 'sectors', label: data.map?.segments ? 'Segments' : 'Sectors', n: 0, body: <Sectors data={data} selected={selSector} onSelect={(x) => { setSelSector(x); setDockTab('map'); }} onHover={setHoverSector} /> },
     { key: 'activity', label: 'Activity', n: 0, body: recordCard },
     { key: 'insights', label: 'Insights', n: 0, body: insightsCard },
   ];
@@ -1764,6 +1767,21 @@ export default function App() {
           )
         ))}
           </div>
+      {!brief && (
+      <Goals
+        qs={qs}
+        onGo={goTo}
+        focus={focusOn}
+        onFocus={() => {
+          writeFocusOn(!focusOn);
+          setFocusOn(!focusOn);
+        }}
+        onHide={() => {
+          writeQuickStartHidden();
+          setQsHidden(true);
+        }}
+      />
+      )}
         </aside>
         <div className="main">
           <header className="topbar">
@@ -1795,6 +1813,7 @@ export default function App() {
           </header>
           <div className="main-body">
       <Toasts items={toasts} dismiss={dismiss} />
+      <div className="alerts">
 
       {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount + (data.tasks ?? []).filter((t) => t.open).length} onRecall={recallTeams} training={training} onClose={() => setConfirmEnd(true)} canClose={free} />}
       {!found && data.suspended && (
@@ -1818,7 +1837,7 @@ export default function App() {
           </Btn>
         </div>
       )}
-      {(brief || dockTab === 'map' || dockTab === 'insights') && <OutcomeStrip outcome={data.outcome} found={!!found} />}
+      {brief && <OutcomeStrip outcome={data.outcome} found={!!found} />}
       {sweeping && !found && sweepStalled && (
         <div className="sweep" role="alert">
           <div className="grow">
@@ -1838,24 +1857,10 @@ export default function App() {
           </div>
         </div>
       )}
-      {!brief && (
-      <Goals
-        qs={qs}
-        onGo={goTo}
-        focus={focusOn}
-        onFocus={() => {
-          writeFocusOn(!focusOn);
-          setFocusOn(!focusOn);
-        }}
-        onHide={() => {
-          writeQuickStartHidden();
-          setQsHidden(true);
-        }}
-      />
-      )}
+      </div>
 
       {brief ? (
-        <>
+        <div className="guided">
           <MissionBrief copy={copy} step={bStep} total={qs.steps.length} busy={briefBusy} onAct={briefAct} quiet={!!(plan?.plan?.length || shift?.writesToApprove?.length)} />
           {/* The brief: the map large, and only the panels the steps so far have unlocked beside it. */}
           <div className={`brief-grid${shownIds.some((id) => id !== 'map-card' && id !== 'mission-record' && id !== 'insights') || report ? '' : ' solo'}`}>
@@ -1874,7 +1879,7 @@ export default function App() {
               Show the full console now
             </button>
           </p>
-        </>
+        </div>
       ) : (
         views.map((v) => (
           <div key={v.key} role="region" id={`view-${v.key}`} aria-labelledby={`view-tab-${v.key}`} data-dock={v.key} hidden={dockTab !== v.key} className={`view view-${v.key}`}>
