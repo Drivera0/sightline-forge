@@ -225,6 +225,12 @@ export async function handleFieldComment(event) {
   const who = accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('The team')];
 
   if (parsed.type === 'help') {
+    // Answered only for someone who may record in this project: anyone else gets no reply from the app.
+    try {
+      await checkAccessAs(projectKey, accountId);
+    } catch {
+      return { handled: false, why: 'help asked by someone who may not record results here' };
+    }
     await reply(issueKey, jira.adf.text(`${parsed.reason ? `${parsed.reason} ` : ''}${HELP_TEXT}`));
     return { handled: true, did: 'help', reason: parsed.reason ?? null };
   }

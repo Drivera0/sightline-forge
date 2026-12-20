@@ -142,7 +142,8 @@ resolver.define(
 resolver.define(
   'createAssignment',
   safe(async ({ payload, context }) => {
-    const assignee = typeof payload?.assignee === 'string' && payload.assignee.trim() ? payload.assignee : undefined;
+    const assignee = typeof payload?.assignee === 'string' && payload.assignee.trim() ? payload.assignee.trim() : undefined;
+    if (assignee && !/^[A-Za-z0-9:_-]{6,128}$/.test(assignee)) throw new Error('That is not a Jira account id, so nothing was created.');
     // Giving the assignment to someone else also needs Assign issues.
     await check(context, assignee && assignee !== context.accountId ? 'assign' : 'write');
     return mission.createAssignment(projectOf(context), String(payload?.sector ?? ''), context.accountId, undefined, assignee, {
@@ -158,6 +159,14 @@ resolver.define(
 );
 
 // The person has been found: end the search and show the outcome.
+resolver.define(
+  'reopenSearch',
+  write(async ({ context }) => {
+    const projectKey = projectOf(context);
+    await mission.reopenSearch(projectKey, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
 resolver.define(
   'markFound',
   write(async ({ payload, context }) => {

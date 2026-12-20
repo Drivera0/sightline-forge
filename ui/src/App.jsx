@@ -149,6 +149,7 @@ export default function App() {
   const [flash, setFlash] = useState(null);
   const [report, setReport] = useState(null); // open report form: { kind, lat, lon, note }
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState(false);
   const [help, setHelp] = useState(false);
   const [wroteReport, setWroteReport] = useState(false);
   const [sweepStalled, setSweepStalled] = useState(null);
@@ -480,7 +481,7 @@ export default function App() {
 
   // Keyboard: P / N / U answer the current item, J / K move, ? shows the list.
   const keyState = useRef({});
-  keyState.current = { current, decide, step, started: data?.started, modal: !!(foundDlg || importDlg || exportDlg || consensusDlg || handover || todo || confirmEnd || help || moreOpen || photoDlg), found: !!data?.found, reviewHidden: keyState.current?.reviewHidden ?? false };
+  keyState.current = { current, decide, step, started: data?.started, modal: !!(confirmReopen || foundDlg || importDlg || exportDlg || consensusDlg || handover || todo || confirmEnd || help || moreOpen || photoDlg), found: !!data?.found, reviewHidden: keyState.current?.reviewHidden ?? false };
   useEffect(() => {
     const onKey = (e) => {
       const s = keyState.current;
@@ -697,6 +698,12 @@ export default function App() {
       const n = r.recalled?.length ?? 0;
       toast(n ? `${n} ${n === 1 ? 'team' : 'teams'} recalled: sectors ${r.recalled.map((x) => x.sector).join(', ')}. No search result was recorded for ${n === 1 ? 'it' : 'them'}.` : 'No team was still out.');
     }
+  };
+
+  const reopenSearch = async () => {
+    setConfirmReopen(false);
+    const r = await run('reopen', () => call('reopenSearch'), false);
+    if (r) toast('Find withdrawn. The search is open again; teams recalled after it can be sent again.');
   };
 
   const endMission = async () => {
@@ -924,6 +931,7 @@ export default function App() {
       : []),
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
+    ...(found ? [{ label: 'Withdraw the find', onSelect: () => setConfirmReopen(true), disabled: !free, title: 'The report that the person was found was wrong: reopen the search' }] : []),
     { sep: true },
     { label: training ? 'Reset mission' : 'End mission', onSelect: () => setConfirmEnd(true), disabled: !free, danger: true, title: sweeping && !found ? 'Stops the drone sweep and resets' : undefined },
   ];
@@ -1540,6 +1548,23 @@ export default function App() {
         {data.simulatedPath && <span>Training data: real aerial test photos on a simulated flight path. No real person is missing.</span>}
       </div>
 
+      {confirmReopen && (
+        <Dialog title="Withdraw the find and reopen the search?" onClose={() => setConfirmReopen(false)}>
+          <p>
+            Use this only if the report that the person was found in sector {found?.sector} was wrong. The map, the searches and every decision are kept as they were. Teams recalled after the find stay recalled and
+            can be sent again. The withdrawn find stays in the decision log.
+            {training ? '' : ' Only the person who started this mission can do this.'}
+          </p>
+          <footer>
+            <Btn kind="ghost" onClick={() => setConfirmReopen(false)}>
+              Cancel
+            </Btn>
+            <Btn kind="danger" onClick={reopenSearch}>
+              Withdraw the find
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
       {confirmEnd && (
         <Dialog title={training ? 'Reset the training mission?' : 'End this mission?'} onClose={() => setConfirmEnd(false)}>
           <p>

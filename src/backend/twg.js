@@ -13,6 +13,7 @@
  * for the project, and `notes` says why, so the agent and the page can say where the list came from.
  */
 import api, { route } from '@forge/api';
+import { checkAccessAs } from './access.js';
 
 const MAX_PEOPLE = 25;
 const MAX_TEAMS = 10;
@@ -248,6 +249,13 @@ export async function unassignedPeopleCount(projectKey) {
  */
 export async function availableSearchers(projectKey, accountId) {
   const notes = [];
+  // Names and account ids are listed only for people who may record in this project: someone who can
+  // only view it does not get a slice of the user directory through Sightline.
+  try {
+    await checkAccessAs(projectKey, accountId);
+  } catch {
+    return { source: 'none', people: [], notes: [`You can view ${projectKey} but not create or edit issues in it, so Sightline does not list who could be sent.`] };
+  }
   let source = 'teamwork-graph';
   let people;
   try {

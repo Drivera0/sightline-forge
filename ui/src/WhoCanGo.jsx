@@ -51,7 +51,7 @@ export function useWhoCanGo(assignmentsKey, enabled = true) {
 }
 
 const Source = ({ data }) =>
-  data ? <span className={`badge ${data.source === 'teamwork-graph' ? 'accent' : ''}`}>{data.source === 'teamwork-graph' ? 'from Teamwork Graph' : 'from Jira'}</span> : null;
+  data && data.source !== 'none' ? <span className={`badge ${data.source === 'teamwork-graph' ? 'accent' : ''}`}>{data.source === 'teamwork-graph' ? 'from Teamwork Graph' : 'from Jira'}</span> : null;
 
 /** The card on its own. */
 export default function WhoCanGo({ assignmentsKey = '' }) {

@@ -9,6 +9,7 @@ import { kvs } from "@forge/kvs";
 import { install } from "./helpers/fake-forge.js";
 import * as mission from "../src/backend/mission.js";
 import { handleFieldComment } from "../src/backend/fieldcomment.js";
+import { availableSearchers } from "../src/backend/twg.js";
 import { keepSkipped } from "../ui/src/format.js";
 
 console.error = () => {};
@@ -158,6 +159,60 @@ test("one comment delivered twice at the same moment is handled once", async () 
   const out = await settle([handleFieldComment(ev()), handleFieldComment(ev())]);
   const handled = out.filter((o) => o.ok?.handled).length;
   assert.equal(handled, 1, `handled ${handled} times: ${JSON.stringify(out)}`);
+});
+
+test("a wrong find can be withdrawn by the person who started the mission, and it stays on the record", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", { name: "Overdue hiker", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 });
+  const a = await mission.createAssignment(P, "B2", "u1");
+  await mission.markFound(P, { sector: "A1", note: "radio call" }, "u2");
+  await mission.recallTeams(P, "u1");
+  await assert.rejects(mission.createAssignment(P, "C3", "u1"));
+  // Someone else cannot withdraw it on a real mission.
+  await assert.rejects(mission.reopenSearch(P, "u2"), /Only the person who started/);
+  const r = await mission.reopenSearch(P, "u1");
+  assert.equal(r.withdrawn.sector, "A1");
+  assert.equal(site.store.get(`m:${P}`).found, undefined);
+  const m = await mission.getMission(P);
+  assert.equal(m.found ?? null, null);
+  assert.ok(m.events.some((e) => /withdrawn: the search was reopened/.test(e.what)));
+  assert.ok(m.events.some((e) => /reported found in sector A1 \(later withdrawn\)/.test(e.what)));
+  // The search goes on: a new team can be sent, and the recalled sector can be assigned again.
+  await mission.createAssignment(P, "C3", "u1");
+  const again = await mission.createAssignment(P, "B2", "u1");
+  assert.notEqual(again.issueKey, a.issueKey);
+  // A later write from another path does not bring the old find back.
+  await mission.reportSighting(P, "u1", { kind: "clue", lat: 49.37, lon: -122.945, note: "glove" });
+  assert.equal(site.store.get(`m:${P}`).found, undefined);
+  await assert.rejects(mission.reopenSearch(P, "u1"), /not marked as found/);
+});
+
+test("someone who can only view the project is not given the list of people", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const full = await availableSearchers(P, ME);
+  assert.notEqual(full.source, "none");
+  const realApp = api.asApp;
+  api.asApp = () => {
+    const r = realApp();
+    return {
+      ...r,
+      requestJira: async (route, options = {}) => {
+        const path = route.value ?? String(route);
+        if (path.startsWith("/rest/api/3/user/permission/search?")) return { status: 200, ok: true, text: async () => "[]" };
+        return r.requestJira(route, options);
+      },
+    };
+  };
+  try {
+    const r = await availableSearchers(P, "viewer");
+    assert.equal(r.source, "none");
+    assert.deepEqual(r.people, []);
+    assert.match(r.notes[0], /does not list who could be sent/);
+  } finally {
+    api.asApp = realApp;
+  }
+  assert.ok(site);
 });
 
 test("after a partial import only the skipped entries stay in the box", () => {

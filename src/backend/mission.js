@@ -549,6 +549,11 @@ async function snapshot(projectKey, { release = false } = {}) {
           },
         ]
       : []),
+    // A find that was withdrawn stays on the record.
+    ...(mission.reopenLog ?? []).flatMap((r) => [
+      { at: r.foundAt, by: null, what: `Person reported found in sector ${r.sector} (later withdrawn)`, issueKey: null },
+      { at: r.at, by: r.by, what: `Find in sector ${r.sector} withdrawn: the search was reopened`, issueKey: null },
+    ]),
     // Changes to the starting map are decisions too: who changed it and when stays on the record.
     ...(mission.travelLog ?? []).map((t) => ({
       at: t.at,
@@ -2280,6 +2285,43 @@ export async function assignPlan(projectKey, sectors, accountId, via, { planId =
  * that led to them (its id, or its issue key), or the sector they were found in.
  * The first call wins: calling it again returns what was recorded and changes nothing.
  */
+/**
+ * Withdraw a find: the report that the person was found turned out to be wrong, so the search goes
+ * on. Only the person who started a real mission may do it (as with ending it). The withdrawn find
+ * stays on the record (reopenLog); teams recalled after it stay recalled and can be sent again.
+ */
+export async function reopenSearch(projectKey, accountId) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  if (!mission.found) throw new Error('The person is not marked as found, so there is no find to withdraw.');
+  if (mission.kind === 'live' && mission.startedBy && accountId !== mission.startedBy) {
+    throw new Error('Only the person who started this mission can withdraw the find and reopen the search.');
+  }
+  const at = new Date().toISOString();
+  let was = null;
+  await withMissionLock(projectKey, async () => {
+    const latest = await kvs.get(missionKey(projectKey));
+    if (!isCurrent(latest, missionIdOf(mission)) || !latest.found) return;
+    const { found, ...rest } = latest;
+    was = found;
+    // Written directly: stickyMerge keeps `found` for every other writer, and this is the one that removes it.
+    await kvs.set(missionKey(projectKey), { ...rest, reopenLog: [...(latest.reopenLog ?? []), { at, by: accountId ?? null, sector: found.sector, foundAt: found.at }].slice(-20) });
+  });
+  if (!was) throw new Error('The person is not marked as found, so there is no find to withdraw.');
+  if (was.issueKey) {
+    await jira
+      .addComment(was.issueKey, [
+        jira.adf.p(
+          jira.adf.strong('Sightline: find withdrawn. '),
+          ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
+          jira.adf.text(' withdrew the report that the person was found here. The search is open again.'),
+        ),
+      ])
+      .catch(softJira('find withdrawn comment'));
+  }
+  return { reopened: true, withdrawn: { sector: was.sector, at: was.at } };
+}
+
 export async function markFound(projectKey, { detectionId, sector, note } = {}, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
