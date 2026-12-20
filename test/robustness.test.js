@@ -481,3 +481,27 @@ test("an incomplete search keeps the team's own POD and the share in the log, al
   await mission.createAssignment(P, "C3", "u1");
   assert.match(line(await mission.getMission(P)), /70% on the 50%/);
 });
+
+test("only the person in charge moves the last known point; a find hides an open suspension", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const g = (await mission.getMission(P)).map.grid;
+  void g;
+  await assert.rejects(mission.moveLastKnownPoint(P, "u2-other", { lat: LIVE.lat + 0.002, lon: LIVE.lon, reason: "Phone ping" }), /Only the person who started this mission can move the last known point/);
+  await mission.suspendSearch(P, "Dark and storm", "u1");
+  assert.ok((await mission.getMission(P)).suspended);
+  await mission.markFound(P, { sector: "B2" }, "u1");
+  const m = await mission.getMission(P);
+  assert.ok(m.found);
+  assert.equal(m.suspended, null);
+});
+
+test("a search cannot be suspended while a team is out, and no team goes out once it is", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "C3", "u1");
+  await assert.rejects(mission.suspendSearch(P, "Dark", "u1"), /A team is still out \(C3\)/);
+  await mission.recallTeam(P, a.issueKey, "Dark", "u1");
+  await mission.suspendSearch(P, "Dark", "u1");
+  await assert.rejects(mission.createAssignment(P, "C3", "u1"), /suspended/i);
+});

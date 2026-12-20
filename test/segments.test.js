@@ -237,6 +237,11 @@ test("the strategy check runs on segments, each with its own search time", () =>
   const scn = { ...buildScenario(validateMissionInput(FORM)), waves: [], detections: [] };
   const r = compareStrategies(scn, { teams: 6, teamPod: 0.6 });
   assert.ok(r);
+  // Every strategy is credited the way the ranking is (POD by segment size), so the first pick,
+  // chosen as the best single search, is never beaten by another strategy's first pick.
+  const first = Object.fromEntries(Object.entries(r.strategies ?? r.curves ?? {}).map(([k, v]) => [k, (v.foundBy ?? v)[0]]));
+  assert.ok(Object.keys(first).length >= 2, JSON.stringify(Object.keys(r)));
+  for (const [k, v] of Object.entries(first)) assert.ok(first.sightline >= v - 1e-9, `${k} ${v} beats sightline ${first.sightline}`);
 });
 
 // ---------- the map on the page ----------

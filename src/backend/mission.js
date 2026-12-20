@@ -871,7 +871,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     found: s.found,
     // Who is in charge of a real mission, and the open suspension ({ at, by, reason }) or null.
     lead: leadOf(mission),
-    suspended: suspendedOf(mission),
+    suspended: mission.found ? null : suspendedOf(mission),
     // Confirmed sightings and credible leads: those no team has searched since they were confirmed
     // (the same rule that puts a sector first), and those whose sector a team has searched since.
     leads: (() => {
@@ -1711,6 +1711,9 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
   if (!mission) throw new Error('No mission is running in this project.');
   if (mission.kind !== 'live') throw new Error('The training mission has a fixed starting map. Start a real mission to move the last known point.');
   if (mission.found) throw new Error('The person has been found; the starting map can no longer change.');
+  // Moving the point rebuilds the whole starting map, so it is the search manager's call.
+  const refusedLkp = notInCharge(mission, accountId, 'move the last known point');
+  if (refusedLkp) throw refusedLkp;
   const lat = Number(input?.lat);
   const lon = Number(input?.lon);
   if (input?.lat == null || input?.lat === '' || input?.lon == null || input?.lon === '' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
