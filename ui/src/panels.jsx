@@ -741,7 +741,8 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
               {plan.teamAdvice?.length > 0 && <TeamAdvice lines={plan.teamAdvice} />}
               <Why label="How are they ranked?">
                 <p className="hint">
-                  Picks are ranked by the chance a team finds the person, assuming each team searches {pct1(plan.teamPod)} thoroughly (POD). The
+                  Picks are ranked by the chance a team finds the person, assuming each team searches {pct1(plan.teamPod)} thoroughly (POD)
+                  {data.map?.sectorsPerSide === null ? ' in a segment of average size. A larger segment gets a lower POD for the same effort and a smaller one a higher POD, so size counts in the ranking' : ''}. The
                   number on the right is the running total for the plan so far.
                 </p>
                 <ol className="hint plan-reasons">

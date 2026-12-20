@@ -717,7 +717,7 @@ function rankFor({ scn, map, openSectors, confirmedSectors }, teamPod) {
     const centre = sectorCentre(map.grid, map.sectorsPerSide, r.sector);
     return {
       ...r,
-      teamPod,
+      teamPod: r.teamPod ?? teamPod,
       confirmedSighting: confirmedSectors.has(r.sector),
       fromLkp: { distanceM: distanceM(scn.lkp, centre), bearing: bearing(scn.lkp, centre).word },
       centre,
@@ -1430,7 +1430,7 @@ export async function planTeams(projectKey, teams, { teamNotes = null, hoursAvai
         : `${pct(poaNow)} chance the person is there now, ${pct(p.poa)} if the ${before} before it find nobody (${where})`;
     const reason =
       `${opening}: ${chance}, searched so far to ${pct(p.coverage)} POD, ` +
-      `so a team at ${pct(teamPod)} POD has a ${pct(p.pos)} chance of finding them${i === 0 ? '' : ` if the ${before} before it find nobody`}, which brings the plan to ${pct(p.cumulativePos)} overall.` +
+      `so a team at ${pct(p.teamPod ?? teamPod)} POD has a ${pct(p.pos)} chance of finding them${i === 0 ? '' : ` if the ${before} before it find nobody`}, which brings the plan to ${pct(p.cumulativePos)} overall.` +
       (tie ? ` ${i === 0 ? '' : 'Today: '}${tie}` : '');
     // poa and pos are conditional on the earlier picks finding nobody (equal to today's for the first pick).
     return { sector: p.sector, poaNow, poa: p.poa, coverage: p.coverage, pos: p.pos, cumulativePos: p.cumulativePos, tiedWith: p.tiedWith ?? 0, reason };

@@ -11,6 +11,7 @@ import * as mission from "../src/backend/mission.js";
 import { handleFieldComment } from "../src/backend/fieldcomment.js";
 import { availableSearchers } from "../src/backend/twg.js";
 import { keepSkipped } from "../ui/src/format.js";
+import { teamPodIn } from "../src/lib/searchmap.js";
 
 console.error = () => {};
 console.warn = () => {};
@@ -389,4 +390,19 @@ test("a find records where exactly and in what condition, and the report carries
   assert.equal(m.found.condition, "injured");
   const text = site.text((await mission.createAfterActionReport(P, "u1")).issueKey);
   assert.match(text, /Position 49\.37120, -122\.94410 \(UTM 10U \d{6} \d{7}\)\. Condition: Injured or ill\./);
+});
+
+test("on segments of unequal size the same team effort gives a lower POD in the larger one, and the ranking uses it", () => {
+  const layout = { sectors: [{ label: "Small", areaKm2: 0.5 }, { label: "Large", areaKm2: 1.5 }] };
+  // Average size is 1 km2: a segment of that size gets the stated POD.
+  assert.ok(Math.abs(teamPodIn({ sectors: [{ label: "A", areaKm2: 1 }, { label: "B", areaKm2: 1 }] }, "A", 0.6) - 0.6) < 1e-12);
+  const small = teamPodIn(layout, "Small", 0.6);
+  const large = teamPodIn(layout, "Large", 0.6);
+  assert.ok(small > 0.6 && large < 0.6, `${small} ${large}`);
+  // Koopman: coverage scales with 1 / area, POD = 1 - exp(-coverage).
+  const c = -Math.log(1 - 0.6);
+  assert.ok(Math.abs(small - (1 - Math.exp(-c / 0.5))) < 1e-12);
+  assert.ok(Math.abs(large - (1 - Math.exp(-c / 1.5))) < 1e-12);
+  // A grid layout (a number) is unchanged.
+  assert.equal(teamPodIn(5, "A1", 0.6), 0.6);
 });

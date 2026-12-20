@@ -390,7 +390,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 502 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 503 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -509,6 +509,10 @@ site admin, and Reset. The unit tests cover their backend logic.
   reviewer on a sharp photo. Under trees or in poor light a real review is worth less. A dismissed
   imported detection credits nothing: the app holds one point from another tool, not a photo's
   footprint, so it cannot say what ground was looked at.
+- On CalTopo or SARTopo segments the ranking allows for size: the 60% planning POD is for a segment
+  of average area, and a segment twice as large gets the POD the same effort would reach there
+  (Koopman: 1 - exp(-coverage)). It does not allow for terrain, cover or travel time; Plan several
+  teams does, when team sizes and hours are given.
 - An incomplete search with a typed POD is credited across its sector at that POD times the share
   searched (a quarter, half or three quarters, as the team reports it). That spreads the credit evenly
   over the sector; only a GPS track puts it on the ground the team walked.

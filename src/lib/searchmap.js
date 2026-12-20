@@ -147,6 +147,23 @@ export function recordMissed(missed, cells) {
   return out;
 }
 
+/**
+ * The POD one team reaches in a sector, for the same effort that gives `teamPod` in a sector of
+ * average size. On a grid every sector is the same size, so this is `teamPod`. On segments drawn in
+ * CalTopo or SARTopo the sizes differ: the same team-hours spread over twice the ground give half
+ * the coverage, and by Koopman's random-search formula POD = 1 - exp(-coverage). Without this a
+ * large segment would rank as if one team could search it as thoroughly as a small one.
+ */
+export function teamPodIn(sectorsPerSide, sector, teamPod) {
+  const list = sectorsPerSide?.sectors;
+  if (!Array.isArray(list) || !(teamPod > 0 && teamPod < 1)) return teamPod;
+  const areas = list.map((x) => x.areaKm2).filter((a) => a > 0);
+  const area = list.find((x) => x.label === sector)?.areaKm2;
+  if (!(area > 0) || !areas.length) return teamPod;
+  const mean = areas.reduce((a, b) => a + b, 0) / areas.length;
+  return 1 - Math.exp((Math.log(1 - teamPod) * mean) / area);
+}
+
 /** Two sectors whose chance of a find differs by no more than this (0.05 percentage points) are tied. */
 export const TIE_TOLERANCE = 0.0005;
 
@@ -165,9 +182,10 @@ export const TIE_TOLERANCE = 0.0005;
  */
 export function sectorPos(state, missed, grid, sectorsPerSide, { teamPod = 0.6, podCap = 1 } = {}) {
   const pos = Object.fromEntries(sectorLabels(sectorsPerSide).map((s) => [s, 0]));
+  const podOf = Object.fromEntries(Object.keys(pos).map((s) => [s, teamPodIn(sectorsPerSide, s, teamPod)]));
   const credited = capLook(
     missed,
-    state.p.map((_, i) => [i, teamPod]),
+    state.p.map((_, i) => [i, podOf[sectorOfCell(grid, sectorsPerSide, i)] ?? teamPod]),
     podCap,
   );
   for (const [i, pod] of credited) {
@@ -202,7 +220,7 @@ export function rankSectors(state, missed, prior, grid, sectorsPerSide, { teamPo
   const within = distance ? (a, b) => dist(a.sector) - dist(b.sector) || a.sector.localeCompare(b.sector) : (a, b) => b.pos - a.pos || a.sector.localeCompare(b.sector);
   const byPos = Object.keys(poa)
     .filter((s) => !skip.has(s))
-    .map((s) => ({ sector: s, poa: poa[s], coverage: coverage[s], pos: pos[s] }))
+    .map((s) => ({ sector: s, poa: poa[s], coverage: coverage[s], pos: pos[s], teamPod: teamPodIn(sectorsPerSide, s, teamPod) }))
     .sort((a, b) => b.pos - a.pos || a.sector.localeCompare(b.sector));
   const out = [];
   for (let i = 0; i < byPos.length; ) {
@@ -289,10 +307,11 @@ export function planTeams(state, missed, prior, grid, sectorsPerSide, { teams = 
   for (const sector of order) {
     const poa = sectorProbabilities(s, grid, sectorsPerSide)[sector];
     const coverage = sectorCoverage(m, prior, grid, sectorsPerSide)[sector];
-    const credited = capLook(m, cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, teamPod]), podCap);
+    const podHere = teamPodIn(sectorsPerSide, sector, teamPod);
+    const credited = capLook(m, cellsInSector(grid, sectorsPerSide, sector).map((i) => [i, podHere]), podCap);
     const pos = credited.reduce((sum, [i, pod]) => sum + s.p[i] * pod, 0);
     allMiss *= 1 - pos;
-    plan.push({ sector, poa, coverage, pos, cumulativePos: 1 - allMiss, tiedWith: tied[sector] });
+    plan.push({ sector, poa, coverage, pos, cumulativePos: 1 - allMiss, tiedWith: tied[sector], teamPod: podHere });
     s = applyNegativeSearch(s, credited);
     m = recordMissed(m, credited);
   }
