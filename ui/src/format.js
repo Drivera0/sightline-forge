@@ -158,6 +158,30 @@ export function statusCounts(data) {
 }
 
 /**
+ * Where a mission stands, as the six stages a search runs through. Each stage is 'done', 'now'
+ * (something there needs doing), 'todo', or 'skip' (the person was found before it happened), with a
+ * short note of the figure behind it. Review, sending teams and recording results repeat for as long
+ * as the search runs, so more than one of them can be 'now' at once.
+ */
+export function missionStages(data, { training = false } = {}) {
+  const c = statusCounts(data);
+  const found = data.found ?? null;
+  const report = data.report ?? null;
+  const sweeping = (data.totalWaves ?? 0) > (data.wavesReleased ?? 0);
+  const out = c.teamsOut + c.tasksOpen;
+  const sent = out > 0 || c.searchedSectors + c.recalled > 0 || (data.tasks ?? []).length > 0;
+  const before = (now, done) => (found ? (done ? 'done' : 'skip') : now ? 'now' : done ? 'done' : 'todo');
+  return [
+    { key: 'review', title: 'Review', note: c.toReview ? `${c.toReview} to check` : sweeping ? 'sweep running' : c.detections ? 'all checked' : 'nothing yet', state: before(c.toReview > 0, c.detections > 0 && c.toReview === 0) },
+    { key: 'assign', title: 'Send teams', note: out ? `${out} out` : sent ? 'none out now' : 'none sent yet', state: before(out === 0 && !data.suspended, sent) },
+    { key: 'search', title: 'Record results', note: c.teamsBack ? `${c.teamsBack} back, waiting` : `${c.searchedSectors} of ${c.sectors} sectors`, state: before(c.teamsBack > 0, c.searchedSectors > 0) },
+    { key: 'found', title: 'Person found', note: found ? `in ${found.sector}` : 'not yet', state: found ? 'done' : 'todo' },
+    { key: 'report', title: 'Report', note: report ? report.issueKey ?? 'written' : 'not written', state: report ? 'done' : found && out === 0 ? 'now' : 'todo' },
+    { key: 'close', title: training ? 'Reset' : 'End mission', note: found ? (out > 0 ? 'after the recall' : report ? 'ready' : 'after the report') : 'after the find', state: found && report && out === 0 ? 'now' : 'todo' },
+  ];
+}
+
+/**
  * "Needs you now": up to `max` things to act on, most urgent first, from the mission payload alone
  * (the same order as the backend's nextSteps): teams back waiting for their result, sectors with a
  * confirmed lead and no team, items waiting for review, then the next sector to search. First of all
@@ -257,10 +281,10 @@ const nWord = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
  */
 export function statusParts(c, { minutes = null, found = null, missing = null, sweeping = false } = {}) {
   const parts = [];
-  if (minutes != null) parts.push({ key: 'clock', text: found ? `found after ${duration(minutes)}` : `${duration(minutes)} in` });
+  if (minutes != null) parts.push({ key: 'clock', text: found ? `found after ${duration(minutes)}` : `${duration(minutes)} in`, label: found ? 'Found after' : 'Mission clock', value: duration(minutes) });
   // How long since the person was last seen, when the mission was given that time. Shown whether or
   // not the terrain loads, so it never depends on the map.
-  if (!found && missing != null) parts.push({ key: 'missing', text: `last seen ${duration(missing)} ago` });
+  if (!found && missing != null) parts.push({ key: 'missing', text: `last seen ${duration(missing)} ago`, label: 'Last seen', value: `${duration(missing)} ago` });
   let teams;
   if (found && c.teamsOut > 0) teams = `${nWord(c.teamsOut, 'team')} still out`;
   else if (c.teamsOut === 0) teams = 'nobody out';
@@ -268,15 +292,15 @@ export function statusParts(c, { minutes = null, found = null, missing = null, s
   // A route or containment team is out too, though it holds no sector.
   const tasks = c.tasksOpen ?? 0;
   if (tasks > 0) teams = c.teamsOut === 0 ? `${nWord(tasks, 'task')} ${found ? 'still ' : ''}open` : `${teams}, ${nWord(tasks, 'task')} open`;
-  parts.push({ key: 'teams', text: teams, tone: c.teamsBack > 0 || (found && c.teamsOut + tasks > 0) ? 'warn' : '' });
-  parts.push({ key: 'searched', text: `${pct(c.overallPod)} search effort` });
+  parts.push({ key: 'teams', text: teams, label: 'Teams', value: teams, tone: c.teamsBack > 0 || (found && c.teamsOut + tasks > 0) ? 'warn' : '' });
+  parts.push({ key: 'searched', text: `${pct(c.overallPod)} search effort`, label: 'Search effort', value: pct(c.overallPod) });
   if (!found) {
     const photos = c.toReviewPhotos ?? c.toReview;
     const noun = c.toReview === 0 ? null : photos === c.toReview ? (c.toReview === 1 ? 'photo' : 'photos') : photos === 0 ? (c.toReview === 1 ? 'report' : 'reports') : null;
-    parts.push({ key: 'review', text: c.toReview === 0 ? (sweeping ? 'nothing to check yet' : 'nothing to check') : `${c.toReview}${noun ? ` ${noun}` : ''} to check`, tone: c.toReview > 0 ? 'info' : '' });
+    parts.push({ key: 'review', text: c.toReview === 0 ? (sweeping ? 'nothing to check yet' : 'nothing to check') : `${c.toReview}${noun ? ` ${noun}` : ''} to check`, label: 'To check', value: c.toReview === 0 ? 'none' : `${c.toReview}${noun ? ` ${noun}` : ''}`, tone: c.toReview > 0 ? 'info' : '' });
   }
-  if (!found && c.leadsToVerify > 0) parts.push({ key: 'leads', text: `${nWord(c.leadsToVerify, 'lead')} to verify`, tone: 'lead' });
-  if (found) parts.push({ key: 'found', text: `found in ${found.sector}`, tone: 'lead' });
+  if (!found && c.leadsToVerify > 0) parts.push({ key: 'leads', text: `${nWord(c.leadsToVerify, 'lead')} to verify`, label: 'Leads to verify', value: String(c.leadsToVerify), tone: 'lead' });
+  if (found) parts.push({ key: 'found', text: `found in ${found.sector}`, label: 'Found in', value: found.sector, tone: 'lead' });
   return parts;
 }
 

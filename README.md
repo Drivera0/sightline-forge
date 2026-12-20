@@ -398,7 +398,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 532 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 533 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known

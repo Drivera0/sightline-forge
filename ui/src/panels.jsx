@@ -1957,7 +1957,7 @@ export function Dialog({ title, children, onClose }) {
 }
 
 /** Shown once someone marks the person found: the outcome and how the search went. */
-export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRecall }) {
+export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRecall, training = false, onClose = null, canClose = true }) {
   const took = duration(found.minutesFromStart);
   const st = found.story;
   return (
@@ -2021,6 +2021,36 @@ export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRec
         <Btn data-qs="report" kind={report || teamsOut > 0 ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
           {report ? 'Write it again' : 'Write after-action report'}
         </Btn>
+      </div>
+      <div className="found-next">
+        <h3>What happens next</h3>
+        <ol>
+          <li className={teamsOut > 0 ? 'now' : 'done'}>
+            <b>Recall teams</b>
+            <span>{teamsOut > 0 ? `${teamsOut} still out. Recall them with the button above.` : 'Nobody is out.'}</span>
+          </li>
+          <li className={report ? 'done' : teamsOut > 0 ? 'todo' : 'now'}>
+            <b>Write the after-action report</b>
+            <span>
+              {report ? (
+                <>
+                  Written: <IssueLink k={report.issueKey} />. It can be written again after a change.
+                </>
+              ) : (
+                'One Jira issue with the timeline, every search and the decision log.'
+              )}
+            </span>
+          </li>
+          <li className={report && teamsOut === 0 ? 'now' : 'todo'}>
+            <b>{training ? 'Reset the training mission' : 'End the mission'}</b>
+            <span>{training ? 'Deletes the practice issues and returns to the start screen, ready for another run or a real mission.' : 'Closes this mission so a new one can be started. You are asked to confirm first.'}</span>
+            {onClose && (
+              <Btn kind={report && teamsOut === 0 ? 'primary' : undefined} disabled={!canClose || !!busy} onClick={onClose}>
+                {training ? 'Reset mission' : 'End mission'}
+              </Btn>
+            )}
+          </li>
+        </ol>
       </div>
     </section>
   );

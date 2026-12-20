@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { briefStep, briefPanels, newlyUnlocked, FOCUS_PANELS } from "../ui/src/focus.js";
-import { briefCopy, statusParts, sectorFeatureWords } from "../ui/src/format.js";
+import { briefCopy, statusParts, sectorFeatureWords, missionStages } from "../ui/src/format.js";
 
 const GOS = ["review", "assign", "pod", "plan", "ask", "found", "report"];
 const qsWith = (doneGos) => ({ steps: GOS.map((go) => ({ go, label: go, done: doneGos.includes(go), tip: go === "ask" })) });
@@ -144,4 +144,31 @@ test("once the person is found the brief leads with the report, whatever steps w
   assert.equal(briefStep(qsWith(["review", "assign", "found"]), true).go, "report");
   assert.equal(briefStep(qsWith(["found"]), false).go, "report");
   assert.equal(briefStep(qsWith(["review", "assign", "found", "report"]), true), null);
+});
+
+test("the stage tracker marks what needs doing now, and walks to the end after a find", () => {
+  const sec = (sector, assignment = null) => ({ sector, poa: 0.1, coverage: 0, assignment });
+  const base = { started: true, detections: [{ decision: "pending", source: "drone" }], sectors: [sec("A1"), sec("A2")], tasks: [], totalWaves: 0, wavesReleased: 0 };
+  const states = (d, o) => Object.fromEntries(missionStages(d, o).map((s) => [s.key, s.state]));
+  // Fresh mission: a photo to check and no team sent.
+  assert.deepEqual(states(base), { review: "now", assign: "now", search: "todo", found: "todo", report: "todo", close: "todo" });
+  // A team is back: its result is what needs doing.
+  const back = { ...base, detections: [{ decision: "dismissed", source: "drone" }], sectors: [sec("A1", { status: "assigned", returned: true }), sec("A2")] };
+  assert.deepEqual(states(back), { review: "done", assign: "done", search: "now", found: "todo", report: "todo", close: "todo" });
+  // Found with a team still out: recall first, so neither the report nor the close is up yet.
+  const found = { ...back, found: { sector: "A1" } };
+  assert.equal(states(found).report, "todo");
+  assert.equal(missionStages(found).find((s) => s.key === "close").note, "after the recall");
+  // Found, nobody out: the report is next; with the report written, closing is next.
+  const home = { ...found, sectors: [sec("A1", { status: "searched", pod: 0.5 }), sec("A2")] };
+  assert.deepEqual(states(home), { review: "done", assign: "done", search: "done", found: "done", report: "now", close: "todo" });
+  const done = { ...home, report: { issueKey: "X-9" } };
+  assert.equal(states(done).close, "now");
+  assert.equal(missionStages(done, { training: true }).find((s) => s.key === "close").title, "Reset");
+  // A stage the find made unnecessary is marked skipped, not done.
+  assert.equal(states({ ...base, found: { sector: "A1" } }).review, "skip");
+  // Status tiles carry a label and a value beside the sentence text.
+  const p = statusParts({ toReview: 2, toReviewPhotos: 2, teamsOut: 1, teamsBack: 0, tasksOpen: 0, overallPod: 0.09, leadsToVerify: 0 }, { minutes: 70 });
+  assert.deepEqual(p.map((x) => x.label), ["Mission clock", "Teams", "Search effort", "To check"]);
+  assert.deepEqual(p.map((x) => x.value), ["1 h 10 min", "1 team out", "9%", "2 photos"]);
 });

@@ -9,7 +9,7 @@ import { TERRAIN_CREDIT } from '../../src/lib/terrain.js';
 import React, { useEffect, useState } from 'react';
 import Popover from './Popover.jsx';
 import { Btn } from './panels.jsx';
-import { pct, coord, statusCounts, statusParts, outcomeWords } from './format.js';
+import { pct, coord, statusCounts, statusParts, missionStages, outcomeWords } from './format.js';
 import { SOURCE_URL, openExternal } from './api.js';
 
 /** Whole minutes since the mission started, ticking every 30 s; frozen at the find. */
@@ -183,12 +183,40 @@ export function StatusSentence({ data, onJump, free = null }) {
               ·
             </span>
           )}
-          <Popover label={p.text} buttonClass={`ss-part${p.tone ? ` ${p.tone}` : ''}`} ariaLabel={`${p.text}: details`}>
+          <Popover
+            label={
+              <>
+                <span className="ss-k">{p.label}</span>
+                <span className="ss-v">{p.value}</span>
+              </>
+            }
+            buttonClass={`ss-part${p.tone ? ` ${p.tone}` : ''}`}
+            ariaLabel={`${p.text}: details`}
+          >
             {(close) => detail(p.key, close)}
           </Popover>
         </React.Fragment>
       ))}
     </div>
+  );
+}
+
+/** Where the mission stands: six stages, the ones that need something now marked. */
+export function StageTrack({ data, training = false }) {
+  const stages = missionStages(data, { training });
+  const words = { done: 'done', now: 'needs doing now', todo: 'not yet', skip: 'not needed' };
+  return (
+    <ol className="stage-track" aria-label="Where this mission stands">
+      {stages.map((s, i) => (
+        <li key={s.key} className={`stage ${s.state}`} aria-current={s.state === 'now' ? 'step' : undefined} title={`${s.title}: ${words[s.state]}`}>
+          <span className="stage-n" aria-hidden="true">
+            {s.state === 'done' ? '✓' : i + 1}
+          </span>
+          <span className="stage-t">{s.title}</span>
+          <span className="stage-note">{s.note}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

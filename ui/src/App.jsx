@@ -63,7 +63,7 @@ import {
   writeConsoleChosen,
 } from './focus.js';
 import { briefCopy, keepSkipped, decisionInfo } from './format.js';
-import { MissionBrief, StatusSentence, MapHelp, Credits, OutcomeStrip, useMissionMinutes } from './Brief.jsx';
+import { MissionBrief, StatusSentence, StageTrack, MapHelp, Credits, OutcomeStrip, useMissionMinutes } from './Brief.jsx';
 import Replay from './Replay.jsx';
 import PlanInsights from './PlanInsights.jsx';
 import { pushSnapshot, readRing, writeRing } from './replay.js';
@@ -1614,6 +1614,7 @@ export default function App() {
         </div>
       </header>
       <StatusSentence data={data} onJump={onJump} free={peopleFree} />
+      <StageTrack data={data} training={training} />
       {!found && data.period?.n > 1 && (
         <p className="brief-line">
           <span>
@@ -1663,7 +1664,7 @@ export default function App() {
 
       <Toasts items={toasts} dismiss={dismiss} />
 
-      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount + (data.tasks ?? []).filter((t) => t.open).length} onRecall={recallTeams} />}
+      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount + (data.tasks ?? []).filter((t) => t.open).length} onRecall={recallTeams} training={training} onClose={() => setConfirmEnd(true)} canClose={free} />}
       {!found && data.suspended && (
         <section className="suspended" role="status">
           <div className="grow">
