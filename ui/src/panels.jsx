@@ -533,7 +533,7 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
                     <span className="grow">
                       Confirmed lead in <b>{it.sector}</b>, no team sent <span className="muted">· {pct(it.poa)} chance here</span>
                     </span>
-                    <Btn busy={busy === `assign-${it.sector}`} disabled={!free} onClick={() => onAssign(it.sector)}>
+                    <Btn busy={busy === `assign-${it.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => onAssign(it.sector)}>
                       Assign
                     </Btn>
                   </div>
@@ -557,7 +557,7 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
                         · {pct(it.poa)} here · {pct(it.pos)} find
                       </span>
                     </span>
-                    <Btn busy={busy === `assign-${it.sector}`} disabled={!free} onClick={() => onAssign(it.sector)}>
+                    <Btn busy={busy === `assign-${it.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => onAssign(it.sector)}>
                       Assign
                     </Btn>
                   </div>
@@ -677,7 +677,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         <div className="act-line">
           {/* One blue primary per card: while a plan is on show its Assign all is the primary, and in the
               guided view the Mission Brief's button is the one next step, so this one is secondary. */}
-          <Btn kind={guided || plan?.plan?.length || shift?.writesToApprove?.length ? '' : 'primary'} data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free} onClick={() => onAssign(top.sector)}>
+          <Btn kind={guided || plan?.plan?.length || shift?.writesToApprove?.length ? '' : 'primary'} data-qs="assign" busy={busy === `assign-${top.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => onAssign(top.sector)}>
             Assign a team to {top.sector}
           </Btn>
           <Why label="Why this sector?">

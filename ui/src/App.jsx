@@ -578,7 +578,9 @@ export default function App() {
   };
 
   const assign = (sector) =>
-    run(`assign-${sector}`, async () => {
+    data?.suspended
+      ? toast('The search is suspended. Resume it to send a team.', { error: true })
+      : run(`assign-${sector}`, async () => {
       setPlan(null);
       setShift(null);
       const a = await call('createAssignment', { sector });
@@ -1005,7 +1007,7 @@ export default function App() {
   );
 
   const moreItems = [
-    { label: 'Handover', onSelect: openHandover, disabled: !free, title: 'What changed in the last hours, for the next search manager' },
+    { label: 'Shift handover summary', onSelect: openHandover, disabled: !free, title: 'What changed in the last hours, for the next search manager' },
     { label: 'Export map', onSelect: () => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1)), title: 'Sectors with their chances and how well each was searched, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool' },
     ...(!found && !training ? [{ label: 'Import detections', onSelect: () => setImportDlg({ text: '', result: null }), title: "Add detections from any detector's output" }] : []),
     ...(!found && !training
@@ -1159,7 +1161,7 @@ export default function App() {
                 </div>
                 <div className="act">
                   {found ? null : !sel.assignment || sel.assignment.status === 'searched' ? (
-                    <Btn busy={busy === `assign-${sel.sector}`} disabled={!free} onClick={() => assign(sel.sector)}>
+                    <Btn busy={busy === `assign-${sel.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => assign(sel.sector)}>
                       {sel.assignment ? 'Search again' : 'Assign a team'}
                     </Btn>
                   ) : (
