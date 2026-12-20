@@ -677,9 +677,9 @@ test("a team out that is not heard from within the check-in interval is raised, 
   assert.equal(m.checkInMin, 30);
   const sent = Date.parse(m.sectors.find((x) => x.sector === "B2").assignment.contactAt);
   assert.deepEqual(needsNow(m, 9, sent + 29 * 60000).filter((i) => i.kind === "contact"), []);
-  const late = needsNow(m, 9, sent + 31 * 60000).filter((i) => i.kind === "contact");
+  const late = needsNow(m, 9, sent + 31 * 60000 + 30000).filter((i) => i.kind === "contact");
   assert.deepEqual(late.map((i) => [i.ref, i.minutes]), [["B2", 31], [t.id, 31]]);
-  assert.equal(late[0].key, needsNow(m, 1, sent + 31 * 60000)[0].key, "a missed check-in comes first");
+  assert.equal(late[0].key, needsNow(m, 1, sent + 31 * 60000 + 30000)[0].key, "a missed check-in comes first");
   // The manager shortens the interval: both are now late at 11 minutes.
   await assert.rejects(mission.setBriefing(P, "u1", { checkInMin: 5 }), /from 10 to 240/);
   await mission.setBriefing(P, "u1", { checkInMin: 10 });
