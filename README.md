@@ -545,6 +545,11 @@ site admin, and Reset. The unit tests cover their backend logic.
   before it reads or writes. A call with no user to check (for example from a rule run as
   the app) is refused and reads nothing.
 - Only comment text is sent to Forge LLMs, not names or account IDs. See [docs/PRIVACY.md](docs/PRIVACY.md).
+- The list of people who could be sent is given only to someone who may create and edit issues in the
+  project. Ending a real mission, and withdrawing a find, are for the person who started it.
+- Sightline checks project permissions, not Jira issue security levels. The mission page reads its own
+  store, so a report or detection hidden from someone by a security level still shows on the page for
+  anyone who can browse the project. Do not rely on security levels to hide parts of a mission.
 
 ## Built during Codegeist 2026
 

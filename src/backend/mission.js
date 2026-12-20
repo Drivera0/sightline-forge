@@ -400,7 +400,7 @@ export function fitRecord(rec) {
 const km1 = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 /** "GPS track: 2.4 km walked, sweep width 25 m, 58% of the sector's cells covered", or null. */
 export const trackNote = (a) =>
-  a?.track ? `GPS track: ${km1(a.track.lengthM)} walked, sweep width ${a.track.sweepWidthM} m, ${Math.round(a.track.touchedShare * 100)}% of the sector's cells covered; credited cell by cell` : null;
+  a?.track ? `GPS track: ${km1(a.track.lengthM)} walked, sweep width ${a.track.sweepWidthM} m, ${Math.round(a.track.touchedShare * 100)}% of the sector's cells covered; ${a.track.cellsDropped ? 'credited across the whole sector at its POD (its cell-by-cell detail was dropped to keep the sector record within storage limits)' : 'credited cell by cell'}` : null;
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
   const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...debriefOf(a), ...trackOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];

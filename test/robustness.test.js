@@ -229,6 +229,9 @@ test("a sector record with several very long GPS tracks stays inside the storage
   assert.equal(fit.earlier[0].track.cellsDropped, true);
   assert.equal(fit.earlier[0].pod, 0.4);
   assert.equal(rec.earlier[0].track.cells.length, 6400, "the input is not changed");
+  // The record says so in words wherever that search is described.
+  assert.match(mission.trackNote(fit.earlier[0]), /credited across the whole sector at its POD/);
+  assert.match(mission.trackNote(fit), /credited cell by cell/);
   // A record inside the limit is returned as it is.
   const small = { issueKey: "SAR-1", status: "open", earlier: [{ issueKey: "SAR-0", pod: 0.3 }] };
   assert.equal(mission.fitRecord(small), small);
