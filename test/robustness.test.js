@@ -578,12 +578,15 @@ test("open tasks are tidied up with the mission: reset, Jira status, recall afte
   const b = await mission.createTask(P, { kind: "containment", what: "Hold the road gate" }, "u1");
   // A task can be named the way people and the agent write it.
   await assert.rejects(mission.closeTask(P, "T-9", "", "u1"), /No task T-09/);
+  await assert.rejects(mission.closeTask(P, "TASK-1", "", "u1"), /No task TASK-1/);
   assert.equal((await mission.closeTask(P, "1.", "Nothing seen", "u1", "rovo")).id, "T-01");
   await assert.rejects(mission.closeTask(P, a.issueKey.toLowerCase(), "", "u1"), /Task T-01 has already ended/);
   // Moved to done on the board: the task stays open and the issue says what is still needed.
   const moved = await mission.onAssignmentStatus(P, b.issueKey, "done");
   assert.equal(moved.task, "T-02");
   assert.match(site.issues.get(b.issueKey).comments.join(" "), /still open on the Sightline mission page\. End task T-02 there/);
+  await mission.onAssignmentStatus(P, b.issueKey, "done");
+  assert.equal(site.issues.get(b.issueKey).comments.filter((c) => /moved to done in Jira/.test(c)).length, 1, "said once, however often the issue is moved");
   // After a find the open task is offered for recall, and the recall ends it.
   await mission.markFound(P, { sector: "B2" }, "u1");
   const next = await mission.nextSteps(P);
@@ -594,6 +597,7 @@ test("open tasks are tidied up with the mission: reset, Jira status, recall afte
   const m = await mission.getMission(P);
   assert.equal(m.tasks.every((x) => !x.open), true);
   assert.match(m.tasks.find((x) => x.id === "T-02").result, /Recalled: the person was found in sector B2/);
+  assert.match(site.issues.get(b.issueKey).comments.join(" "), /ended this task\. Reported: Recalled: the person was found in sector B2\./);
   assert.equal((await mission.nextSteps(P)).steps[0].action, "write-after-action-report");
   const log = m.agentLog.entries.map((e) => e.what);
   for (const want of [/^Started route task T-01: Creek trail/, /^Ended route task T-01: Nothing seen/, /^Ended containment task T-02: Recalled/]) assert.ok(log.some((w) => want.test(w)), `${want} in ${JSON.stringify(log)}`);

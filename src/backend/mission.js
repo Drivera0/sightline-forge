@@ -2718,7 +2718,7 @@ export async function closeTask(projectKey, id, result, accountId, via) {
   if (!mission || mission.resetting) throw new Error(NO_MISSION);
   // "T-01", "t1", "1" and the task's Jira issue key all name the same task.
   const given = String(id ?? '').trim().toUpperCase().replace(/[.,;:]+$/, '');
-  const num = /^(?:TASK\s*)?T?[-\s]?0*(\d{1,3})$/.exec(given);
+  const num = /^(?:TASK\s+)?T?[-\s]?0*(\d{1,3})$/.exec(given);
   const byIssue = (mission.tasks ?? []).find((x) => x.issueKey && x.issueKey.toUpperCase() === given);
   const ref = byIssue ? byIssue.id : num ? `T-${num[1].padStart(2, '0')}` : given;
   const text = String(result ?? '').replace(/\s+/g, ' ').trim();
@@ -2901,15 +2901,26 @@ export async function recallTeams(projectKey, accountId, via) {
     recalled.push({ sector, issueKey: a.issueKey });
   }
   // Route and containment teams are out too: end each open task, with the find as its result.
-  const tasksEnded = [];
-  for (const t of openTasksOf(await kvs.get(missionKey(projectKey)))) {
-    try {
-      const r = await closeTask(projectKey, t.id, `Recalled: the person was found in sector ${mission.found.sector}.`, accountId, via);
-      tasksEnded.push({ id: r.id, issueKey: r.issueKey, what: r.what });
-    } catch (e) {
-      console.warn(`task ${t.id} not ended on recall: ${e.message}`);
-    }
+  let ending = [];
+  const result = `Recalled: the person was found in sector ${mission.found.sector}.`;
+  const endedAt = new Date().toISOString();
+  const wt = await inMission(projectKey, missionIdOf(mission), (latest) => {
+    ending = openTasksOf(latest);
+    if (!ending.length) return {};
+    return { mission: { ...latest, tasks: latest.tasks.map((x) => (x.closedAt ? x : { ...x, closedAt: endedAt, closedBy: accountId ?? null, result, ...(via ? { closedVia: via } : {}) })) } };
+  });
+  if (!wt.current) ending = [];
+  for (let i = 0; i < ending.length; i += 5) {
+    await Promise.all(
+      ending.slice(i, i + 5).flatMap((t) => [
+        jira
+          .addComment(t.issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(` ended this task. Reported: ${result} No search credit is given on the map for it.`))])
+          .catch(softJira('task comment')),
+        jira.transitionToCategory(t.issueKey, 'done').catch(softJira('task status')),
+      ]),
+    );
   }
+  const tasksEnded = ending.map((t) => ({ id: t.id, issueKey: t.issueKey, what: t.what }));
   return { recalled, alreadyClosed, tasksEnded };
 }
 
@@ -4121,11 +4132,14 @@ export async function resetMission(projectKey, accountId) {
   }
   if (mission?.kind === 'live') {
     // A real mission's issues are kept. A task still open when the mission ends is closed with that said on it.
-    for (const t of openTasksOf(mission)) {
-      await Promise.all([
-        jira.addComment(t.issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text('the mission was ended with this task still open. No result was reported for it.'))]).catch(softJira('task comment')),
-        jira.transitionToCategory(t.issueKey, 'done').catch(softJira('task status')),
-      ]);
+    const left = openTasksOf(mission);
+    for (let i = 0; i < left.length; i += 5) {
+      await Promise.all(
+        left.slice(i, i + 5).flatMap((t) => [
+          jira.addComment(t.issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text('the mission was ended with this task still open. No result was reported for it.'))]).catch(softJira('task comment')),
+          jira.transitionToCategory(t.issueKey, 'done').catch(softJira('task status')),
+        ]),
+      );
     }
   }
   const known = [
@@ -4160,9 +4174,22 @@ async function onTaskStatus(projectKey, issueKey, prop) {
   const current = await kvs.get(missionKey(projectKey));
   if (!current || current.resetting || (prop.missionId && prop.missionId !== missionIdOf(current))) return { handled: false };
   const t = openTasksOf(current).find((x) => x.issueKey === issueKey);
-  if (!t) return { handled: false };
+  if (!t || t.doneNotedAt) return { handled: false };
+  // Said once per task, however many times the issue is moved.
+  let first = false;
+  const w = await inMission(projectKey, missionIdOf(current), (latest) => {
+    const now = openTasksOf(latest).find((x) => x.issueKey === issueKey);
+    if (!now || now.doneNotedAt) return {};
+    first = true;
+    return { mission: { ...latest, tasks: latest.tasks.map((x) => (x.id === now.id ? { ...x, doneNotedAt: new Date().toISOString() } : x)) } };
+  });
+  if (!w.current || !first) return { handled: false };
   await jira
-    .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text(`this task was moved to done in Jira, but it is still open on the Sightline mission page. End task ${t.id} there with what the team reported, so the result is on the record. Until then the search cannot be suspended.`))])
+    .addComment(
+      issueKey,
+      [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text(`this task was moved to done in Jira, but it is still open on the Sightline mission page. End task ${t.id} there with what the team reported, so the result is on the record.${current.found ? '' : ' Until then the search cannot be suspended.'}`))],
+      { asApp: true }, // called from the issue-updated trigger: no user behind it
+    )
     .catch(softJira('task comment'));
   return { handled: false, task: t.id };
 }
