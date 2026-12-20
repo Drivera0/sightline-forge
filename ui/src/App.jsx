@@ -1337,6 +1337,9 @@ export default function App() {
     />
   );
   const sectorsMiniCard = <SectorsMini data={data} selected={selSector} onSelect={setSelSector} onHover={setHoverSector} />;
+  const tasksCard = data.tasks?.length > 0 ? (
+    <TaskList tasks={data.tasks} free={free} busy={busy} onEnd={(t) => setTaskDlg({ end: t.id, what: t.what, result: '' })} onContact={found ? undefined : logContact} />
+  ) : null;
   const railParts = (
     <>
           {report && (
@@ -1379,7 +1382,8 @@ export default function App() {
               </div>
             </section>
           )}
-          {data.tasks?.length > 0 && <TaskList tasks={data.tasks} free={free} busy={busy} onEnd={(t) => setTaskDlg({ end: t.id, what: t.what, result: '' })} onContact={found ? undefined : logContact} />}
+          {/* In the wide console the tasks sit in the left column with the teams: both are people in the field. */}
+          {!(wide && !brief) && tasksCard}
           {!found && has('needs-now') && (
             <NeedsNow
               data={data}
@@ -1573,6 +1577,8 @@ export default function App() {
 
   return (
     <div className={`page${wide ? ' wide' : ''}${focusing ? ' focusing' : ''}`} ref={setRootEl} onClickCapture={onReveal} onFocusCapture={onReveal}>
+      {/* The mission bar: who and what, the figures, and where the mission stands, as one unit. */}
+      <div className="mission-bar">
       <header className="topbar">
         <div className="brand">
           <Logo />
@@ -1620,8 +1626,6 @@ export default function App() {
           )}
         </div>
       </header>
-      <StatusSentence data={data} onJump={onJump} free={peopleFree} />
-      <StageTrack data={data} training={training} onJump={onJump} />
       {!found && data.period?.n > 1 && (
         <p className="brief-line">
           <span>
@@ -1668,6 +1672,9 @@ export default function App() {
             </p>
           )
         ))}
+      <StatusSentence data={data} onJump={onJump} free={peopleFree} />
+      <StageTrack data={data} training={training} onJump={onJump} />
+      </div>
 
       <Toasts items={toasts} dismiss={dismiss} />
 
@@ -1755,6 +1762,7 @@ export default function App() {
           <div className="console">
             <div className="col-left stack">
               {teamsCard}
+              {tasksCard}
               {sectorsMiniCard}
             </div>
             <div className="col-centre stack">

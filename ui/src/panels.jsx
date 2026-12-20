@@ -862,7 +862,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
           {shift && <ShiftPlan shift={shift} busy={busy} free={free} onHover={onHover} onAssign={onAssignShift} onClear={onClearShift} calm={calm} />}
           {plan && (
             <>
-              <div className="plan-head" aria-hidden="true"><span>Team and sector</span><span>Found by the plan so far</span></div>
+              <div className="plan-cols" aria-hidden="true"><span>Team and sector</span><span>Found by the plan so far</span></div>
               <ol className="plan-list">
                 {plan.plan.map((r, i) => (
                   <li key={r.sector} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
@@ -942,7 +942,7 @@ function ShiftPlan({ shift, busy, free, onHover, onAssign, onClear, calm }) {
         <h4>Teams</h4>
         {shift.plan.length ? (
           <>
-          <div className="plan-head" aria-hidden="true"><span>Team and sector</span><span>Found by the plan so far</span></div>
+          <div className="plan-cols" aria-hidden="true"><span>Team and sector</span><span>Found by the plan so far</span></div>
           <ol className="plan-list">
             {shift.plan.map((p) => (
               <li key={p.sector} onMouseEnter={() => onHover(p.sector)} onMouseLeave={() => onHover(null)}>

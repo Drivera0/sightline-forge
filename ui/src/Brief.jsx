@@ -176,13 +176,8 @@ export function StatusSentence({ data, onJump, free = null }) {
   };
   return (
     <div className="status-sentence" role="group" aria-label="Mission status">
-      {parts.map((p, i) => (
+      {parts.map((p) => (
         <React.Fragment key={p.key}>
-          {i > 0 && (
-            <span className="ss-dot" aria-hidden="true">
-              ·
-            </span>
-          )}
           <Popover
             label={
               <>
