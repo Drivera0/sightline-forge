@@ -166,6 +166,10 @@ export default function App() {
     }
   };
   const [confirmReopen, setConfirmReopen] = useState(false);
+  // Dialogs for a search that changes hands or stops: { reason }, { people, to, note }, { sector, issueKey, reason }.
+  const [suspendDlg, setSuspendDlg] = useState(null);
+  const [handDlg, setHandDlg] = useState(null);
+  const [recallDlg, setRecallDlg] = useState(null);
   const [help, setHelp] = useState(false);
   const [wroteReport, setWroteReport] = useState(false);
   const [sweepStalled, setSweepStalled] = useState(null);
@@ -718,6 +722,46 @@ export default function App() {
     }
   };
 
+  const suspendSearch = async () => {
+    const reason = suspendDlg.reason;
+    const r = await run('suspend', () => call('suspendSearch', { reason }), false);
+    if (r) {
+      setSuspendDlg(null);
+      toast('Search suspended. No team can be sent until it is resumed; the map and every record are kept.');
+    }
+  };
+  const resumeSearch = async () => {
+    const r = await run('resume', () => call('resumeSearch'), false);
+    if (r) toast('Search resumed. Teams can be sent again.');
+  };
+  const openHandOver = async () => {
+    setHandDlg({ people: null, to: '', note: '' });
+    try {
+      const r = await call('availableSearchers');
+      const others = (r?.people ?? []).filter((p) => p.accountId !== data.lead);
+      setHandDlg((d) => d && { ...d, people: others, note: others.length ? '' : (r?.notes?.[0] ?? 'Nobody else on this project can create and edit issues.') });
+    } catch (e) {
+      setHandDlg((d) => d && { ...d, people: [], note: e.message });
+    }
+  };
+  const handOver = async () => {
+    const to = handDlg.to;
+    const name = handDlg.people?.find((p) => p.accountId === to)?.name ?? 'the next search manager';
+    const r = await run('handover', () => call('handOverMission', { to }), false);
+    if (r) {
+      setHandDlg(null);
+      toast(`Mission handed to ${name}. Only they can now suspend or end it, or withdraw a find.`);
+    }
+  };
+  const recallTeam = async () => {
+    const { issueKey, sector, reason } = recallDlg;
+    const r = await run(`pod-${sector}`, () => call('recallTeam', { issueKey, reason }), false);
+    if (r) {
+      setRecallDlg(null);
+      toast(`Team for ${sector} recalled. No search result was recorded; the sector can be assigned again.`);
+    }
+  };
+
   const reopenSearch = async () => {
     setConfirmReopen(false);
     const r = await run('reopen', () => call('reopenSearch'), false);
@@ -950,6 +994,14 @@ export default function App() {
       : []),
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
+    ...(!found && !training
+      ? [
+          data.suspended
+            ? { label: 'Resume the search', onSelect: resumeSearch, disabled: !free, title: 'Teams can be sent again' }
+            : { label: 'Suspend the search', onSelect: () => setSuspendDlg({ reason: '' }), disabled: !free, title: 'Stop sending teams without a find, with the reason on the record' },
+        ]
+      : []),
+    ...(!training ? [{ label: 'Hand over the mission', onSelect: openHandOver, disabled: !free, title: 'Put the next search manager in charge (shift change)' }] : []),
     ...(found ? [{ label: 'Withdraw the find', onSelect: () => setConfirmReopen(true), disabled: !free, title: 'The report that the person was found was wrong: reopen the search' }] : []),
     { sep: true },
     { label: training ? 'Reset mission' : 'End mission', onSelect: () => setConfirmEnd(true), disabled: !free, danger: true, title: sweeping && !found ? 'Stops the drone sweep and resets' : undefined },
@@ -1151,7 +1203,12 @@ export default function App() {
                   </div>
                 )}
                 {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
-                  <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
+                  <>
+                    <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
+                    <button type="button" className="linklike" disabled={!free} onClick={() => setRecallDlg({ sector: sel.sector, issueKey: sel.assignment.issueKey, reason: '' })} title="Call this team back before it finished. No search result is recorded.">
+                      Recall this team…
+                    </button>
+                  </>
                 ) : (
                   <div className="hint">
                     {sel.assignment?.status === 'searched'
@@ -1464,6 +1521,17 @@ export default function App() {
       <Toasts items={toasts} dismiss={dismiss} />
 
       {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount} onRecall={recallTeams} />}
+      {!found && data.suspended && (
+        <section className="suspended" role="status">
+          <div className="grow">
+            <b>Search suspended</b> since {new Date(data.suspended.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}. Reason: {data.suspended.reason}
+            <div className="hint">No team can be sent until the search is resumed. The map and every record are kept as they are.</div>
+          </div>
+          <Btn onClick={resumeSearch} disabled={!free} busy={busy === 'resume'}>
+            Resume the search
+          </Btn>
+        </section>
+      )}
       {data.radio && !found && (
         <div className="radio-found" role="alert">
           <div className="grow">
@@ -1567,12 +1635,85 @@ export default function App() {
         {data.simulatedPath && <span>Training data: real aerial test photos on a simulated flight path. No real person is missing.</span>}
       </div>
 
+      {suspendDlg && (
+        <Dialog title="Suspend the search?" onClose={() => setSuspendDlg(null)}>
+          <p>
+            Use this when the search stops without a find: weather, darkness, or no further leads. No team can be sent while it is suspended. The map, the searches and every decision are kept, and the after-action
+            report records the suspension and its reason. Teams still out must be back first: record their results or recall them. Only the search manager in charge can suspend or resume.
+          </p>
+          <label>
+            Reason (goes on the record)
+            <textarea maxLength={500} value={suspendDlg.reason} onChange={(e) => setSuspendDlg({ reason: e.target.value })} placeholder="Nightfall and heavy rain; resume at first light" />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setSuspendDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="danger" onClick={suspendSearch} disabled={suspendDlg.reason.trim().length < 3} busy={busy === 'suspend'}>
+              Suspend the search
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {handDlg && (
+        <Dialog title="Hand over the mission" onClose={() => setHandDlg(null)}>
+          <p>
+            Puts the next search manager in charge, for a shift change. From then on only they can suspend or end the mission, or withdraw a find; everyone else keeps working as before. The handover goes in the decision
+            log. Only the person in charge now can hand it over.
+          </p>
+          {handDlg.people === null ? (
+            <p className="hint">Loading who can take over…</p>
+          ) : handDlg.people.length === 0 ? (
+            <p className="hint">{handDlg.note || 'Nobody else on this project can take over.'}</p>
+          ) : (
+            <label>
+              Hand over to{' '}
+              <select value={handDlg.to} onChange={(e) => setHandDlg({ ...handDlg, to: e.target.value })} aria-label="Hand over to">
+                <option value="">choose a person</option>
+                {handDlg.people.map((p) => (
+                  <option key={p.accountId} value={p.accountId}>
+                    {p.name ?? p.accountId}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <footer>
+            <Btn kind="ghost" onClick={() => setHandDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="primary" onClick={handOver} disabled={!handDlg.to} busy={busy === 'handover'}>
+              Hand over
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {recallDlg && (
+        <Dialog title={`Recall the team from ${recallDlg.sector}?`} onClose={() => setRecallDlg(null)}>
+          <p>
+            Use this when a team is called back before it finished: weather, an injury, or a better lead elsewhere. No search result is recorded, so the map does not count {recallDlg.sector} as searched by this team,
+            and the sector can be assigned again. If the team searched part of it, record an incomplete search instead.
+          </p>
+          <label>
+            Reason (goes on the record)
+            <textarea maxLength={300} value={recallDlg.reason} onChange={(e) => setRecallDlg({ ...recallDlg, reason: e.target.value })} placeholder="Lightning on the ridge" />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setRecallDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="danger" onClick={recallTeam} disabled={recallDlg.reason.trim().length < 3} busy={busy === `pod-${recallDlg.sector}`}>
+              Recall the team
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
       {confirmReopen && (
         <Dialog title="Withdraw the find and reopen the search?" onClose={() => setConfirmReopen(false)}>
           <p>
             Use this only if the report that the person was found in sector {found?.sector} was wrong. The map, the searches and every decision are kept as they were. Teams recalled after the find stay recalled and
             can be sent again. The withdrawn find stays in the decision log.
-            {training ? '' : ' Only the person who started this mission can do this.'}
+            {training ? '' : ' Only the search manager in charge can do this.'}
           </p>
           <footer>
             <Btn kind="ghost" onClick={() => setConfirmReopen(false)}>

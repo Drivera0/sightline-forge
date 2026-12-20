@@ -176,6 +176,41 @@ resolver.define(
   }),
 );
 
+// Call one team back before it finished, with a reason. Records no search result.
+resolver.define(
+  'recallTeam',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    await mission.recallTeam(projectKey, issueInProject(payload, projectKey), payload?.reason, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
+// Shift change, and a search that stops without a find.
+resolver.define(
+  'handOverMission',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    await mission.handOverMission(projectKey, payload?.to, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
+resolver.define(
+  'suspendSearch',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    await mission.suspendSearch(projectKey, payload?.reason, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
+resolver.define(
+  'resumeSearch',
+  write(async ({ context }) => {
+    const projectKey = projectOf(context);
+    await mission.resumeSearch(projectKey, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
+
 // After the person is found: call back every team still out. Records no search result.
 resolver.define(
   'recallTeams',

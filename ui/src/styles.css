@@ -4759,3 +4759,19 @@ button.linklike {
   min-height: 24px;
   min-width: 24px;
 }
+
+/* A search suspended without a find: a calm notice with the reason and the way back. */
+.suspended {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn, #b65c02) 10%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--warn, #b65c02) 45%, transparent);
+}
+.suspended .grow {
+  flex: 1;
+  min-width: 240px;
+}

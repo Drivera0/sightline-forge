@@ -45,6 +45,7 @@ import { lpbBasis } from '../lib/lpb.js';
 import { searchOutcome, foundStory, radioCall } from '../lib/outcome.js';
 import { LIMITS, buildScenario, validateMissionInput, validateConsensus, validateWalk, cellDistancesM, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
+import { checkAccessAs } from './access.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 import { readHeldBack, heldBackKey } from './heldback.js';
 
@@ -287,6 +288,27 @@ function detailOf(id, rec) {
  * after the person was found, no result) both close it.
  */
 export const isTeamOut = (a) => !!a && a.status !== 'searched' && a.status !== 'recalled';
+/** How a recalled assignment reads: called back early with a reason, or after the person was found. */
+const recalledWords = (a) => (a?.recallReason ? `recalled before finishing (${a.recallReason})` : 'recalled after the person was found');
+/** Who is in charge of a real mission: whoever it was last handed to, else the person who started it. */
+export const leadOf = (m) => m?.lead?.accountId ?? m?.startedBy ?? null;
+/** The error for someone who is not in charge of a real mission, or null when they may go ahead. */
+const notInCharge = (m, accountId, what) =>
+  m?.kind === 'live' && leadOf(m) && accountId !== leadOf(m)
+    ? new Error(m.lead ? `Only the search manager this mission was handed to can ${what}.` : `Only the person who started this mission can ${what}.`)
+    : null;
+/** The open suspension of a mission ({ at, by, reason }), or null while the search is on. */
+export const suspendedOf = (m) => {
+  const last = (m?.suspendLog ?? []).at(-1);
+  return last && !last.resumedAt ? last : null;
+};
+const SUSPENDED_MESSAGE = 'The search is suspended, so no team can be sent. Resume the search first (More, Resume the search).';
+const reasonText = (v, what, max = 300) => {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+  if (t.length < 3) throw new Error(`Give a reason for ${what} (a few words are enough). It goes on the record.`);
+  if (t.length > max) throw new Error(`Keep the reason to ${max} characters or fewer (${t.length} given).`);
+  return t;
+};
 
 /** A mission's id: set when it starts; a mission started before ids existed uses its start time. */
 const missionIdOf = (mission) => mission?.id ?? mission?.startedAt ?? null;
@@ -575,7 +597,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     ...Object.entries(assignments).flatMap(([s, a]) => [
       ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (asked through the Search Coordinator in Rovo, approved in Rovo)' : x.via === 'mcp' ? channelNote('mcp') : ''}`, issueKey: x.issueKey })),
       ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}${x.debrief ? `. Debrief: ${debriefText(x.debrief)}` : ''}`, issueKey: x.issueKey })),
-      ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} recalled after the person was found${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
+      ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} ${recalledWords(a)}${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
     ]),
     ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: `After-action report written${channelNote(mission.report.via)}`, issueKey: mission.report.issueKey }] : []),
     ...(mission.found
@@ -589,6 +611,14 @@ async function snapshot(projectKey, { release = false } = {}) {
         ]
       : []),
     // A find that was withdrawn stays on the record.
+    ...(mission.leadLog ?? []).flatMap((h) => [
+      { at: h.at, by: h.by ?? null, what: 'Handed the mission over to the next search manager', issueKey: null },
+      { at: h.at, by: h.to, what: 'Took over as the search manager in charge', issueKey: null },
+    ]),
+    ...(mission.suspendLog ?? []).flatMap((x) => [
+      { at: x.at, by: x.by ?? null, what: `Search suspended: ${x.reason}`, issueKey: null },
+      ...(x.resumedAt ? [{ at: x.resumedAt, by: x.resumedBy ?? null, what: 'Search resumed', issueKey: null }] : []),
+    ]),
     ...(mission.reopenLog ?? []).flatMap((r) => [
       { at: r.foundAt, by: null, what: `Person reported found in sector ${r.sector} (later withdrawn)`, issueKey: null },
       { at: r.at, by: r.by, what: `Find in sector ${r.sector} withdrawn: the search was reopened`, issueKey: null },
@@ -820,6 +850,9 @@ export async function getMission(projectKey, { release = true } = {}) {
     startedAt: mission.startedAt,
     // Set once someone marks the person found; null while the search is still on.
     found: s.found,
+    // Who is in charge of a real mission, and the open suspension ({ at, by, reason }) or null.
+    lead: leadOf(mission),
+    suspended: suspendedOf(mission),
     // Confirmed sightings and credible leads: those no team has searched since they were confirmed
     // (the same rule that puts a sector first), and those whose sector a team has searched since.
     leads: (() => {
@@ -2154,6 +2187,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
+  if (suspendedOf(mission)) throw new Error(SUSPENDED_MESSAGE);
   const scn = scenarioOf(mission);
   const sec = resolveSector(layoutOf(scn), sector);
   if (!sec) throw noSector(sector, layoutOf(scn));
@@ -2336,9 +2370,8 @@ export async function reopenSearch(projectKey, accountId) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission || mission.resetting) throw new Error(NO_MISSION);
   if (!mission.found) throw new Error('The person is not marked as found, so there is no find to withdraw.');
-  if (mission.kind === 'live' && mission.startedBy && accountId !== mission.startedBy) {
-    throw new Error('Only the person who started this mission can withdraw the find and reopen the search.');
-  }
+  const refused = notInCharge(mission, accountId, 'withdraw the find and reopen the search');
+  if (refused) throw refused;
   const at = new Date().toISOString();
   let was = null;
   await withMissionLock(projectKey, async () => {
@@ -2422,6 +2455,107 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
       .catch((e) => console.warn(`found comment on ${found.issueKey} failed: ${e.message}`));
   }
   return found;
+}
+
+/**
+ * Call one team back before it finished (weather, injury, a better lead elsewhere), with the reason
+ * on the record. No search result is recorded, so the map credits nothing, and the sector can be
+ * assigned again. Works before or after a find.
+ */
+export async function recallTeam(projectKey, ref, reason, accountId, via) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  const why = reasonText(reason, 'recalling the team');
+  const { issueKey, sector } = await resolveAssignment(projectKey, ref);
+  const w = await inMission(projectKey, missionIdOf(mission), async () => {
+    const latest = await kvs.get(asgKey(projectKey, sector));
+    if (!isTeamOut(latest) || latest.issueKey !== issueKey) return { skip: true };
+    await kvs.set(asgKey(projectKey, sector), { ...latest, status: 'recalled', recallReason: why, recalledAt: new Date().toISOString(), recalledBy: accountId ?? null, ...(via ? { recalledVia: via } : {}) });
+    return {};
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  if (w.skip) throw new Error(`No team is out on sector ${sector} any more. Refresh to see what was recorded.`);
+  await Promise.all([
+    jira
+      .addComment(issueKey, [
+        jira.adf.p(
+          jira.adf.strong('Sightline: '),
+          ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
+          jira.adf.text(` recalled this team before it finished. Reason: ${endStop(why)} No search result is recorded, so the map does not count sector ${sector} as searched by this team. The sector can be assigned again.`),
+        ),
+      ])
+      .catch(softJira('recall comment')),
+    jira.transitionToCategory(issueKey, 'done'),
+  ]);
+  return { recalled: { sector, issueKey, reason: why } };
+}
+
+/**
+ * Hand a real mission to the next search manager (a shift change). Only the person in charge can
+ * hand it over, and only to someone who may create, edit and move issues in the project. From then
+ * on that person is the one who can suspend or end the mission or withdraw a find.
+ */
+export async function handOverMission(projectKey, toAccountId, accountId) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  if (mission.kind !== 'live') throw new Error('A training mission has nobody in charge: anyone on the project can run it, so there is nothing to hand over.');
+  const refused = notInCharge(mission, accountId, 'hand it over');
+  if (refused) throw refused;
+  const to = String(toAccountId ?? '').trim();
+  if (to && to === leadOf(mission)) throw new Error('That person is already in charge of this mission.');
+  if (!/^[A-Za-z0-9:_-]{6,128}$/.test(to)) throw new Error('Pick the person to hand the mission to.');
+  await checkAccessAs(projectKey, to);
+  const at = new Date().toISOString();
+  const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
+    if (leadOf(latest) !== leadOf(mission)) return { raced: true };
+    return { mission: { ...latest, lead: { accountId: to, at, by: accountId ?? null }, leadLog: [...(latest.leadLog ?? []), { at, by: accountId ?? null, to }].slice(-30) } };
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  if (w.raced) throw new Error('The mission was handed over by someone else just now. Refresh to see who is in charge.');
+  return { lead: to };
+}
+
+/**
+ * Suspend a search that has not found the person, with the reason on the record (weather, darkness,
+ * no further leads). No team can be sent while it is suspended; the map and every record stay. Teams
+ * still out must be back first: record their results or recall them.
+ */
+export async function suspendSearch(projectKey, reason, accountId) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  if (mission.found) throw new Error('The person is marked found, so the search is already over.');
+  const refused = notInCharge(mission, accountId, 'suspend the search');
+  if (refused) throw refused;
+  if (suspendedOf(mission)) throw new Error('The search is already suspended.');
+  const why = reasonText(reason, 'suspending the search', 500);
+  const sectors = sectorLabels(layoutOf(scenarioOf(mission)));
+  const out = (await Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec))))).map((a, i) => (isTeamOut(a) ? sectors[i] : null)).filter(Boolean);
+  if (out.length) throw new Error(`${out.length === 1 ? 'A team is' : `${out.length} teams are`} still out (${out.join(', ')}). Record ${out.length === 1 ? 'its result or recall it' : 'their results or recall them'} before suspending the search.`);
+  const at = new Date().toISOString();
+  const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
+    if (latest.found || suspendedOf(latest)) return { raced: true };
+    return { mission: { ...latest, suspendLog: [...(latest.suspendLog ?? []), { at, by: accountId ?? null, reason: why }].slice(-20) } };
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  if (w.raced) throw new Error('The mission changed just now. Refresh to see where it stands.');
+  return { suspended: { at, reason: why } };
+}
+
+/** Resume a suspended search. Only the person in charge of a real mission can. */
+export async function resumeSearch(projectKey, accountId) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  if (!suspendedOf(mission)) throw new Error('The search is not suspended.');
+  const refused = notInCharge(mission, accountId, 'resume the search');
+  if (refused) throw refused;
+  const at = new Date().toISOString();
+  const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
+    const log = latest.suspendLog ?? [];
+    if (!suspendedOf(latest)) return { raced: true };
+    return { mission: { ...latest, suspendLog: [...log.slice(0, -1), { ...log.at(-1), resumedAt: at, resumedBy: accountId ?? null }] } };
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  return { resumed: true };
 }
 
 /**
@@ -3232,7 +3366,7 @@ export async function resolveAssignment(projectKey, ref) {
   }
   const a = await kvs.get(asgKey(projectKey, sector));
   if (!a) throw new Error(`Sector ${sector} has no team assignment in this mission. Create one first.`);
-  if (a.status === 'recalled') throw new Error(`The team for sector ${sector} was recalled after the person was found (${a.issueKey}). No search result can be recorded for it.`);
+  if (a.status === 'recalled') throw new Error(`The team for sector ${sector} was ${recalledWords(a)} (${a.issueKey}). No search result can be recorded for it.`);
   if (!byName && a.issueKey !== r) throw new Error(`${r} is an earlier assignment for sector ${sector}; the open one is ${a.issueKey}.`);
   if (a.status === 'searched') throw new Error(`Sector ${sector} was already recorded as searched (${a.issueKey}). Assign a new team to search it again.`);
   return { sector, issueKey: a.issueKey };
@@ -3308,7 +3442,7 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
   if (current && a && !issueInMission(current, prop, a, issueKey)) throw new Error(EARLIER_MISSION_MESSAGE);
   if (!a || a.issueKey !== issueKey) throw new Error('This assignment is not part of the current mission.');
   if (a.status === 'searched') throw new Error(`Sector ${prop.sector} was already recorded as searched.`);
-  if (a.status === 'recalled') throw new Error(`The team for sector ${prop.sector} was recalled after the person was found. No search result can be recorded for it.`);
+  if (a.status === 'recalled') throw new Error(`The team for sector ${prop.sector} was ${recalledWords(a)}. No search result can be recorded for it.`);
   const podCap = current ? scenarioOf(current).params.podCap ?? 1 : 1;
   let cross = {};
   if (segments) {
@@ -3453,7 +3587,9 @@ async function writeAfterActionReport(projectKey, accountId, via) {
           jira.adf.text(`. By then the searching recorded had a ${pct(found.overallPod)} chance of having found the person, wherever the starting map put them.${found.note ? ` Note: ${found.note}` : ''}`),
         )
       : jira.adf.p(
-          jira.adf.strong('Search still open. '),
+          ...(suspendedOf(mission)
+            ? [jira.adf.strong('Search suspended. '), jira.adf.text(`Suspended at ${new Date(suspendedOf(mission).at).toUTCString()} by `), mention(suspendedOf(mission).by), jira.adf.text(`. Reason: ${endStop(suspendedOf(mission).reason)} `)]
+            : [jira.adf.strong('Search still open. ')]),
           jira.adf.text(
             `Nobody has marked the person found. ${Math.max(0, Math.round((Date.parse(now) - Date.parse(mission.startedAt)) / 60000))} minutes into the mission, ${s.teamsSent} team${s.teamsSent === 1 ? ' has' : 's have'} been sent and the searching recorded has a ${pct(s.overallPod)} chance of having found the person, wherever the starting map put them.`,
           ),
@@ -3579,9 +3715,8 @@ export async function resetMission(projectKey, accountId) {
     const m = (await kvs.get(missionKey(projectKey))) ?? null;
     // A training mission holds only sample data, so anyone on the page may reset it. A real mission
     // is someone's record: only the person who started it may end it.
-    if (m?.kind === 'live' && m.startedBy && accountId !== m.startedBy) {
-      throw new Error('Only the person who started this mission can end it.');
-    }
+    const refused = notInCharge(m, accountId, 'end it');
+    if (refused) throw refused;
     if (m && !m.resetting) await kvs.set(missionKey(projectKey), { ...m, resetting: new Date().toISOString() });
     return m;
   });

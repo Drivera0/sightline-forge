@@ -268,3 +268,68 @@ test("the after-action report keeps the whole decision log: newest in the descri
   assert.match(logComments[0], /entries 1 to/);
   assert.match(logComments[0], /Mission started/);
 });
+
+const LIVE = { name: "Overdue hiker", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 };
+
+test("a team can be recalled before it finishes, with a reason: nothing is credited and the sector can be assigned again", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  const before = (await mission.getMission(P)).overallPod;
+  await assert.rejects(mission.recallTeam(P, a.issueKey, " ", "u2"), /Give a reason/);
+  const r = await mission.recallTeam(P, "sector B2", "Lightning on the ridge", "u2");
+  assert.deepEqual(r.recalled, { sector: "B2", issueKey: a.issueKey, reason: "Lightning on the ridge" });
+  const m = await mission.getMission(P);
+  assert.equal(m.overallPod, before, "a recalled team credits nothing");
+  assert.equal(m.sectors.find((s) => s.sector === "B2").assignment.status, "recalled");
+  assert.ok(m.events.some((e) => e.what === "Team for B2 recalled before finishing (Lightning on the ridge)" && e.issueKey === a.issueKey));
+  assert.match(site.issues.get(a.issueKey).comments.join(" "), /recalled this team before it finished\. Reason: Lightning on the ridge\. No search result is recorded/);
+  await assert.rejects(mission.completeAssignment(P, a.issueKey, 0.7, "u1"), /recalled before finishing \(Lightning on the ridge\)/);
+  await assert.rejects(mission.recallTeam(P, a.issueKey, "again", "u1"));
+  const again = await mission.createAssignment(P, "B2", "u1");
+  assert.notEqual(again.issueKey, a.issueKey);
+});
+
+test("a real mission is handed to the next search manager, who alone can then end it or suspend it", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  assert.equal((await mission.getMission(P)).lead, "u1");
+  await assert.rejects(mission.handOverMission(P, "u2-night", "u2-night"), /Only the person who started this mission can hand it over/);
+  await assert.rejects(mission.handOverMission(P, "u1", "u1"), /already in charge/);
+  site.userPermissions = { "viewer-1": { BROWSE_PROJECTS: true } };
+  await assert.rejects(mission.handOverMission(P, "viewer-1", "u1"), /may not create, edit and move issues/);
+  assert.equal((await mission.getMission(P)).lead, "u1", "a refused handover changes nothing");
+  await mission.handOverMission(P, "u2-night", "u1");
+  const m = await mission.getMission(P);
+  assert.equal(m.lead, "u2-night");
+  assert.ok(m.events.some((e) => e.by === "u1" && /Handed the mission over/.test(e.what)));
+  assert.ok(m.events.some((e) => e.by === "u2-night" && /Took over as the search manager/.test(e.what)));
+  await assert.rejects(mission.suspendSearch(P, "Dark", "u1"), /Only the search manager this mission was handed to can suspend the search/);
+  await assert.rejects(mission.resetMission(P, "u1"), /handed to can end it/);
+  await mission.suspendSearch(P, "Dark", "u2-night");
+});
+
+test("a search is suspended with a reason: teams must be back first, none can be sent, and the report says so", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  await assert.rejects(mission.suspendSearch(P, "Nightfall, resume at first light", "u1"), /A team is still out \(B2\)/);
+  await mission.completeAssignment(P, a.issueKey, 0.5, "u1");
+  await assert.rejects(mission.suspendSearch(P, "", "u1"), /Give a reason/);
+  await mission.suspendSearch(P, "Nightfall, resume at first light", "u1");
+  let m = await mission.getMission(P);
+  assert.equal(m.suspended.reason, "Nightfall, resume at first light");
+  await assert.rejects(mission.suspendSearch(P, "again", "u1"), /already suspended/);
+  await assert.rejects(mission.createAssignment(P, "C2", "u1"), /The search is suspended/);
+  const text = site.text((await mission.createAfterActionReport(P, "u1")).issueKey);
+  assert.match(text, /Search suspended\. /);
+  assert.match(text, /Reason: Nightfall, resume at first light\. /);
+  assert.doesNotMatch(text, /Search still open/);
+  await assert.rejects(mission.resumeSearch(P, "u2"), /Only the person who started this mission can resume the search/);
+  await mission.resumeSearch(P, "u1");
+  m = await mission.getMission(P);
+  assert.equal(m.suspended, null);
+  assert.ok(m.events.some((e) => e.what === "Search suspended: Nightfall, resume at first light"));
+  assert.ok(m.events.some((e) => e.what === "Search resumed"));
+  await mission.createAssignment(P, "C2", "u1");
+});
