@@ -146,3 +146,13 @@ test("only the search manager sets the starting chances", async () => {
   const ok = await mission.setConsensus("CON", ME, { planners: [{ planner: "Ana", scores: flat(5) }] });
   assert.equal(ok.set, true);
 });
+
+test("a grid mission 10 km in radius builds, and anything wider is refused", () => {
+  const geo = validateMissionInput({ ...GRID_FORM, radiusM: 10000, priorScaleM: 3000 });
+  const scn = buildScenario(geo);
+  assert.equal(scn.grid.cellM, 500);
+  assert.equal(scn.grid.rows * scn.grid.cols, scn.prior.length);
+  assert.ok(Math.abs(scn.prior.reduce((x, y) => x + y, 0) - (1 - scn.params.outsidePrior)) < 1e-9);
+  assert.ok(scn.prior.every((v) => v > 0), "every cell keeps some chance");
+  assert.throws(() => validateMissionInput({ ...GRID_FORM, radiusM: 10001 }), /radius/i);
+});

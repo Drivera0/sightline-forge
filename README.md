@@ -138,7 +138,7 @@ statistics.
      teams** (C3 and C2), "Drone sweep: 6 of 6 waves flown." and "Correct decisions" 1 of 1.
 6. **Start a real mission.** One mission runs per project, so use another project, or reset first (see
    Clean up). On the start screen click **Start a real mission**, enter a mission name, your own last
-   known point, a search radius (250 to 5000 m) and a typical travel distance, then click **Start real
+   known point, a search radius (250 m to 10 km) and a typical travel distance, then click **Start real
    mission**.
    - Expect: a 40 × 40 cell map in 25 sectors around your point (5 × 5, your point inside C3, so the first
      job is one sector, not a tie), with no detections yet. Real missions
@@ -396,7 +396,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 526 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 527 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known

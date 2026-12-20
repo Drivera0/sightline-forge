@@ -131,7 +131,7 @@ test("bad rings are rejected with a readable message", () => {
   bad([100, 300, 200, 400], /must increase/);
   bad([100, 200, 300, 300], /must increase/);
   bad([100, 200, 300, 1200], /95% ring \(1200 m\) must fit inside the search radius \(1000 m\).*at least 1200 m/);
-  bad([1000, 2000, 4000, 9000], /largest search radius is 5000 m/, 5000);
+  bad([1000, 2000, 4000, 19000], /largest search radius is 10000 m/, 5000);
   assert.deepEqual(validateRings("100, 200 300;400", 1000), [100, 200, 300, 400]);
   assert.equal(validateRings(["", " ", "", ""], 1000), null);
   assert.equal(validateRings("", 1000), null);

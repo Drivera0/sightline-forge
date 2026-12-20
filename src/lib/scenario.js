@@ -10,7 +10,9 @@ import { FLAT_WALK_M_PER_MIN } from './terrain.js';
 const M_PER_DEG_LAT = 111320;
 
 export const LIMITS = {
-  radiusM: { min: 250, max: 5000 },
+  // Up to 10 km: a map 20 km across, the same reach as a segment mission. The map keeps 40 cells a
+  // side, so at the largest radius a cell is 500 m and a sector 4 km on a side.
+  radiusM: { min: 250, max: 10000 },
   priorScaleM: { min: 50, max: 5000 },
   cellsPerSide: 40,
   // Odd, so the last known point (the centre of the map) lies inside one sector, C3, rather than on the
