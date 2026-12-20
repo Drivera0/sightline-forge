@@ -77,6 +77,7 @@ function writesOf({ mission, decisions = {}, assignments = {}, thisReport } = {}
   for (const t of mission?.travelLog ?? []) add('command', t.by, t.via);
   for (const b of mission?.briefingLog ?? []) add('command', b.by, b.via);
   for (const x of mission?.contactLog ?? []) add('command', x.by, x.via);
+  for (const x of mission?.periods ?? []) add('command', x.by, x.via);
   for (const c of mission?.consensusLog ?? []) add('command', c.by, c.via);
   if (mission?.found) add('found', mission.found.by, mission.found.via);
   const report = thisReport ?? mission?.report;

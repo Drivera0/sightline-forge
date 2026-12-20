@@ -803,3 +803,24 @@ test("review fixes: alarms never hide a team that is back, a recorded point can 
   assert.ok(m2.events.some((e) => /Later last known point at .* withdrawn: The ping was another phone/.test(e.what)));
   await assert.rejects(mission.moveLastKnownPoint(P, "u1", { ...m.lkp, reason: "Again" }), /already is/);
 });
+
+test("a new operational period is numbered, logged, goes on the briefing, and only the manager starts one", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  let m = await mission.getMission(P);
+  assert.equal(m.period.n, 1);
+  assert.equal(m.period.objectives, null);
+  await assert.rejects(mission.startPeriod(P, "u2", { objectives: "x" }), /Only the person who started this mission can start a new operational period/);
+  await assert.rejects(mission.startPeriod(P, "u1", { objectives: "x".repeat(301) }), /300 characters/);
+  const r = await mission.startPeriod(P, "u1", { objectives: "Finish the creek drainage;  hold the road gate" });
+  assert.equal(r.period, 2);
+  m = await mission.getMission(P);
+  assert.equal(m.period.n, 2);
+  assert.equal(m.period.objectives, "Finish the creek drainage; hold the road gate");
+  assert.ok(m.events.some((e) => /^Operational period 2 started\. Objectives: Finish the creek drainage; hold the road gate\./.test(e.what)));
+  const again = await mission.startPeriod(P, "u1", {});
+  assert.equal(again.period, 3);
+  assert.equal((await mission.getMission(P)).period.objectives, null);
+  await mission.markFound(P, { sector: "B2" }, "u1");
+  await assert.rejects(mission.startPeriod(P, "u1", {}), /has been found/);
+});

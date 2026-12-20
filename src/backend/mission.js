@@ -653,6 +653,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     })),
     ...(mission.contactLog ?? []).map((x) => ({ at: x.at, by: x.by ?? null, what: `${endStop(`Check-in logged with ${x.who}`)}${channelNote(x.via)}`, issueKey: x.issueKey ?? null })),
     ...(mission.notes ?? []).map((n) => ({ at: n.at, by: n.by ?? null, what: `Log entry: ${endStop(n.text)}${channelNote(n.via)}`, issueKey: null })),
+    ...(mission.periods ?? []).map((x, i) => ({ at: x.at, by: x.by ?? null, what: `${endStop(`Operational period ${i + 2} started${x.objectives ? `. Objectives: ${x.objectives}` : ''}`)}${channelNote(x.via)}`, issueKey: null })),
     ...(mission.briefingLog ?? []).map((b) => ({
       at: b.at,
       by: b.by ?? null,
@@ -891,6 +892,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     startedAt: mission.startedAt,
     // What every team is told before it leaves: the subject's description, hazards, radio channel.
     briefing: briefingOf(mission),
+    period: periodOf(mission),
     // Minutes a team may go unheard before the page raises it.
     checkInMin: checkInMinOf(mission),
     // Set once someone marks the person found; null while the search is still on.
@@ -1808,8 +1810,10 @@ const briefingOf = (mission) => {
 /** Table rows for an assignment or task issue, and one spoken line for the radio. Empty when nothing is set. */
 const briefingRows = (mission) => {
   const b = briefingOf(mission);
-  if (!b) return [];
-  return [...(b.subject ? [['Subject', b.subject]] : []), ...(b.hazards ? [['Hazards and safety', b.hazards]] : []), ...(b.radio ? [['Radio', b.radio]] : [])];
+  const p = (mission?.periods ?? []).length ? periodOf(mission) : null;
+  const period = p ? [['Operational period', `${p.n}${p.objectives ? `. Objectives: ${p.objectives}` : ''}`]] : [];
+  if (!b) return period;
+  return [...period, ...(b.subject ? [['Subject', b.subject]] : []), ...(b.hazards ? [['Hazards and safety', b.hazards]] : []), ...(b.radio ? [['Radio', b.radio]] : [])];
 };
 const briefingSpoken = (mission) => briefingRows(mission).map(([k, v]) => `${k}: ${endStop(v)} `).join('');
 
@@ -1900,6 +1904,38 @@ export async function recordContact(projectKey, ref, accountId, via) {
   if (w.refuse) throw new Error(w.refuse);
   await comment(issueKey);
   return { logged: true, at, sector, issueKey };
+}
+
+/**
+ * Operational periods: a long search is run in periods (a shift, a day), each with its own objectives.
+ * Period 1 starts with the mission; the search manager starts each later one. The current period and
+ * its objectives go on every assignment and task issued in it, and each start is in the decision log.
+ */
+export const MAX_PERIODS = 30;
+export const periodOf = (mission) => {
+  const list = mission?.periods ?? [];
+  const last = list[list.length - 1];
+  return { n: list.length + 1, startedAt: last?.at ?? mission?.startedAt ?? null, objectives: last?.objectives || null };
+};
+export async function startPeriod(projectKey, accountId, input, via) {
+  const { mission } = await load(projectKey);
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.found) throw new Error('The person has been found; there is no new operational period to start.');
+  const refused = notInCharge(mission, accountId, 'start a new operational period');
+  if (refused) throw refused;
+  const objectives = String(input?.objectives ?? '').replace(/\s+/g, ' ').trim();
+  if (objectives.length > 300) throw new Error(`Keep the objectives to 300 characters or fewer (${objectives.length} given).`);
+  const at = new Date().toISOString();
+  let n = 0;
+  const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
+    if (latest.found) throw new Error('The person has been found; there is no new operational period to start.');
+    const list = latest.periods ?? [];
+    if (list.length + 1 >= MAX_PERIODS) throw new Error(`This mission is in operational period ${MAX_PERIODS}, the most it keeps.`);
+    n = list.length + 2;
+    return { mission: { ...latest, periods: [...list, { at, by: accountId ?? null, objectives, ...(via ? { via } : {}) }] } };
+  });
+  if (!r.current) throw new Error('This mission ended while the operational period was being started. Nothing was changed.');
+  return { started: true, at, period: n, objectives: objectives || null };
 }
 
 /** Free-text entries a mission keeps in its log: radio traffic, a phone call, anything worth a time stamp. */
@@ -3844,6 +3880,7 @@ export async function handover(projectKey, since) {
     teamsOut,
     openTasks: openTasksOf(s.mission).map((t) => ({ id: t.id, type: t.kind, what: t.what, team: t.team ?? null, issueKey: t.issueKey, startedAt: t.createdAt })),
     briefing: briefingOf(s.mission),
+    operationalPeriod: periodOf(s.mission),
     waitingForReview: count('pending'),
     unsure: count('unsure'),
     droneSweep: !s.found && s.scn.waves.length > 0 && s.mission.wavesReleased < s.scn.waves.length ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown; more detections will arrive` : undefined,

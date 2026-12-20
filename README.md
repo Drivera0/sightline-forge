@@ -233,6 +233,7 @@ this app.
 | Team check-ins | Every team out, on a sector or a task, has a check-in clock that starts when it is sent. When a team has not been heard from within the interval (30 minutes unless the search manager changes it, 10 to 240), **Needs you now** puts it first: "No contact with the team in B3 for 34 min". **Heard from them** logs the check-in, comments on the team's issue and starts the clock again. The page checks every 30 seconds while it is open; the agent's to-do list raises the same teams. |
 | Log entries | **More** > **Add a log entry**: radio traffic, a phone call, a decision made off the page. Each entry is stamped with the time and who wrote it, shows in the decision log and is written into the after-action report. A mission keeps up to 100. Times in a report written from the page are in the writer's time zone, with the zone named; a report written through the agent uses UTC. |
 | Planning point and last known point | **More** > **Move the last known point** either rebuilds the starting chances around the new point, or (box unticked) records the point only: the chances stay centred on the planning point, where the distance statistics are measured from, and the map shows the new point as its own marker. After a re-centring the map still marks the initial planning point. Both are in the decision log with the reason. |
+| Operational periods | **More** > **Start a new operational period** numbers a new shift or day and records its objectives. The period and objectives show under the status line, go on every assignment and task issued in it, and each start is in the decision log and the after-action report. Only the person running the mission can start one. |
 | Route and containment tasks | A team running a trail or drainage, or holding a trailhead or road junction, is added from the More menu. Each task has its own Jira issue, shows on the mission page until it is ended, and is in the decision log and the after-action report. Tasks give no search credit on the map. |
 | Withdraw a wrong find | If the report that the person was found turns out to be wrong, the search manager in charge can withdraw it from the More menu. The search opens again with the map, searches and decisions as they were, and the withdrawn find stays in the decision log. |
 | Recall a team early | A team called back before it finished (weather, injury, a better lead) is recalled with a reason from the sector's panel. No search result is recorded, so the map credits nothing, and the sector can be assigned again. |
@@ -396,7 +397,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 527 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 528 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known

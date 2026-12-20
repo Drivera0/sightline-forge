@@ -176,6 +176,7 @@ export default function App() {
   const [taskDlg, setTaskDlg] = useState(null);
   const [handDlg, setHandDlg] = useState(null);
   const [recallDlg, setRecallDlg] = useState(null);
+  const [periodDlg, setPeriodDlg] = useState(null); // a new operational period: { objectives }
   const [noteDlg, setNoteDlg] = useState(null); // a free-text log entry: { text }
   const [briefDlg, setBriefDlg] = useState(null); // subject, hazards, radio for every team briefing
   const [lkpDlg, setLkpDlg] = useState(null); // move the last known point: { lat, lon, reason }
@@ -759,6 +760,13 @@ export default function App() {
     }
   };
   const openBrief = () => setBriefDlg({ subject: data.briefing?.subject ?? '', hazards: data.briefing?.hazards ?? '', radio: data.briefing?.radio ?? '', checkInMin: String(data.checkInMin ?? 30) });
+  const savePeriod = async () => {
+    const r = await run('period', () => call('startPeriod', { objectives: periodDlg.objectives }), false);
+    if (r) {
+      setPeriodDlg(null);
+      toast(`Operational period ${r.period?.n ?? ''} started. It goes on every assignment and task issued from now on.`);
+    }
+  };
   const saveNote = async () => {
     const r = await run('note', () => call('addLogNote', { text: noteDlg.text }), false);
     if (r) {
@@ -1067,6 +1075,7 @@ export default function App() {
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
     ...(!found ? [{ label: 'Add a route or containment task', onSelect: () => setTaskDlg({ kind: 'route', what: '', team: '' }), disabled: !free || !!data.suspended, title: data.suspended ? 'The search is suspended. Resume it to send a team.' : 'A trail or drainage to run, or a point to hold: tracked and logged, with no search credit on the map' }] : []),
     { label: 'Add a log entry', onSelect: () => setNoteDlg({ text: '' }), disabled: !free, title: 'Radio traffic, a phone call, anything worth a time stamp: it goes in the decision log and the after-action report' },
+    ...(!found ? [{ label: 'Start a new operational period', onSelect: () => setPeriodDlg({ objectives: '' }), disabled: !free, title: 'A new shift or day: number it, set its objectives, and put both on every assignment and task issued in it' }] : []),
     ...(!found ? [{ label: 'Subject and briefing notes', onSelect: openBrief, disabled: !free, title: 'Who the teams are looking for, the hazards and the radio channel: they go on every assignment and task' }] : []),
     ...(!found && !training
       ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '', recentre: true }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
@@ -1605,6 +1614,18 @@ export default function App() {
         </div>
       </header>
       <StatusSentence data={data} onJump={onJump} free={peopleFree} />
+      {!found && data.period?.n > 1 && (
+        <p className="brief-line">
+          <span>
+            <b>Operational period {data.period.n}</b> since {new Date(data.period.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </span>
+          {data.period.objectives && (
+            <span>
+              <b>Objectives</b> {data.period.objectives}
+            </span>
+          )}
+        </p>
+      )}
       {!found &&
         (data.briefing ? (
           <p className="brief-line">
@@ -1755,6 +1776,23 @@ export default function App() {
         {data.simulatedPath && <span>Training data: real aerial test photos on a simulated flight path. No real person is missing.</span>}
       </div>
 
+      {periodDlg && (
+        <Dialog title={`Start operational period ${(data.period?.n ?? 1) + 1}`} onClose={() => setPeriodDlg(null)}>
+          <p>A new shift or a new day. The period number and its objectives go on every assignment and task issued from now on, and the start is stamped in the decision log. Nothing on the map changes, and teams already out keep their assignments.</p>
+          <label>
+            Objectives for this period (optional)
+            <textarea rows={2} maxLength={300} value={periodDlg.objectives} onChange={(e) => setPeriodDlg({ objectives: e.target.value })} placeholder="Finish the creek drainage, hold the road gate, re-search the basin with a dog team." />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setPeriodDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="primary" busy={busy === 'period'} disabled={!free} onClick={savePeriod}>
+              Start the period
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
       {noteDlg && (
         <Dialog title="Add a log entry" onClose={() => setNoteDlg(null)}>
           <p>Radio traffic, a phone call, a decision made off the page. It is stamped with the time and your name, shown in the decision log and written into the after-action report. It changes nothing on the map.</p>
