@@ -1,4 +1,4 @@
-/** One colour, one meaning: blue for the primary action, orange for "needs a person", green for success, red for danger, purple for the guide outline. */
+/** One colour, one meaning: ink for the primary action, orange for "needs a person", green for success, red for danger, purple for the guide outline. */
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,11 +8,11 @@ const css = read("ui/src/styles.css") + "\n" + read("ui/src/detect/detect.css");
 const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
 const using = (v) => rules.filter((r) => new RegExp(`var\\(${v}\\b`).test(r.body));
 
-test("the primary button is ADS brand blue, not orange", () => {
+test("the primary button is ink (paper in the dark theme), not orange", () => {
   const primary = rules.find((r) => r.sel === ".btn.primary");
   assert.match(primary.body, /background: var\(--primary\)/);
-  assert.match(css, /--primary: var\(--ds-background-brand-bold, #0c66e4\)/);
-  assert.match(css, /--primary: var\(--ds-background-brand-bold, #579dff\)/);
+  assert.match(css, /--primary: #1c1b18;/);
+  assert.match(css, /--primary: #f2efe8;/);
 });
 
 test("Sightline orange is the logo only; the old --accent colour is gone", () => {

@@ -73,3 +73,31 @@ reference brand colours, web fonts.
 
 `test/ui-foundation.test.js` and `test/ui-colour.test.js` enforce the type scale, weights, radii, the
 spacing steps, and which selectors may use each role colour. They were not changed by this redesign.
+
+
+## Third pass: the operations desk (Dec 19)
+
+The first two passes kept the Jira look and a page of cards. This pass changes the structure and the visual language.
+
+References (Refero): Chargetrip route planner (a map as the stage, one side panel with tabs, warm paper surfaces, soft corners),
+OneSoil and Fibery map views (panel beside a full-height map), Linear (dense rows, one detail panel), and the Serro and Comand.ai
+styles (charcoal bands, warm white text, small machine labels, ruler ticks, one signal colour used sparingly).
+
+Direction: Chargetrip leads for layout and surface. Serro contributes the charcoal header plate, the mono labels and the ruler.
+
+| Decision | Source | Rule kept | Why |
+|---|---|---|---|
+| Map stage plus one tabbed dock (Now, Review, Teams, Sectors) in place of three columns of cards | Chargetrip, OneSoil | One panel beside the map; tabs switch its content | The page was a long wall of equal cards; the dock shows one job at a time |
+| Anything that sends the user to a control brings its dock group forward first | own constraint | Nothing is scrolled to, or answered by key, while hidden | Quick start, the stage rail and the status counts all jump to panels |
+| Charcoal header plate in both themes, with large figures under small mono labels | Serro, Comand.ai | Charcoal and warm white; colour only as signal | The mission's state reads before anything else |
+| Stage rail with a ruler along the top, serial numbers, and the live stage as a filled plate | Serro proof plate and ticks | One filled plate at a time | Shows where the mission stands without six equal circles |
+| Warm paper surfaces and ink for the primary action; blue is left for links and map selection | Chargetrip | Orange stays "needs a person", green success, red danger | The app no longer reads as stock Jira blue; the colour meanings are unchanged |
+| Corners 12 px on panels, 8 px on controls | Chargetrip | Soft panels, no shadows on the page | Matches the paper surfaces |
+| Panel headers are sunken strips with a mono label | Serro equipment labels | Sentence case, no capitals | Panels read as labelled modules |
+| The map runs edge to edge in its panel | Chargetrip | Controls sit in a bar under it | The map is the largest thing on the page |
+
+Rejected: orange as the primary action (it already means "needs a person"), capitals with letter spacing, web fonts, floating the dock
+over the map (the Forge frame grows with its content, so nothing can stay pinned).
+
+Tests: `test/ui-colour.test.js` now holds "the primary button is ink (paper in the dark theme)" in place of ADS blue. Changed on purpose.
+The app no longer takes its surface and text colours from Jira's theme tokens; it still switches with Jira's light and dark mode.

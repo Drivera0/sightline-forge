@@ -1,10 +1,10 @@
 /**
  * Sightline mission control: the Jira project page.
- * Wide (app at least 1100 px, e.g. Jira full screen): a console of three columns, teams and sectors on
- * the left, the map with the timeline under it in the centre, what needs a decision on the right.
- * Narrower: the map, then the decision rail, then the full record, stacked.
+ * The desk: the map is the stage with the timeline under it, and a dock beside it shows one group of
+ * panels at a time (Now, Review, Teams, Sectors). Narrower: the map, the dock, then the timeline.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { call, seedCrop, crop, subscribeLive } from './api.js';
 import { pct, coord, ago, duration, needsNow, mapMovedText } from './format.js';
 import { missionGeoJSON } from './geojson.js';
@@ -96,10 +96,21 @@ function useWide(el, min) {
   return wide;
 }
 
+/**
+ * The dock beside the map shows one group of panels at a time. Anything that sends the user to a
+ * control first brings that control's group to the front, so nothing is scrolled to while hidden.
+ */
+let dockShow = null;
+const revealDock = (el) => {
+  const panel = el?.closest?.('[data-dock]');
+  if (panel?.hidden && dockShow) dockShow(panel.dataset.dock);
+};
+
 /** Scroll a part of the page into view and give it the keyboard. */
 const jumpTo = (id) => {
   const el = document.getElementById(id);
   if (!el) return;
+  revealDock(el);
   el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
   el.focus({ preventScroll: true });
 };
@@ -110,6 +121,7 @@ const jumpTo = (id) => {
  * false when the element is missing or not rendered, so the caller can try a fallback.
  */
 const spotlight = (el) => {
+  revealDock(el);
   if (!el || !el.getClientRects().length) return false;
   el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
   const target = el.matches('button, a, input, select, textarea, [tabindex]') ? el : el.querySelector('button:not(:disabled)') ?? el;
@@ -231,7 +243,18 @@ export default function App() {
   const seq = useRef(0);
   const mode = useColorMode();
   const [rootEl, setRootEl] = useState(null);
-  const wide = useWide(rootEl, WIDE_MIN);
+  const wideBox = useWide(rootEl, WIDE_MIN);
+  const [dockTab, setDockTab] = useState('now'); // which group of panels the dock shows
+  const reportOpen = !!report;
+  useEffect(() => {
+    if (reportOpen) setDockTab('now'); // the report form is in the Now group
+  }, [reportOpen]);
+  useEffect(() => {
+    dockShow = (k) => flushSync(() => setDockTab(k));
+    return () => {
+      dockShow = null;
+    };
+  }, []);
   // Who can go: one shared list for the status strip (people with no open assignment) and the Who can go fold. The key
   // changes with the assignments, so counts reload by themselves.
   const whoKey = data?.started
@@ -523,6 +546,7 @@ export default function App() {
       if (k === '?') return setHelp((h) => !h);
       if (s.modal) return; // a dialog is open: keys belong to it
       if (s.keysOff) return; // turned off in the shortcuts dialog
+      if (document.getElementById('review-card')?.closest('[data-dock]')?.hidden) return; // the dock is showing another group: never answer an item out of sight
       if (s.reviewHidden) return; // the brief has not shown the Review card yet: never answer an item out of sight
       if (k === 'j') return s.step(1);
       if (k === 'k') return s.step(-1);
@@ -954,6 +978,8 @@ export default function App() {
   // The Mission Brief leads while the quick start does, unless this browser chose Full console. When the
   // guide is hidden or finished every panel shows, so nobody is ever held on the brief.
   const brief = qs.active && !consoleChosen;
+  // The desk (map and dock) always has the Teams and Sectors groups, at any width; only the guided view still depends on the width.
+  const wide = brief ? wideBox : true;
   const hasQueue = queueIds.length > 0;
   const bStep = brief ? briefStep(qs, hasQueue) : null;
   const shownIds = brief ? briefPanels(qs, { hasQueue, reviewing, revealed: briefRevealed }) : null;
@@ -1340,7 +1366,7 @@ export default function App() {
   const tasksCard = data.tasks?.length > 0 ? (
     <TaskList tasks={data.tasks} free={free} busy={busy} onEnd={(t) => setTaskDlg({ end: t.id, what: t.what, result: '' })} onContact={found ? undefined : logContact} />
   ) : null;
-  const railParts = (
+  const reportPart = (
     <>
           {report && (
             <section className="card">
@@ -1382,6 +1408,10 @@ export default function App() {
               </div>
             </section>
           )}
+    </>
+  );
+  const needsPart = (
+    <>
           {/* In the wide console the tasks sit in the left column with the teams: both are people in the field. */}
           {!(wide && !brief) && tasksCard}
           {!found && has('needs-now') && (
@@ -1402,6 +1432,10 @@ export default function App() {
               compact={wide || brief}
             />
           )}
+    </>
+  );
+  const reviewPart = (
+    <>
           {has('review-card') && reviewOver && (
             <section className="card review-over" aria-label="Review">
               <div className="body review-over-body">
@@ -1439,6 +1473,10 @@ export default function App() {
               {analysePhoto}
             </div>
           )}
+    </>
+  );
+  const nextPart = (
+    <>
           {has('next-move') && (
           <NextMove
             callout={callout}
@@ -1481,6 +1519,20 @@ export default function App() {
           {brief && has('sectors-mini') && !has('mission-record') && sectorsMiniCard}
     </>
   );
+  const railParts = (
+    <>
+      {reportPart}
+      {needsPart}
+      {reviewPart}
+      {nextPart}
+    </>
+  );
+  const dockTabs = [
+    { key: 'now', label: 'Now', n: found ? 0 : queue.length, body: <>{reportPart}{needsPart}{nextPart}</> },
+    { key: 'review', label: 'Review', n: queueIds.length, body: reviewPart },
+    { key: 'teams', label: 'Teams', n: teamsOutCount, body: <>{teamsCard}{tasksCard}</> },
+    { key: 'sectors', label: 'Sectors', n: 0, body: sectorsMiniCard },
+  ];
   const recordCard = (
         <section className={`card${wide ? ' record-strip' : ''}`} id="mission-record" tabIndex={-1} aria-labelledby="record-h">
           <header>
@@ -1576,7 +1628,7 @@ export default function App() {
         );
 
   return (
-    <div className={`page${wide ? ' wide' : ''}${focusing ? ' focusing' : ''}`} ref={setRootEl} onClickCapture={onReveal} onFocusCapture={onReveal}>
+    <div className={`page${wideBox ? ' wide' : ''}${focusing ? ' focusing' : ''}`} ref={setRootEl} onClickCapture={onReveal} onFocusCapture={onReveal}>
       {/* The mission bar: who and what, the figures, and where the mission stands, as one unit. */}
       <div className="mission-bar">
       <header className="topbar">
@@ -1757,34 +1809,40 @@ export default function App() {
             </button>
           </p>
         </>
-      ) : wide ? (
+      ) : (
         <>
-          <div className="console">
-            <div className="col-left stack">
-              {teamsCard}
-              {tasksCard}
-              {sectorsMiniCard}
-            </div>
-            <div className="col-centre stack">
+          {/* The desk: the map is the stage, and the dock beside it shows one group of panels at a time. */}
+          <div className="desk">
+            <div className="desk-stage stack">
               {mapCard}
               {recordCard}
             </div>
-            <div className="col-right stack rail" aria-label="Needs you">
-              {railParts}
-            </div>
+            <aside className="dock" aria-label="Mission panels">
+              <div className="dock-tabs">
+                <Tabs
+                  id="dock"
+                  label="Mission panels"
+                  value={dockTab}
+                  onChange={setDockTab}
+                  tabs={dockTabs.map((t) => ({
+                    key: t.key,
+                    label: (
+                      <>
+                        {t.label}
+                        {t.n > 0 && <span className="dock-n">{t.n}</span>}
+                      </>
+                    ),
+                  }))}
+                />
+              </div>
+              {dockTabs.map((t) => (
+                <div key={t.key} role="tabpanel" id={`dock-panel-${t.key}`} aria-labelledby={`dock-tab-${t.key}`} data-dock={t.key} hidden={dockTab !== t.key} className="dock-panel stack rail">
+                  {t.body}
+                </div>
+              ))}
+            </aside>
           </div>
           {insightsCard}
-        </>
-      ) : (
-        <>
-          <div className="cols main">
-            {mapCard}
-            <div className="stack rail">{railParts}</div>
-          </div>
-          <div className="cols below">
-            {recordCard}
-            {insightsCard}
-          </div>
         </>
       )}
 
