@@ -563,3 +563,70 @@ test("several teams can work one sector under one assignment, with one combined 
   m = await mission.getMission(P);
   assert.ok(m.events.some((e) => /^Sector B2 searched by Dog 2 \(dog team\) with Team 4 \(ground team\) at 70% POD/.test(e.what)), JSON.stringify(m.events.map((e) => e.what)));
 });
+
+test("open tasks are tidied up with the mission: reset, Jira status, recall after a find, and the agent log", async () => {
+  let site = install(P);
+  await mission.startTraining(P, "u1");
+  const gone = await mission.createTask(P, { kind: "route", what: "Creek trail" }, "u1");
+  const reset = await mission.resetMission(P, "u1");
+  assert.equal(site.issues.has(gone.issueKey), false, "a training reset deletes the task's issue");
+  assert.equal(reset.keptUnrecognised, undefined);
+
+  site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createTask(P, { kind: "route", what: "Creek trail" }, "u1", "rovo");
+  const b = await mission.createTask(P, { kind: "containment", what: "Hold the road gate" }, "u1");
+  // A task can be named the way people and the agent write it.
+  await assert.rejects(mission.closeTask(P, "T-9", "", "u1"), /No task T-09/);
+  assert.equal((await mission.closeTask(P, "1.", "Nothing seen", "u1", "rovo")).id, "T-01");
+  await assert.rejects(mission.closeTask(P, a.issueKey.toLowerCase(), "", "u1"), /Task T-01 has already ended/);
+  // Moved to done on the board: the task stays open and the issue says what is still needed.
+  const moved = await mission.onAssignmentStatus(P, b.issueKey, "done");
+  assert.equal(moved.task, "T-02");
+  assert.match(site.issues.get(b.issueKey).comments.join(" "), /still open on the Sightline mission page\. End task T-02 there/);
+  // After a find the open task is offered for recall, and the recall ends it.
+  await mission.markFound(P, { sector: "B2" }, "u1");
+  const next = await mission.nextSteps(P);
+  assert.equal(next.steps[0].action, "recall-teams");
+  assert.match(next.steps[0].what, /^1 route or containment task still out/);
+  const rc = await mission.recallTeams(P, "u1", "rovo");
+  assert.deepEqual(rc.tasksEnded.map((x) => x.id), ["T-02"]);
+  const m = await mission.getMission(P);
+  assert.equal(m.tasks.every((x) => !x.open), true);
+  assert.match(m.tasks.find((x) => x.id === "T-02").result, /Recalled: the person was found in sector B2/);
+  assert.equal((await mission.nextSteps(P)).steps[0].action, "write-after-action-report");
+  const log = m.agentLog.entries.map((e) => e.what);
+  for (const want of [/^Started route task T-01: Creek trail/, /^Ended route task T-01: Nothing seen/, /^Ended containment task T-02: Recalled/]) assert.ok(log.some((w) => want.test(w)), `${want} in ${JSON.stringify(log)}`);
+});
+
+test("a task that cannot be recorded leaves no issue behind, and the open-task limit holds", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const taskIssues = () => [...site.issues].filter(([, i]) => i.labels.includes("sightline-task")).length;
+  const realSet = kvs.set;
+  kvs.set = async (k, v, ...rest) => {
+    if (v?.tasks?.length) throw new Error("storage down");
+    return realSet.call(kvs, k, v, ...rest);
+  };
+  try {
+    await assert.rejects(mission.createTask(P, { kind: "route", what: "Creek trail" }, "u1"));
+  } finally {
+    kvs.set = realSet;
+  }
+  assert.equal(taskIssues(), 0, "the issue made before the failed write is removed");
+  for (let i = 0; i < mission.MAX_OPEN_TASKS; i += 1) await mission.createTask(P, { kind: "other", what: `Job ${i + 1}` }, "u1");
+  await assert.rejects(mission.createTask(P, { kind: "other", what: "One too many" }, "u1"), /20 route and containment tasks are open at once/);
+  assert.equal(taskIssues(), mission.MAX_OPEN_TASKS);
+  await mission.closeTask(P, "T-01", "", "u1");
+  assert.equal((await mission.createTask(P, { kind: "other", what: "Fits again" }, "u1")).id, "T-21");
+});
+
+test("a withdrawn find stays in the count of recorded actions, under who reported it", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  await mission.markFound(P, { sector: "B2" }, "u1", "rovo");
+  await mission.reopenSearch(P, "u1");
+  const m = await mission.getMission(P);
+  assert.equal(m.agentLog.viaRovo, 1);
+  assert.ok(m.agentLog.entries.some((e) => /Marked the person found in sector B2 \(later withdrawn\)/.test(e.what)));
+});

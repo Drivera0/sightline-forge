@@ -639,7 +639,7 @@ async function snapshot(projectKey, { release = false } = {}) {
       ...(t.closedAt ? [{ at: t.closedAt, by: t.closedBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} ended${t.result ? `: ${t.result}` : ''}${channelNote(t.closedVia)}`, issueKey: t.issueKey }] : []),
     ]),
     ...(mission.reopenLog ?? []).flatMap((r) => [
-      { at: r.foundAt, by: null, what: `Person reported found in sector ${r.sector} (later withdrawn)`, issueKey: null },
+      { at: r.foundAt, by: r.foundBy ?? null, what: `Person reported found in sector ${r.sector} (later withdrawn)`, issueKey: null },
       { at: r.at, by: r.by, what: `Find in sector ${r.sector} withdrawn: the search was reopened`, issueKey: null },
     ]),
     // Changes to the starting map are decisions too: who changed it and when stays on the record.
@@ -2479,7 +2479,7 @@ export async function reopenSearch(projectKey, accountId) {
     const { found, ...rest } = latest;
     was = found;
     // Written directly: stickyMerge keeps `found` for every other writer, and this is the one that removes it.
-    await kvs.set(missionKey(projectKey), { ...rest, reopenLog: [...(latest.reopenLog ?? []), { at, by: accountId ?? null, sector: found.sector, foundAt: found.at }].slice(-20) });
+    await kvs.set(missionKey(projectKey), { ...rest, reopenLog: [...(latest.reopenLog ?? []), { at, by: accountId ?? null, sector: found.sector, foundAt: found.at, foundBy: found.by ?? null, ...(found.via ? { foundVia: found.via } : {}) }].slice(-20) });
   });
   if (!was) throw new Error('The person is not marked as found, so there is no find to withdraw.');
   if (was.issueKey) {
@@ -2639,7 +2639,15 @@ export async function setTeam(projectKey, ref, input, accountId) {
 
 /** Tasks that are not an area search of a sector, as they read on the record. */
 export const TASK_KINDS = { route: 'Route', containment: 'Containment', other: 'Other' };
-export const MAX_TASKS = 40;
+/** Tasks open at once, and tasks a mission keeps on its record in all (ended ones included). */
+export const MAX_OPEN_TASKS = 20;
+export const MAX_TASKS = 80;
+const taskLimit = (m) =>
+  openTasksOf(m).length >= MAX_OPEN_TASKS
+    ? `${MAX_OPEN_TASKS} route and containment tasks are open at once, the most a mission tracks. End one that is finished first.`
+    : (m?.tasks ?? []).length >= MAX_TASKS
+      ? `This mission has recorded ${MAX_TASKS} route and containment tasks, the most it keeps. Track further ones as plain Jira issues.`
+      : null;
 const openTasksOf = (m) => (m?.tasks ?? []).filter((t) => !t.closedAt);
 
 /**
@@ -2661,7 +2669,7 @@ export async function createTask(projectKey, input, accountId, via) {
   if (what.length > 200) throw new Error(`Keep the task to 200 characters or fewer (${what.length} given).`);
   const team = String(input?.team ?? '').replace(/\s+/g, ' ').trim();
   if (team.length > 60) throw new Error(`Keep the team name to 60 characters or fewer (${team.length} given).`);
-  if ((mission.tasks ?? []).length >= MAX_TASKS) throw new Error(`A mission holds up to ${MAX_TASKS} route and containment tasks. End the mission's finished tasks in Jira, or track further ones as plain Jira issues.`);
+  if (taskLimit(mission)) throw new Error(taskLimit(mission));
   const issueKey = await jira.createIssue({
     projectKey,
     issueTypeId: mission.issueTypeId,
@@ -2681,14 +2689,20 @@ export async function createTask(projectKey, input, accountId, via) {
   const at = new Date().toISOString();
   let id = null;
   let stopped = null;
+  // The issue exists before the record does: if the record cannot be written, the issue is removed.
+  const dropIssue = () => jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey}: ${e.message}`));
   const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
     if (latest.found) return (stopped = FOUND_MESSAGE), {};
     if (suspendedOf(latest)) return (stopped = SUSPENDED_MESSAGE), {};
+    if (taskLimit(latest)) return (stopped = taskLimit(latest)), {};
     id = `T-${String((latest.taskCount ?? 0) + 1).padStart(2, '0')}`;
     return { mission: { ...latest, taskCount: (latest.taskCount ?? 0) + 1, tasks: [...(latest.tasks ?? []), { id, kind, what, ...(team ? { team } : {}), issueKey, createdAt: at, createdBy: accountId ?? null, ...(via ? { via } : {}) }] } };
+  }).catch(async (e) => {
+    await dropIssue();
+    throw e;
   });
   if (!w.current || stopped) {
-    await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey}: ${e.message}`));
+    await dropIssue();
     throw new Error(stopped ?? NO_MISSION);
   }
   await Promise.all([
@@ -2702,7 +2716,11 @@ export async function createTask(projectKey, input, accountId, via) {
 export async function closeTask(projectKey, id, result, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission || mission.resetting) throw new Error(NO_MISSION);
-  const ref = String(id ?? '').trim().toUpperCase();
+  // "T-01", "t1", "1" and the task's Jira issue key all name the same task.
+  const given = String(id ?? '').trim().toUpperCase().replace(/[.,;:]+$/, '');
+  const num = /^(?:TASK\s*)?T?[-\s]?0*(\d{1,3})$/.exec(given);
+  const byIssue = (mission.tasks ?? []).find((x) => x.issueKey && x.issueKey.toUpperCase() === given);
+  const ref = byIssue ? byIssue.id : num ? `T-${num[1].padStart(2, '0')}` : given;
   const text = String(result ?? '').replace(/\s+/g, ' ').trim();
   if (text.length > 300) throw new Error(`Keep the result to 300 characters or fewer (${text.length} given).`);
   const at = new Date().toISOString();
@@ -2882,7 +2900,17 @@ export async function recallTeams(projectKey, accountId, via) {
     ]);
     recalled.push({ sector, issueKey: a.issueKey });
   }
-  return { recalled, alreadyClosed };
+  // Route and containment teams are out too: end each open task, with the find as its result.
+  const tasksEnded = [];
+  for (const t of openTasksOf(await kvs.get(missionKey(projectKey)))) {
+    try {
+      const r = await closeTask(projectKey, t.id, `Recalled: the person was found in sector ${mission.found.sector}.`, accountId, via);
+      tasksEnded.push({ id: r.id, issueKey: r.issueKey, what: r.what });
+    } catch (e) {
+      console.warn(`task ${t.id} not ended on recall: ${e.message}`);
+    }
+  }
+  return { recalled, alreadyClosed, tasksEnded };
 }
 
 /**
@@ -3390,7 +3418,18 @@ export async function stressTest(projectKey, teamsIn, { teamNotes = null, hoursA
 export async function nextSteps(projectKey, overdueHoursIn) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
-  if (s.found) return { personFound: foundForAgent(s.found), steps: [{ priority: 1, what: 'The person has been found. Write the after-action report if it is not written yet.', action: 'write-after-action-report' }] };
+  if (s.found) {
+    const out = Object.values(s.assignments).filter((a) => isTeamOut(a)).length;
+    const tasks = openTasksOf(s.mission).length;
+    const who = [out ? `${out} sector team${out === 1 ? '' : 's'}` : null, tasks ? `${tasks} route or containment task${tasks === 1 ? '' : 's'}` : null].filter(Boolean).join(' and ');
+    return {
+      personFound: foundForAgent(s.found),
+      steps: [
+        ...(who ? [{ priority: 1, what: `${who} still out. Recall them: no search result is recorded and the map does not change.`, action: 'recall-teams' }] : []),
+        { priority: who ? 2 : 1, what: 'The person has been found. Write the after-action report if it is not written yet.', action: 'write-after-action-report' },
+      ],
+    };
+  }
   const h = Number(overdueHoursIn);
   const overdueHours = Number.isFinite(h) && h > 0 && h <= 48 ? h : 3;
   const now = Date.now();
@@ -3400,6 +3439,10 @@ export async function nextSteps(projectKey, overdueHoursIn) {
     const hours = (now - Date.parse(a.createdAt)) / 3600e3;
     if (a.returnedAt) steps.push({ priority: 1, what: `Team for ${sec} is back (${a.issueKey}). Record how thoroughly they searched.`, sector: sec, issueKey: a.issueKey, action: 'record-search-result' });
     else if (hours >= overdueHours) steps.push({ priority: 2, what: `Team for ${sec} has been out ${hours.toFixed(1)} h, longer than ${overdueHours} h. Check in by radio.`, sector: sec, issueKey: a.issueKey, action: 'brief-team' });
+  }
+  for (const t of openTasksOf(s.mission)) {
+    const hours = (now - Date.parse(t.createdAt)) / 3600e3;
+    if (hours >= overdueHours) steps.push({ priority: 2, what: `${TASK_KINDS[t.kind] ?? 'Other'} task ${t.id} (${t.what}) has been open ${hours.toFixed(1)} h, longer than ${overdueHours} h. Check in by radio, and end the task when the team is back.`, task: t.id, issueKey: t.issueKey, action: 'end-task' });
   }
   for (const sec of s.confirmedSectors) {
     if (!s.openSectors.includes(sec)) steps.push({ priority: 2, what: `Sector ${sec} holds a confirmed sighting or credible lead and no team is heading there.`, sector: sec, action: 'create-assignment' });
@@ -3615,6 +3658,7 @@ export async function handover(projectKey, since) {
     mapChanges: moved,
     overallChanceFoundBySearchingSoFar: `${pct(overallPodOf(s.scn.prior, mapThen.missed))} -> ${pct(s.overallPod)}`,
     teamsOut,
+    openTasks: openTasksOf(s.mission).map((t) => ({ id: t.id, type: t.kind, what: t.what, team: t.team ?? null, issueKey: t.issueKey, startedAt: t.createdAt })),
     waitingForReview: count('pending'),
     unsure: count('unsure'),
     droneSweep: !s.found && s.scn.waves.length > 0 && s.mission.wavesReleased < s.scn.waves.length ? `${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown; more detections will arrive` : undefined,
@@ -4040,6 +4084,7 @@ export async function resetMission(projectKey, accountId) {
           ...dets.map((d) => d?.issueKey),
           ...queried.map((r) => (r.key.includes(':det:') ? r.value?.issueKey : null)),
           ...asgIssueKeys,
+          ...(mission.tasks ?? []).map((t) => t.issueKey),
           ...(mission.reportIssueKeys ?? []),
           mission.report?.issueKey,
         ].filter((k) => typeof k === 'string' && k.startsWith(`${projectKey}-`)),
@@ -4074,6 +4119,15 @@ export async function resetMission(projectKey, accountId) {
       );
     }
   }
+  if (mission?.kind === 'live') {
+    // A real mission's issues are kept. A task still open when the mission ends is closed with that said on it.
+    for (const t of openTasksOf(mission)) {
+      await Promise.all([
+        jira.addComment(t.issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text('the mission was ended with this task still open. No result was reported for it.'))]).catch(softJira('task comment')),
+        jira.transitionToCategory(t.issueKey, 'done').catch(softJira('task status')),
+      ]);
+    }
+  }
   const known = [
     ...detIds.map((id) => detKey(projectKey, id)),
     ...sectors.flatMap((sec) => [asgKey(projectKey, sec), `${asgKey(projectKey, sec)}:claim`]),
@@ -4097,9 +4151,26 @@ export async function resetMission(projectKey, accountId) {
  * `propose`, when given, is an async function returning { text } or null: a "Coordinator proposes"
  * block (src/backend/propose.js) added to that same status comment. No other comment is posted.
  */
+/**
+ * A route or containment task's issue was moved to done in Jira while the task is open in Sightline.
+ * Sightline ends a task only with what the team reported, so it asks for that; the task stays open.
+ * When Sightline itself ends a task, the record is written first, so this posts nothing.
+ */
+async function onTaskStatus(projectKey, issueKey, prop) {
+  const current = await kvs.get(missionKey(projectKey));
+  if (!current || current.resetting || (prop.missionId && prop.missionId !== missionIdOf(current))) return { handled: false };
+  const t = openTasksOf(current).find((x) => x.issueKey === issueKey);
+  if (!t) return { handled: false };
+  await jira
+    .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), jira.adf.text(`this task was moved to done in Jira, but it is still open on the Sightline mission page. End task ${t.id} there with what the team reported, so the result is on the record. Until then the search cannot be suspended.`))])
+    .catch(softJira('task comment'));
+  return { handled: false, task: t.id };
+}
+
 export async function onAssignmentStatus(projectKey, issueKey, statusCategory, { propose } = {}) {
   if (statusCategory !== 'done') return { handled: false };
   const prop = await jira.getIssueProperty(issueKey, PROPERTY);
+  if (prop?.kind === 'task') return onTaskStatus(projectKey, issueKey, prop);
   if (prop?.kind !== 'assignment') return { handled: false };
   const key = asgKey(projectKey, prop.sector);
   const a = await kvs.get(key);

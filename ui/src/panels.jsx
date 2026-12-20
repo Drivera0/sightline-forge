@@ -1990,7 +1990,7 @@ export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRec
             busy={busy === 'recall'}
             disabled={!!busy}
             onClick={onRecall}
-            title="Comment on each open assignment that the team is recalled and move it to done. No search result is recorded, so the map does not change."
+            title="Comment on each open assignment that the team is recalled and move it to done, and end each open route or containment task. No search result is recorded, so the map does not change."
           >
             Recall {teamsOut} {teamsOut === 1 ? 'team' : 'teams'}
           </Btn>

@@ -63,7 +63,7 @@
   <text x="728" y="634" class="t">at 95%, so no area is ever "empty".</text>
   <text x="728" y="674" class="t">Rules that refuse unsafe writes, even</text>
   <text x="728" y="704" class="t">approved ones ("held back").</text>
-  <text x="728" y="734" class="t" font-size="19" fill="#626F86">514 tests, incl. Frost's Theory of Search</text>
+  <text x="728" y="734" class="t" font-size="19" fill="#626F86">517 tests, incl. Frost's Theory of Search</text>
 
   <rect x="700" y="790" width="510" height="152" rx="14" class="box"/>
   <text x="728" y="834" class="h">Forge LLMs</text>

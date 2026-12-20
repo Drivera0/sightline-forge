@@ -68,7 +68,11 @@ function writesOf({ mission, decisions = {}, assignments = {}, thisReport } = {}
     add('command', t.createdBy, t.via);
     if (t.closedAt) add('command', t.closedBy, t.closedVia);
   }
-  for (const r of mission?.reopenLog ?? []) add('command', r.by, r.via);
+  // A withdrawn find was still a recorded action, by the person and channel that reported it.
+  for (const r of mission?.reopenLog ?? []) {
+    add('found', r.foundBy, r.foundVia);
+    add('command', r.by, r.via);
+  }
   for (const x of mission?.lkpLog ?? []) add('command', x.by, x.via);
   for (const t of mission?.travelLog ?? []) add('command', t.by, t.via);
   for (const c of mission?.consensusLog ?? []) add('command', c.by, c.via);
@@ -183,7 +187,16 @@ export function agentLog({ mission, decisions = {}, assignments = {} } = {}) {
       if ((x.createdAt || x.createdBy) && viaRovo(x.via)) add(x.createdAt, 'assignment', x.createdBy, `Assigned a team to sector ${sector}`, x.issueKey);
       const searched = x === a ? a.status === 'searched' : x.pod > 0;
       if (searched && x.pod > 0 && viaRovo(x.searchedVia)) add(x.searchedAt, 'searchResult', x.searchedBy, `Recorded sector ${sector} searched at ${pctOf(x.pod)} POD, nobody found`, x.issueKey);
+      if (x.status === 'recalled' && x.recalledAt && viaRovo(x.recalledVia)) add(x.recalledAt, 'command', x.recalledBy, `Recalled the team from sector ${sector}, no search result recorded`, x.issueKey);
     }
+  }
+  for (const t of mission?.tasks ?? []) {
+    const label = `${t.kind === 'route' ? 'route' : t.kind === 'containment' ? 'containment' : 'other'} task ${t.id}`;
+    if (viaRovo(t.via)) add(t.createdAt, 'command', t.createdBy, `Started ${label}: ${t.what}`, t.issueKey);
+    if (t.closedAt && viaRovo(t.closedVia)) add(t.closedAt, 'command', t.closedBy, `Ended ${label}${t.result ? `: ${t.result}` : ''}`, t.issueKey);
+  }
+  for (const r of mission?.reopenLog ?? []) {
+    if (viaRovo(r.foundVia)) add(r.foundAt, 'found', r.foundBy, `Marked the person found in sector ${r.sector} (later withdrawn)`, null);
   }
   const f = mission?.found;
   if (f && viaRovo(f.via)) add(f.at, 'found', f.by, `Marked the person found in sector ${f.sector}${f.detectionId ? ` (${f.detectionId})` : ''}`, f.issueKey);

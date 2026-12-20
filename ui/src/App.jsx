@@ -728,7 +728,9 @@ export default function App() {
     const r = await run('recall', () => call('recallTeams'), false);
     if (r) {
       const n = r.recalled?.length ?? 0;
-      toast(n ? `${n} ${n === 1 ? 'team' : 'teams'} recalled: sectors ${r.recalled.map((x) => x.sector).join(', ')}. No search result was recorded for ${n === 1 ? 'it' : 'them'}.` : 'No team was still out.');
+      const t = r.tasksEnded?.length ?? 0;
+      const ended = t ? ` ${t} route or containment ${t === 1 ? 'task' : 'tasks'} ended: ${r.tasksEnded.map((x) => x.id).join(', ')}.` : '';
+      toast((n ? `${n} ${n === 1 ? 'team' : 'teams'} recalled: sectors ${r.recalled.map((x) => x.sector).join(', ')}. No search result was recorded for ${n === 1 ? 'it' : 'them'}.` : t ? 'No sector team was still out.' : 'No team was still out.') + ended);
     }
   };
 
@@ -1574,7 +1576,7 @@ export default function App() {
 
       <Toasts items={toasts} dismiss={dismiss} />
 
-      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount} onRecall={recallTeams} />}
+      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount + (data.tasks ?? []).filter((t) => t.open).length} onRecall={recallTeams} />}
       {!found && data.suspended && (
         <section className="suspended" role="status">
           <div className="grow">
@@ -1949,6 +1951,19 @@ export default function App() {
             const d = handover.data;
             return (
               <div className="handover">
+                {d.openTasks?.length > 0 && (
+                  <>
+                    <h3>Route and containment tasks still open ({d.openTasks.length})</h3>
+                    <ul>
+                      {d.openTasks.map((t) => (
+                        <li key={t.id}>
+                          {t.id}: {t.what}
+                          {t.team ? ` (${t.team})` : ''}, <IssueLink k={t.issueKey} />, started {ago(t.startedAt)}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
                 <h3>Teams still out ({d.teamsOut.length})</h3>
                 {d.teamsOut.length ? (
                   <ul>

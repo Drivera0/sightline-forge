@@ -378,12 +378,18 @@ const recallTeamsVia = (via) =>
     // the map does not change, and nothing says its sector was searched.
     const r = await mission.recallTeams(projectKey, accountId, via);
     const n = r.recalled.length;
+    const tasks = r.tasksEnded ?? [];
+    const ended = tasks.length ? ` Ended ${tasks.length} open route or containment task${tasks.length === 1 ? '' : 's'}: ${tasks.map((x) => `${x.id} (${x.issueKey})`).join(', ')}.` : '';
     return {
       recalledCount: n,
       recalled: r.recalled,
-      message: n
-        ? `Recalled ${n} ${n === 1 ? 'team' : 'teams'}: ${r.recalled.map((x) => `${x.sector} (${x.issueKey})`).join(', ')}. No search result was recorded for ${n === 1 ? 'it' : 'them'}, so the map did not change.`
-        : 'No team was still out, so nobody was recalled.',
+      tasksEnded: tasks,
+      message:
+        (n
+          ? `Recalled ${n} ${n === 1 ? 'team' : 'teams'}: ${r.recalled.map((x) => `${x.sector} (${x.issueKey})`).join(', ')}. No search result was recorded for ${n === 1 ? 'it' : 'them'}, so the map did not change.`
+          : tasks.length
+            ? 'No sector team was still out.'
+            : 'No team was still out, so nobody was recalled.') + ended,
     };
   },
   { write: true, name: 'recall-teams' },
