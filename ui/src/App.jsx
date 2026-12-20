@@ -2137,7 +2137,7 @@ export default function App() {
         <Dialog title="Starting chances from your planners" onClose={() => setConsensusDlg(null)}>
           <p className="hint">
             Each planner rates every sector from 1 (least likely) to 9 (most likely), on their own. Sightline turns each planner's
-            ratings into shares and averages them (the proportional consensus method). Within a sector the chance still leans towards the last known point. Every search,
+            ratings into shares and averages them (the proportional consensus method). If every planner also rates the rest of the world, the ground off this map, that sets how much of the chance lies off the map; left empty, the map keeps its own figure. Within a sector the chance still leans towards the last known point. Every search,
             photo answer and report recorded so far is applied to the new starting chances, so nothing recorded is lost.
           </p>
           {data.consensus && (
@@ -2175,6 +2175,18 @@ export default function App() {
                     />
                   </label>
                 ))}
+                <label title="The ground off this map. Leave empty to keep the map's own figure.">
+                  <span>Rest of world</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={9}
+                    step={1}
+                    placeholder="–"
+                    value={pl.outside ?? ''}
+                    onChange={(e) => setConsensusDlg((d) => ({ ...d, planners: d.planners.map((x, i) => (i === pi ? { ...x, outside: e.target.value } : x)) }))}
+                  />
+                </label>
               </div>
             </fieldset>
           ))}
@@ -2191,7 +2203,7 @@ export default function App() {
               disabled={!free}
               onClick={async () => {
                 try {
-                  const planners = consensusDlg.planners.map((p) => ({ planner: p.planner, scores: Object.fromEntries(Object.entries(p.scores).map(([k, v]) => [k, Number(v)])) }));
+                  const planners = consensusDlg.planners.map((p) => ({ planner: p.planner, scores: Object.fromEntries(Object.entries(p.scores).map(([k, v]) => [k, Number(v)])), ...(p.outside != null && String(p.outside).trim() !== '' ? { outside: Number(p.outside) } : {}) }));
                   await call('setConsensus', { planners });
                   setConsensusDlg(null);
                   refresh(false);

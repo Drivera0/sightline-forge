@@ -492,6 +492,10 @@ export function gridLabels(sectorsPerSide) {
  * the mapped area, and the shares are averaged over the planners. No sector can be rated 0: a sector
  * with no chance at the start could never gain one, whatever the searches show. Throws a readable error.
  * Returns { planners: [{ planner, scores }], shares: { A1: 0.0.. } } with shares summing to 1.
+ *
+ * A planner may also rate the rest of the world (the ground off this map) on the same 1 to 9 scale.
+ * When every planner does, `outside` is the averaged share of the chance that lies off the map, and
+ * the sectors share what is left. When none does, the map keeps its own figure for off the map.
  */
 export function validateConsensus(input, labels = gridLabels(LIMITS.sectorsPerSide)) {
   const list = Array.isArray(input?.planners) ? input.planners : null;
@@ -508,14 +512,20 @@ export function validateConsensus(input, labels = gridLabels(LIMITS.sectorsPerSi
       if (!Number.isInteger(v) || v < 1 || v > 9) throw new Error(`${planner}: rate sector ${l} from 1 (least likely) to 9 (most likely).`);
       scores[l] = v;
     }
-    return { planner, scores };
+    const rest = p?.outside == null || String(p.outside).trim() === '' ? null : Number(p.outside);
+    if (rest !== null && (!Number.isInteger(rest) || rest < 1 || rest > 9)) throw new Error(`${planner}: rate the rest of the world from 1 (least likely) to 9 (most likely), or leave it empty.`);
+    return { planner, scores, ...(rest !== null ? { outside: rest } : {}) };
   });
+  const rated = planners.filter((p) => p.outside != null).length;
+  if (rated && rated !== planners.length) throw new Error('Either every planner rates the rest of the world, or none does.');
   const shares = Object.fromEntries(labels.map((l) => [l, 0]));
   for (const { scores } of planners) {
     const total = labels.reduce((a, l) => a + scores[l], 0);
     for (const l of labels) shares[l] += scores[l] / total / planners.length;
   }
-  return { planners, shares };
+  if (!rated) return { planners, shares };
+  const outside = planners.reduce((a, p) => a + p.outside / (labels.reduce((t, l) => t + p.scores[l], 0) + p.outside), 0) / planners.length;
+  return { planners, shares, outside };
 }
 
 /**
@@ -563,7 +573,8 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
   }
   const total = raw.reduce((a, b) => a + b, 0);
   // With rings that reach past the map, the map holds only the share of subjects found on it.
-  const inside = Math.min(1 - LIMITS.outsidePrior, useRings ? raw.mapped ?? 1 : 1);
+  // Planners who rated the rest of the world decide how much of the chance lies off the map.
+  const inside = shares && Number.isFinite(consensus.outside) ? 1 - consensus.outside : Math.min(1 - LIMITS.outsidePrior, useRings ? raw.mapped ?? 1 : 1);
   return {
     name,
     lkp: moved ? { lat: moved.lat, lon: moved.lon } : { lat, lon },
@@ -686,7 +697,7 @@ function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
     raw = raw.map((v, i) => (cellSector[i] && sums[cellSector[i]] > 0 ? (v / sums[cellSector[i]]) * (shares[cellSector[i]] ?? 0) : 0));
     total = raw.reduce((a, b) => a + b, 0);
   }
-  const inside = Math.min(1 - LIMITS.outsidePrior, useRings ? shape.mapped ?? 1 : 1);
+  const inside = shares && Number.isFinite(consensus.outside) ? 1 - consensus.outside : Math.min(1 - LIMITS.outsidePrior, useRings ? shape.mapped ?? 1 : 1);
   const sectors = segs.map((s) => ({
     label: s.label,
     areaKm2: geometryAreaKm2(s.geometry),

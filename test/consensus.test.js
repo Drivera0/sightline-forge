@@ -106,3 +106,35 @@ test("consensus works on a CalTopo segment mission: segment names, shares and th
   assert.match(JSON.stringify(await mission.receipt(P, pick)), /consensus of 1 planner, .*over the segments/);
   await assert.rejects(() => mission.setConsensus(P, ME, { planners: [{ planner: "Ana", scores: { ...scores, [pick]: 0 } }] }), /rate sector/);
 });
+
+test("planners who rate the rest of the world set how much of the chance lies off the map", () => {
+  // One planner: 25 sectors at 5 (125) and the rest of the world at 5: 5 / 130 lies off the map.
+  const one = validateConsensus({ planners: [{ planner: "Ana", scores: flat(5), outside: 5 }] });
+  assert.ok(Math.abs(one.outside - 5 / 130) < 1e-12);
+  assert.ok(Math.abs(Object.values(one.shares).reduce((x, y) => x + y, 0) - 1) < 1e-9, "the sectors still share the mapped chance");
+  // Two planners are averaged.
+  const two = validateConsensus({ planners: [{ planner: "Ana", scores: flat(5), outside: 9 }, { planner: "Ben", scores: flat(1), outside: 1 }] });
+  assert.ok(Math.abs(two.outside - (9 / 134 + 1 / 26) / 2) < 1e-12);
+  // All or none, and only 1 to 9.
+  assert.throws(() => validateConsensus({ planners: [{ planner: "Ana", scores: flat(), outside: 5 }, { planner: "Ben", scores: flat() }] }), /every planner rates the rest of the world, or none/);
+  assert.throws(() => validateConsensus({ planners: [{ planner: "Ana", scores: flat(), outside: 0 }] }), /rest of the world from 1/);
+  assert.equal(validateConsensus({ planners: [{ planner: "Ana", scores: flat(), outside: "" }] }).outside, undefined);
+  // The map then holds 1 - outside, on a grid mission.
+  const geo = validateMissionInput(GRID_FORM);
+  const scn = buildScenario({ ...geo, consensus: one });
+  const total = scn.prior.reduce((x, y) => x + y, 0);
+  assert.ok(Math.abs(total - (1 - 5 / 130)) < 1e-9, `mapped chance ${total}`);
+  const plain = buildScenario({ ...geo, consensus: { planners: one.planners, shares: one.shares } });
+  assert.ok(Math.abs(plain.prior.reduce((x, y) => x + y, 0) - 0.9) < 1e-9, "without a rating the map keeps its own figure");
+});
+
+test("a rest-of-world rating is stored with the mission and shows as the chance off the map", async () => {
+  const site = install("CON");
+  await mission.startLive("CON", ME, GRID_FORM);
+  const r = await mission.setConsensus("CON", ME, { planners: [{ planner: "Ana", scores: flat(5), outside: 9 }] });
+  assert.ok(Math.abs(r.outside - 9 / 134) < 1e-12);
+  const m = await mission.getMission("CON");
+  const onMap = m.sectors.reduce((a, s) => a + s.poa, 0);
+  assert.ok(Math.abs(onMap - (1 - 9 / 134)) < 1e-6, `chance on the map ${onMap}`);
+  void site;
+});

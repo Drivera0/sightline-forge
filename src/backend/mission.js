@@ -1678,15 +1678,15 @@ export async function setConsensus(projectKey, accountId, input) {
   if (!mission) throw new Error('No mission is running in this project.');
   if (mission.kind !== 'live') throw new Error('The training mission has fixed starting chances. Start a real mission to use a consensus.');
   if (mission.found) throw new Error('The person has been found; the starting chances can no longer change.');
-  const { planners, shares } = validateConsensus(input, sectorLabels(layoutOf(scenarioOf(mission))));
+  const { planners, shares, outside } = validateConsensus(input, sectorLabels(layoutOf(scenarioOf(mission))));
   const at = new Date().toISOString();
   const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
     if (latest.found) throw new Error('The person has been found; the starting chances can no longer change.');
     const history = [...(latest.consensusLog ?? []), { at, by: accountId, planners: planners.map((p) => p.planner) }].slice(-20);
-    return { mission: { ...latest, geo: { ...latest.geo, consensus: { planners, shares, setBy: accountId, setAt: at } }, consensusLog: history } };
+    return { mission: { ...latest, geo: { ...latest.geo, consensus: { planners, shares, ...(outside != null ? { outside } : {}), setBy: accountId, setAt: at } }, consensusLog: history } };
   });
   if (!r.current) throw new Error('This mission ended while the ratings were being saved. Nothing was changed.');
-  return { set: true, at, shares };
+  return { set: true, at, shares, ...(outside != null ? { outside } : {}) };
 }
 
 /**
