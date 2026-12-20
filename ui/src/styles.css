@@ -5319,7 +5319,7 @@ button.stage-btn:hover .stage-t {
 }
 .view-map {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 460px);
 }
 .view-stage {
   min-width: 0;
@@ -5447,7 +5447,7 @@ button.stage-btn:hover .stage-t {
 .rank-head,
 .rank-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.8fr) 60px;
+  grid-template-columns: minmax(0, 1fr) 64px 56px 56px 56px;
   align-items: center;
   gap: 8px;
   padding: 0 16px;
@@ -5491,6 +5491,10 @@ button.stage-btn:hover .stage-t {
   color: var(--on-primary);
 }
 .rank-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0;
   border: 0;
   background: none;
@@ -5760,6 +5764,6 @@ button.stage-btn:hover .stage-t {
   }
   .rank-head,
   .rank-row {
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.8fr) 52px;
+    grid-template-columns: minmax(0, 1fr) 64px 56px 56px 56px;
   }
 }

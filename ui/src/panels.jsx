@@ -786,7 +786,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
                 <span className="rank-n" aria-hidden="true">
                   {i + 1}
                 </span>
-                <button type="button" className="rank-name" onClick={() => onSelect(r.sector)} title={`Show ${r.sector} on the map`}>
+                <button type="button" className="rank-name" onClick={() => onSelect(r.sector)} title={`${r.sector}: show on the map`}>
                   <span className="sr">Sector </span>
                   {r.sector}
                 </button>
