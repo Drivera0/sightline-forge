@@ -145,6 +145,7 @@ export function statusCounts(data) {
     detections: data.detections.length,
     teamsOut: out.length,
     teamsBack: out.filter((s) => s.assignment.returned).length,
+    tasksOpen: (data.tasks ?? []).filter((t) => t.open).length,
     searchedSectors: data.sectors.filter((s) => s.assignment?.status === 'searched').length,
     recalled: data.sectors.filter((s) => s.assignment?.status === 'recalled').length,
     sectors: data.sectors.length,
@@ -252,7 +253,10 @@ export function statusParts(c, { minutes = null, found = null, missing = null, s
   if (found && c.teamsOut > 0) teams = `${nWord(c.teamsOut, 'team')} still out`;
   else if (c.teamsOut === 0) teams = 'nobody out';
   else teams = `${nWord(c.teamsOut, 'team')} out${c.teamsBack ? `, ${c.teamsBack} back` : ''}`;
-  parts.push({ key: 'teams', text: teams, tone: c.teamsBack > 0 || (found && c.teamsOut > 0) ? 'warn' : '' });
+  // A route or containment team is out too, though it holds no sector.
+  const tasks = c.tasksOpen ?? 0;
+  if (tasks > 0) teams = c.teamsOut === 0 ? `${nWord(tasks, 'task')} ${found ? 'still ' : ''}open` : `${teams}, ${nWord(tasks, 'task')} open`;
+  parts.push({ key: 'teams', text: teams, tone: c.teamsBack > 0 || (found && c.teamsOut + tasks > 0) ? 'warn' : '' });
   parts.push({ key: 'searched', text: `${pct(c.overallPod)} search effort` });
   if (!found) {
     const photos = c.toReviewPhotos ?? c.toReview;

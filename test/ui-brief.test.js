@@ -94,6 +94,9 @@ test("the status sentence reads as plain parts", () => {
   const parts = statusParts(busy, { minutes: 70 });
   assert.deepEqual(parts.map((p) => p.text), ["1 h 10 min in", "2 teams out, 1 back", "27% search effort", "3 to check", "1 lead to verify"]);
   assert.equal(parts[1].tone, "warn");
+  assert.equal(statusParts({ ...c, tasksOpen: 1 }, { minutes: 15 })[1].text, "1 task open");
+  assert.equal(statusParts({ ...c, teamsOut: 2, tasksOpen: 2 }, { minutes: 15 })[1].text, "2 teams out, 2 tasks open");
+  assert.equal(statusParts({ ...c, tasksOpen: 1 }, { minutes: 90, found: { sector: "C2" } }).find((p) => p.key === "teams").text, "1 task still open");
   const done = statusParts({ ...c, teamsOut: 1 }, { minutes: 90, found: { sector: "C2" } }).map((p) => p.text);
   assert.deepEqual(done, ["found after 1 h 30 min", "1 team still out", "27% search effort", "found in C2"]);
 });

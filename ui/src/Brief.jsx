@@ -100,6 +100,7 @@ export function StatusSentence({ data, onJump, free = null }) {
             <p>
               {c.teamsOut} out{data.found ? (c.teamsOut ? ': recall them from the banner at the top' : '') : c.teamsBack ? `, ${c.teamsBack} back and waiting for their result` : ''}. {c.searchedSectors} of {c.sectors} sectors searched by a team
               {c.recalled ? `, ${c.recalled} recalled` : ''}.
+              {c.tasksOpen ? ` ${c.tasksOpen} route or containment ${s(c.tasksOpen, 'task is', 'tasks are')} open${data.found ? ': the recall ends them too' : ''}.` : ''}
               {free != null ? ` ${free} ${s(free, 'person', 'people')} in this project ${s(free, 'has', 'have')} no open Sightline assignment (Sightline does not know who is on shift).` : ''}
             </p>
             <div className="pop-acts">
