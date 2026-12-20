@@ -756,4 +756,7 @@ test("a new last known point can be recorded without re-centring the chances, an
   assert.equal(m2.lkpNow, null);
   assert.deepEqual(m2.ipp, m0.lkp);
   assert.ok(m2.sectors.some((s) => Math.abs(s.poa - poa0[s.sector]) > 1e-4), "the chances were rebuilt");
+  // Moved back to where the mission started: there is one point again, so no second marker.
+  await mission.moveLastKnownPoint(P, "u1", { ...m0.lkp, reason: "The pings were a different phone" });
+  assert.equal((await mission.getMission(P)).ipp, null);
 });

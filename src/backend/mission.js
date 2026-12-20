@@ -877,7 +877,7 @@ export async function getMission(projectKey, { release = true } = {}) {
     lkp: scn.lkp,
     // The point the mission started from, once the chances have been re-centred away from it; and a
     // later known point that was recorded without re-centring them.
-    ipp: mission.kind === 'live' && mission.geo?.moved ? { lat: mission.geo.lat, lon: mission.geo.lon } : null,
+    ipp: mission.kind === 'live' && mission.geo?.moved && distanceM({ lat: mission.geo.lat, lon: mission.geo.lon }, mission.geo.moved) >= 1 ? { lat: mission.geo.lat, lon: mission.geo.lon } : null,
     lkpNow: mission.kind === 'live' && mission.geo?.lkpNow ? mission.geo.lkpNow : null,
     // A real mission's consensus starting chances, if the planners set them: who rated, who set it and when.
     consensus: mission.geo?.consensus ? { planners: mission.geo.consensus.planners, setBy: mission.geo.consensus.setBy, setAt: mission.geo.consensus.setAt } : null,
