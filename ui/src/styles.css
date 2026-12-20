@@ -5710,6 +5710,54 @@ button.stage-btn:hover .stage-t {
   .stage::after {
     display: none;
   }
+  /* Narrow: keep the head short so the view is on screen. Status in one row, only the stage
+     that needs doing now, the briefing on one line, quick start as one row. */
+  .side-h {
+    display: none;
+  }
+  .status-sentence {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ss-part {
+    display: grid;
+    gap: 0;
+    min-height: 0;
+    padding: 2px 8px;
+  }
+  .ss-k {
+    font-size: var(--fs-small);
+  }
+  .ss-v {
+    text-align: left;
+  }
+  .stage-track {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .stage:not(.now) {
+    display: none;
+  }
+  .stage {
+    min-height: 0;
+  }
+  .stage-btn {
+    padding: 0;
+  }
+  .side-brief .brief-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+  .side .qs-strip {
+    padding-top: 8px;
+  }
+  .side .qs-go {
+    width: auto;
+    flex: 1 1 200px;
+  }
+  .side .qs-next {
+    display: none;
+  }
   .rank-head,
   .rank-row {
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 0.8fr) 52px;
