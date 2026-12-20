@@ -4922,3 +4922,15 @@ button.linklike {
   display: block;
   margin-top: 4px;
 }
+
+/* Jira puts its own header above the app's frame, so on a short window the frame's lower part is
+   below the fold. A dialog sits near the top of the frame, not its middle, so its buttons stay in
+   view, and a dialog taller than the frame scrolls inside itself. */
+.scrim {
+  place-items: start center;
+  overflow-y: auto;
+}
+.dialog {
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
