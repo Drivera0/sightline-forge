@@ -249,6 +249,12 @@ button {
   border-color: var(--danger);
   color: var(--on-bold);
 }
+/* A filled button keeps its fill on hover: the plain hover colour would hide its label. */
+.btn.danger:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  filter: brightness(0.92);
+}
 .btn.success {
   background: var(--success-bold);
   border-color: var(--success-bold);
