@@ -34,7 +34,7 @@ test("tile maths: Web Mercator tile coordinates and the Terrarium encoding", () 
 });
 
 test("the zoom fits the map: a few tiles for any radius Sightline allows", () => {
-  for (const r of [250, 1000, 2500, 5000]) {
+  for (const r of [250, 1000, 2500, 5000, 10000]) {
     const g = grid(r);
     const z = pickZoom(g);
     const n = tilesFor(g, z).length;
