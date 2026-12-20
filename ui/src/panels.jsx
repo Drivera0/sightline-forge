@@ -773,9 +773,9 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         <div className="rank" role="table" aria-label="Sectors ranked by the chance a team finds the person">
           <div className="rank-head" role="row">
             <span role="columnheader">Sector</span>
-            <span role="columnheader" title="Chance the person is here">Chance here</span>
+            <span role="columnheader" title="Chance the person is here">Chance</span>
             <span role="columnheader" title="How thoroughly it has been searched so far">Searched</span>
-            <span role="columnheader" title="Chance a team finds them">Team finds</span>
+            <span role="columnheader" title="Chance a team finds them">Finds</span>
             <span role="columnheader">
               <span className="sr">Action</span>
             </span>

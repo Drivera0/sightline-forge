@@ -5455,6 +5455,7 @@ button.stage-btn:hover .stage-t {
 }
 .rank-head {
   min-height: 28px;
+  white-space: nowrap;
   font-size: var(--fs-small);
   color: var(--text-3);
 }
