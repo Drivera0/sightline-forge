@@ -107,31 +107,56 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
             reviewed and every sector searched, and never calls an area empty: it tells you how thoroughly each one was searched.
           </p>
           <Preflight state={pre} onRetry={recheck} />
-          <div className="cta">
-            <Btn kind="primary lg" busy={busy === 'start'} disabled={!!busy || blocked} onClick={onTraining}>
-              Start the training mission
-            </Btn>
-            <Btn kind="lg" disabled={!!busy} onClick={() => setOpen(!open)}>
-              {open ? 'Hide real mission form' : 'Start a real mission'}
-            </Btn>
-          </div>
-          {onSample && (
-            <p className="hint sample-start">
-              <button type="button" className="linklike" disabled={!!busy || blocked} aria-busy={busy === 'sample'} onClick={onSample}>
-                {busy === 'sample' ? 'Starting the sample mission…' : 'Try a sample real mission'}
-              </button>{' '}
-              A real mission, not the training replay: it starts from a sample last known point and 12 sample search segments in the GeoJSON shape CalTopo
-              exports (made up for the sample, not a real search plan), and imports 8 sample detections from a CSV, the same way you would import your own
-              detector's output. No real person is missing. End it like any real mission; its issues are labelled{' '}
-              <span className="mono">sightline-mission</span> and are kept.
-            </p>
-          )}
-          <p className="hint">
-            The training mission takes about a minute. It replays a simulated drone sweep placed on a map of Mount Seymour, British Columbia: 36 detections from real aerial test
-            photos (taken elsewhere, for research) arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled <span className="mono">sightline-training</span>, and Reset
-            mission deletes it. No real person is missing. Its starting map is a scenario assumption: probability falls off with distance from the last known point and is raised
-            near a trail corridor and a creek drainage the scenario author chose, not drawn from lost-person statistics.
-          </p>
+          <ul className="start-options" aria-label="Ways to start">
+            <li className="start-opt first">
+              <div className="so-text">
+                <span className="so-tag">Practice · about a minute</span>
+                <b>Training mission</b>
+                <span>A simulated drone sweep on a map of Mount Seymour, British Columbia. No real person is missing.</span>
+                <details>
+                  <summary>What it does</summary>
+                  <p className="hint">
+                    36 detections from real aerial test photos (taken elsewhere, for research) arrive as Jira issues in {totalWaves} waves. Everything it creates is labelled{' '}
+                    <span className="mono">sightline-training</span>, and Reset mission deletes it. Its starting map is a scenario assumption: probability falls off with distance from the
+                    last known point and is raised near a trail corridor and a creek drainage the scenario author chose, not drawn from lost-person statistics.
+                  </p>
+                </details>
+              </div>
+              <Btn kind="primary lg" busy={busy === 'start'} disabled={!!busy || blocked} onClick={onTraining}>
+                Start the training mission
+              </Btn>
+            </li>
+            <li className="start-opt">
+              <div className="so-text">
+                <span className="so-tag">Live search</span>
+                <b>Real mission</b>
+                <span>Enter the last known point and the search area, or import your own segments from CalTopo or SARTopo.</span>
+              </div>
+              <Btn kind="lg" disabled={!!busy} aria-expanded={open} onClick={() => setOpen(!open)}>
+                {open ? 'Hide real mission form' : 'Start a real mission'}
+              </Btn>
+            </li>
+            {onSample && (
+              <li className="start-opt">
+                <div className="so-text">
+                  <span className="so-tag">Sample data</span>
+                  <b>Sample real mission</b>
+                  <span>A real mission filled in for you, to see segments and imported detections. No real person is missing.</span>
+                  <details>
+                    <summary>What it does</summary>
+                    <p className="hint sample-start">
+                      A real mission, not the training replay: it starts from a sample last known point and 12 sample search segments in the GeoJSON shape CalTopo exports (made up for
+                      the sample, not a real search plan), and imports 8 sample detections from a CSV, the same way you would import your own detector's output. End it like any real
+                      mission; its issues are labelled <span className="mono">sightline-mission</span> and are kept.
+                    </p>
+                  </details>
+                </div>
+                <Btn kind="lg" busy={busy === 'sample'} disabled={!!busy || blocked} onClick={onSample}>
+                  Try a sample real mission
+                </Btn>
+              </li>
+            )}
+          </ul>
           <p className="hint">
             Opening this page once is what lets the Search Coordinator agent in Rovo act for you: if Jira asks you to allow access, allow it, and the agent can then review, assign and record searches with your approval.
           </p>

@@ -1924,7 +1924,7 @@ export function Dialog({ title, children, onClose }) {
   useEffect(() => {
     const before = document.activeElement;
     const items = () => [...box.current.querySelectorAll('button, input, select, textarea, [tabindex="0"]')].filter((el) => !el.disabled);
-    (items()[0] ?? box.current).focus();
+    (items().find((el) => !el.classList.contains('dlg-x')) ?? box.current).focus();
     const onKey = (e) => {
       if (e.key === 'Escape') return close.current();
       if (e.key !== 'Tab') return;
@@ -1949,7 +1949,12 @@ export function Dialog({ title, children, onClose }) {
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box}>
-        <h2>{title}</h2>
+        <header className="dlg-head">
+          <h2>{title}</h2>
+          <button type="button" className="dlg-x" onClick={onClose} aria-label="Close this dialog" title="Close (Esc)">
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
         {children}
       </div>
     </div>

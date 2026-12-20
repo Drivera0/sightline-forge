@@ -5294,3 +5294,157 @@ button.stage-btn:focus-visible {
   font-size: 13px;
   text-align: center;
 }
+
+
+/* ---------- dialogs: a title bar, the content, and an action bar ---------- */
+.dialog {
+  width: min(560px, 100%);
+  padding: 0 20px;
+  gap: 14px;
+  border-radius: var(--radius);
+}
+.dialog > .dlg-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 -20px;
+  padding: 14px 12px 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.dialog > .dlg-head h2 {
+  flex: 1;
+  font-size: 16px;
+  line-height: 24px;
+}
+.dlg-x {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dlg-x:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.dialog > footer {
+  position: sticky;
+  bottom: 0;
+  margin: 2px -20px 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--sunken);
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.dialog > :last-child:not(footer) {
+  margin-bottom: 20px;
+}
+.dialog > p {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.dialog > label,
+.dialog .row > label {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.dialog input[type='text'],
+.dialog select {
+  min-height: 36px;
+}
+.dialog select {
+  max-width: 100%;
+}
+input[type='text']:focus,
+textarea:focus,
+select:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+  border-color: var(--focus);
+}
+
+
+/* ---------- start screen: three ways to start, each with what it is and its button ---------- */
+.start-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.start-opt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--sunken);
+}
+.start-opt.first {
+  border-left-color: var(--primary);
+}
+.so-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--text-2);
+}
+.so-text b {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text);
+}
+.so-tag {
+  font-size: 11px;
+  font-weight: var(--w-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.so-text summary {
+  width: fit-content;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--link);
+  cursor: pointer;
+}
+.so-text details p {
+  margin-top: 6px;
+}
+.start-opt .btn {
+  flex: none;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .start-opt {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* a field with a note under it must not stretch the boxes beside it */
+.form-grid {
+  align-items: start;
+}
+.form-grid > label {
+  align-content: start;
+}
