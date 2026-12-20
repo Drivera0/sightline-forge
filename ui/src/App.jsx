@@ -59,7 +59,7 @@ import {
   readConsoleChosen,
   writeConsoleChosen,
 } from './focus.js';
-import { briefCopy } from './format.js';
+import { briefCopy, keepSkipped } from './format.js';
 import { MissionBrief, StatusSentence, MapHelp, Credits, OutcomeStrip, useMissionMinutes } from './Brief.jsx';
 import Replay from './Replay.jsx';
 import PlanInsights from './PlanInsights.jsx';
@@ -1791,7 +1791,7 @@ export default function App() {
           {importDlg.result && (
             <p className="hint" role="status">
               Created {importDlg.result.created.length}.{' '}
-              {importDlg.result.skipped.length > 0 && `Skipped ${importDlg.result.skipped.length}: ${importDlg.result.skipped.slice(0, 4).map((x) => `line ${x.line} ${x.reason}`).join('; ')}${importDlg.result.skipped.length > 4 ? '; …' : ''}.`}
+              {importDlg.result.skipped.length > 0 && `Skipped ${importDlg.result.skipped.length}: ${importDlg.result.skipped.slice(0, 4).map((x) => `line ${x.line} ${x.reason}`).join('; ')}${importDlg.result.skipped.length > 4 ? '; …' : ''}. Only the skipped entries are left in the box, so importing again cannot file the others twice.`}
             </p>
           )}
           <GeoJsonImport disabled={!free} onDone={(r) => { refresh(false); toast(r.message); }} />
@@ -1813,7 +1813,7 @@ export default function App() {
               onClick={async () => {
                 const r = await run('import', () => call('importDetections', { text: importDlg.text }));
                 if (r) {
-                  setImportDlg((d) => d && { text: r.skipped.length ? d.text : '', result: r });
+                  setImportDlg((d) => d && { text: keepSkipped(d.text, r.skipped), result: r });
                   if (r.created.length) toast(`Imported ${r.created.length} detection${r.created.length > 1 ? 's' : ''} for review.`);
                 }
               }}

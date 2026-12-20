@@ -104,6 +104,9 @@ const newToken = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
  * (keyPolicy FAIL_IF_EXISTS), so of two writers racing for the same key exactly one succeeds.
  * True if this call wrote the value, false if the key was already taken.
  */
+/** For Jira calls made after the record is stored: the write stands, so a failure is logged, not thrown. */
+const softJira = (what) => (e) => (console.warn(`${what} not written to Jira: ${e?.message ?? e}`), null);
+
 async function claimKey(key, value) {
   try {
     await kvs.set(key, value, { keyPolicy: 'FAIL_IF_EXISTS' });
@@ -1487,7 +1490,12 @@ export const PLAN_HOW_TO_READ =
 
 async function startMission(projectKey, accountId, record) {
   const running = 'A mission is already running in this project. End or reset it first.';
-  const existing = await kvs.get(missionKey(projectKey));
+  let existing = await kvs.get(missionKey(projectKey));
+  if (existing?.resetting) {
+    // A reset that stopped partway (a timeout, a failed delete) left the record marked: finish it first.
+    await resetMission(projectKey, existing.startedBy ?? accountId);
+    existing = await kvs.get(missionKey(projectKey));
+  }
   if (existing) throw new Error(running);
   const issueTypeId = await jira.pickIssueType(projectKey);
   // Created only if no mission record exists, checked by the storage itself: two people pressing
@@ -1991,16 +1999,29 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
   if (!issueInMission(mission, prop, prev, issueKey)) {
     throw new Error(prev?.issueKey || prop.missionId !== missionIdOf(mission) ? EARLIER_MISSION_MESSAGE : `This ${prop.kind} is not part of the current mission.`);
   }
-  if (prev.decision === decision) return getIssueView(projectKey, issueKey);
+  const decisionLabels = () =>
+    jira.updateLabels(
+      issueKey,
+      [DECISION_LABELS[decision]],
+      Object.values(DECISION_LABELS).filter((l) => l !== DECISION_LABELS[decision]),
+    );
+  if (prev.decision === decision) {
+    // Asked again for the decision already stored: put the label back in case Jira refused it the first time.
+    await decisionLabels().catch(softJira('decision label'));
+    return getIssueView(projectKey, issueKey);
+  }
   const at = new Date().toISOString();
   // The training score counts the first Person / Not a person call: the label shows right after it,
   // so a changed call afterwards is kept on the record but cannot improve the score.
-  const firstDecision = prev.firstDecision ?? (decision === 'confirmed' || decision === 'dismissed' ? decision : undefined);
+  // Read under the lock: of two people deciding at once, the first one's call is the first decision.
+  let before = prev.decision ?? null;
   // The record keeps the issue key the app stored; the key given by the caller is never written.
   // Written under the mission lock, so a decision racing a Reset cannot leave a record behind.
   const w = await inMission(projectKey, missionIdOf(mission), async () => {
     const cur = await kvs.get(key);
     if (cur?.issueKey !== prev.issueKey) throw new Error(EARLIER_MISSION_MESSAGE);
+    before = cur.decision ?? null;
+    const firstDecision = cur.firstDecision ?? (decision === 'confirmed' || decision === 'dismissed' ? decision : undefined);
     await kvs.set(key, { ...cur, decision, decidedBy: accountId, decidedAt: at, ...(firstDecision ? { firstDecision } : {}), via: via ?? null });
   });
   if (!w.current) throw new Error('This issue belongs to a mission that has ended or was reset.');
@@ -2017,12 +2038,9 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
       : `Marked as not a person. The cells around it now count as reviewed at ${pct(reviewPod)} POD, and the map moves probability elsewhere.`,
     unsure: 'Marked unsure. It stays held for review: no search credit and no lead until someone decides.',
   }[decision];
+  // The decision is stored: what follows keeps the Jira issue in step, and a failure there is logged.
   await Promise.all([
-    jira.updateLabels(
-      issueKey,
-      [DECISION_LABELS[decision]],
-      Object.values(DECISION_LABELS).filter((l) => l !== DECISION_LABELS[decision]),
-    ),
+    decisionLabels().catch(softJira('decision label')),
     jira.addComment(issueKey, [
       jira.adf.p(
         jira.adf.strong('Sightline decision: '),
@@ -2030,8 +2048,8 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
         jira.adf.text(` set ${prop.id} to ${decision}${viaPhrase(via)}.`),
       ),
       jira.adf.p(jira.adf.text(effect)),
-      ...(prev.decision ? [jira.adf.p(jira.adf.text(`Previous decision: ${prev.decision}.`))] : []),
-    ], { asApp: via === 'comment' }),
+      ...(before && before !== decision ? [jira.adf.p(jira.adf.text(`Previous decision: ${before}.`))] : []),
+    ], { asApp: via === 'comment' }).catch(softJira('decision comment')),
     // The issue follows the decision through the project's own workflow where it can: decided
     // issues are done, an unsure one is still being worked on.
     jira.transitionToCategory(issueKey, decision === 'unsure' ? 'indeterminate' : 'done'),
@@ -2063,7 +2081,10 @@ const ASSIGN_CLAIM_MS = 30000;
  * a second assignment.
  */
 export async function createAssignment(projectKey, sector, accountId, via, assignee, opts = {}) {
-  const sec = String(sector ?? '').trim().toUpperCase();
+  // The claim is on the sector as the map names it, so "B2" from the page and "sector B2" from the
+  // agent race for the same claim.
+  const m0 = await kvs.get(missionKey(projectKey));
+  const sec = (m0 && !m0.resetting && resolveSector(layoutOf(scenarioOf(m0)), sector)) || String(sector ?? '').trim().toUpperCase();
   const claimKey = `${asgKey(projectKey, sec)}:claim`;
   const busyMsg = `Sector ${sec} is being assigned by someone else right now. Refresh to see it.`;
   const token = await takeClaim(claimKey, ASSIGN_CLAIM_MS);
@@ -2182,7 +2203,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
         ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]),
         jira.adf.text(via === 'rovo' ? ` asked the Search Coordinator (Rovo) to assign sector ${sec} and approved it in Rovo.` : ` assigned sector ${sec}${viaPhrase(via)}.`),
       ),
-    ], { asApp: via === 'comment' }), // from a comment trigger there is no user to post as
+    ], { asApp: via === 'comment' }).catch(softJira('assignment comment')), // from a comment trigger there is no user to post as
     // Best effort, in the project's own workflow: the issue belongs to whoever sent the team, is in
     // progress while the team is out, and is linked to what is waiting for review in its sector.
     jira.assign(issueKey, assignee || accountId),
@@ -3242,7 +3263,7 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
                 ),
               ]
             : []),
-        ]),
+        ]).catch(softJira('search result comment')),
     jira.transitionToCategory(issueKey, 'done'), // the team is back: the assignment is finished
   ]);
   return getIssueView(projectKey, issueKey);

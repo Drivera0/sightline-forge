@@ -293,8 +293,14 @@ const projectOf = (event, issueKey) => event.issue?.fields?.project?.key ?? issu
 async function alreadySeen(commentId, issueKey) {
   if (!commentId) return false;
   if (await kvs.get(seenKey(commentId))) return true;
-  await kvs.set(seenKey(commentId), { at: new Date().toISOString(), issueKey });
-  return false;
+  // Written only if absent, checked by the storage itself: the same comment delivered twice at once is handled once.
+  try {
+    await kvs.set(seenKey(commentId), { at: new Date().toISOString(), issueKey }, { keyPolicy: 'FAIL_IF_EXISTS' });
+    return false;
+  } catch (e) {
+    if ((await kvs.get(seenKey(commentId))) !== undefined) return true;
+    throw e;
+  }
 }
 
 /**

@@ -1,0 +1,127 @@
+/**
+ * Two coordinators acting in the same second, and Jira refusing a call after the record is stored.
+ * Each case here was a real defect: the test states what must hold.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import api from "@forge/api";
+import { kvs } from "@forge/kvs";
+import { install } from "./helpers/fake-forge.js";
+import * as mission from "../src/backend/mission.js";
+import { keepSkipped } from "../ui/src/format.js";
+
+console.error = () => {};
+console.warn = () => {};
+
+const P = "SAR";
+const ME = "u1";
+const settle = async (ps) => (await Promise.allSettled(ps)).map((x) => (x.status === "fulfilled" ? { ok: x.value } : { err: x.reason.message }));
+const asgIssues = (site, sec) => [...site.issues].filter(([, i]) => i.labels.includes("sightline-assignment") && i.properties.sightline?.sector === sec).map(([k]) => k);
+
+/** Make Jira answer 429 to the requests `match` picks, until the returned function is called. */
+function failJira(match) {
+  const realApp = api.asApp;
+  const realUser = api.asUser;
+  const wrap = (real) => () => {
+    const r = real();
+    return {
+      ...r,
+      requestJira: async (route, options = {}) => {
+        const path = route.value ?? String(route);
+        if (match(path, options)) return { status: 429, ok: false, text: async () => JSON.stringify({ errorMessages: ["Rate limit exceeded"] }) };
+        return r.requestJira(route, options);
+      },
+    };
+  };
+  api.asApp = wrap(realApp);
+  api.asUser = wrap(realUser);
+  return () => {
+    api.asApp = realApp;
+    api.asUser = realUser;
+  };
+}
+
+test("the same sector under two spellings at the same moment gets one team", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const out = await settle([mission.createAssignment(P, "B2", "u1"), mission.createAssignment(P, "sector B2", "u2", "rovo")]);
+  assert.equal(out.filter((o) => o.ok).length, 1, "exactly one of the two is created");
+  assert.match(out.find((o) => o.err).err, /being assigned by someone else|already has an open assignment/);
+  const issues = asgIssues(site, "B2");
+  assert.equal(issues.length, 1, "no orphaned second issue");
+  assert.equal(site.store.get(`m:${P}:asg:B2`).issueKey, issues[0]);
+});
+
+test("a comment Jira refuses does not report a stored assignment as failed", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const restore = failJira((path, o) => o.method === "POST" && path.endsWith("/comment"));
+  let r;
+  try {
+    r = await mission.assignPlan(P, ["A1", "A2"], ME);
+  } finally {
+    restore();
+  }
+  assert.equal(r.created.length, 2);
+  assert.equal(r.skipped.length, 0);
+  assert.ok(site.store.get(`m:${P}:asg:A1`)?.issueKey);
+  assert.ok(site.store.get(`m:${P}:asg:A2`)?.issueKey);
+});
+
+test("a decision whose label Jira refused succeeds, and asking again puts the label on", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const s = await mission.getMission(P);
+  const k = s.queue.issueKey;
+  let failing = true;
+  const restore = failJira((path, o) => failing && o.method === "PUT" && path === `/rest/api/3/issue/${k}`);
+  try {
+    await mission.decide(P, k, "dismissed", ME);
+    assert.equal(site.store.get(`m:${P}:det:${s.queue.id}`).decision, "dismissed");
+    failing = false;
+    await mission.decide(P, k, "dismissed", ME);
+  } finally {
+    restore();
+  }
+  assert.ok(site.issues.get(k).labels.some((l) => /dismiss|not-a-person|rejected/i.test(l)), `decision label on the issue: ${site.issues.get(k).labels}`);
+});
+
+test("two different decisions at once: the first one stored is the first decision", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const s = await mission.getMission(P);
+  const k = s.queue.issueKey;
+  const out = await settle([mission.decide(P, k, "confirmed", "u1"), mission.decide(P, k, "dismissed", "u2")]);
+  assert.ok(out.every((o) => o.ok));
+  const rec = site.store.get(`m:${P}:det:${s.queue.id}`);
+  // Whichever write landed second holds the decision; the other one was first and keeps the score.
+  assert.notEqual(rec.firstDecision, rec.decision);
+});
+
+test("a reset that stopped partway does not lock the project: Start finishes it", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const realDel = kvs.delete;
+  let n = 0;
+  kvs.delete = async (key) => {
+    n += 1;
+    if (n === 6) throw new Error("simulated stop");
+    return realDel.call(kvs, key);
+  };
+  const r1 = await settle([mission.resetMission(P, ME)]);
+  kvs.delete = realDel;
+  assert.ok(r1[0].err, "the reset stopped");
+  assert.ok(site.store.get(`m:${P}`)?.resetting, "the record is left marked");
+  await mission.startTraining(P, ME);
+  const m = await mission.getMission(P);
+  assert.equal(m.started, true);
+  assert.equal(site.store.get(`m:${P}`).resetting, undefined);
+});
+
+test("after a partial import only the skipped entries stay in the box", () => {
+  const text = "lat, lon, confidence, note\n49.37, -122.94, 0.8, a\nbad row\n49.38, -122.95, 0.7, c";
+  assert.equal(keepSkipped(text, [{ line: 3, reason: "x" }]), "bad row");
+  assert.equal(keepSkipped(text, []), "");
+  const json = JSON.stringify([{ lat: 1, lon: 2 }, { lat: 3, lon: 4 }]);
+  assert.deepEqual(JSON.parse(keepSkipped(json, [{ line: 2, reason: "x" }])), [{ lat: 3, lon: 4 }]);
+});

@@ -176,6 +176,26 @@ export function needsNow(data, max = 3) {
   return items.slice(0, max);
 }
 
+/**
+ * After a partial import: the pasted text with only the entries that were skipped, so pressing Import
+ * again cannot file the ones that already went in a second time. `skipped` carries 1-based entry numbers.
+ */
+export function keepSkipped(text, skipped) {
+  const src = String(text ?? '').trim();
+  const lines = new Set((skipped ?? []).map((s) => s.line));
+  if (!lines.size) return '';
+  if (src.startsWith('[') || src.startsWith('{')) {
+    try {
+      const data = JSON.parse(src);
+      const list = Array.isArray(data) ? data : data.detections;
+      return JSON.stringify(list.filter((_d, i) => lines.has(i + 1)), null, 1);
+    } catch {
+      return src;
+    }
+  }
+  return src.split(/\r?\n/).filter((_l, i) => lines.has(i + 1)).join('\n');
+}
+
 /** Words for a sector's team, as the map labels say it. */
 export function teamWords(a, pctFn = pct, found = null) {
   if (!a) return 'no team yet';
