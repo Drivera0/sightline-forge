@@ -4736,3 +4736,20 @@ details.outcome:not([open]) {
 details.outcome[open] > summary {
   margin-bottom: 8px;
 }
+
+/* Narrow screens (a phone, or 400% zoom): a table never makes the whole page scroll sideways. Its bars
+   shrink first; if it still does not fit, the table scrolls inside its own card. */
+.body:has(> .table),
+.frame .body:has(> .table) {
+  overflow-x: auto;
+}
+@media (max-width: 480px) {
+  .bar {
+    min-width: 56px;
+  }
+  .table th,
+  .table td {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+}
