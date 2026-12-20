@@ -46,6 +46,7 @@ import { searchOutcome, foundStory, radioCall } from '../lib/outcome.js';
 import { LIMITS, buildScenario, validateMissionInput, validateConsensus, validateWalk, cellDistancesM, cellAt, distanceM, bearing, sectorCentre, sectorAreaKm2, layoutOf, isSegmentLayout, sectorAtPoint, mappedAreaKm2, segmentNotes } from '../lib/scenario.js';
 import * as jira from './jira.js';
 import { checkAccessAs } from './access.js';
+import { utmText } from '../lib/coords.js';
 import { agentAccountability, accountabilitySection, agentLog } from './accountability.js';
 import { readHeldBack, heldBackKey } from './heldback.js';
 
@@ -677,6 +678,8 @@ async function snapshot(projectKey, { release = false } = {}) {
         detectionId: f.detectionId ?? null,
         issueKey: f.issueKey ?? null,
         note: f.note ?? null,
+        ...(f.position ? { position: f.position } : {}),
+        ...(f.condition ? { condition: f.condition } : {}),
         minutesFromStart: Math.max(0, Math.round((Date.parse(f.at) - Date.parse(mission.startedAt)) / 60000)),
         teamsSent,
         overallPod,
@@ -2447,13 +2450,34 @@ export async function reopenSearch(projectKey, accountId) {
   return { reopened: true, withdrawn: { sector: was.sector, at: was.at } };
 }
 
-export async function markFound(projectKey, { detectionId, sector, note } = {}, accountId, via) {
+/** The person's condition when found, as it is recorded (optional). */
+export const FOUND_CONDITIONS = { well: 'Alive and well', injured: 'Injured or ill', deceased: 'Deceased' };
+/** "Position 49.37120, -122.94410 (UTM 10U 503712 5469345). Condition: Injured or ill." for a find, or "". */
+export const foundDetailText = (f) =>
+  [f?.position ? `Position ${f.position.lat.toFixed(5)}, ${f.position.lon.toFixed(5)}${utmText(f.position.lat, f.position.lon) ? ` (UTM ${utmText(f.position.lat, f.position.lon)})` : ''}.` : '', f?.condition ? `Condition: ${FOUND_CONDITIONS[f.condition]}.` : '']
+    .filter(Boolean)
+    .join(' ');
+
+export async function markFound(projectKey, { detectionId, sector, note, lat, lon, condition } = {}, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission) throw new Error(NO_MISSION);
   if (mission.found) return mission.found;
   const scn = scenarioOf(mission);
   const text = String(note ?? '').trim();
   if (text.length > 500) throw new Error('Keep the note to 500 characters or fewer.');
+  // Optional: where exactly the person was found, and their condition. Both go on the record.
+  const cond = condition == null || condition === '' ? null : String(condition).trim().toLowerCase();
+  if (cond && !FOUND_CONDITIONS[cond]) throw new Error('Condition must be one of: well, injured, deceased. Leave it out when it is not known.');
+  const hasPos = !(lat == null || lat === '') || !(lon == null || lon === '');
+  let position = null;
+  if (hasPos) {
+    const la = Number(lat);
+    const lo = Number(lon);
+    if (lat == null || lat === '' || lon == null || lon === '' || !Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) {
+      throw new Error('Give the position of the find as latitude and longitude in decimal degrees, or leave both empty.');
+    }
+    position = { lat: Math.round(la * 1e6) / 1e6, lon: Math.round(lo * 1e6) / 1e6 };
+  }
   const ref = String(detectionId ?? '').trim().toUpperCase();
   const secRaw = String(sector ?? '').trim();
   let found;
@@ -2476,7 +2500,7 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
   } else {
     throw new Error('Say where the person was found: pick the detection or report that led to them, or the sector.');
   }
-  found = { at: new Date().toISOString(), by: accountId ?? null, ...found, note: text || null, ...(via ? { via } : {}) };
+  found = { at: new Date().toISOString(), by: accountId ?? null, ...found, note: text || null, ...(position ? { position } : {}), ...(cond ? { condition: cond } : {}), ...(via ? { via } : {}) };
   // Written under the mission lock onto the latest copy of the record (a field report or a sweep wave
   // may have updated it). The first call wins; no later write can drop it (see stickyMerge).
   let first = null;
@@ -2500,6 +2524,7 @@ export async function markFound(projectKey, { detectionId, sector, note } = {}, 
             ` marked the person as found in sector ${found.sector} from ${found.detectionId}${viaPhrase(via)} at ${new Date(found.at).toUTCString()}. The search has ended.`,
           ),
         ),
+        ...(foundDetailText(found) ? [jira.adf.p(jira.adf.text(foundDetailText(found)))] : []),
         ...(found.note ? [jira.adf.p(jira.adf.text(found.note))] : []),
       ], { asApp: via === 'comment' })
       .catch((e) => console.warn(`found comment on ${found.issueKey} failed: ${e.message}`));
@@ -3632,6 +3657,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
             `Found in sector ${found.sector} at ${new Date(found.at).toUTCString()}, ${found.minutesFromStart} minute${found.minutesFromStart === 1 ? '' : 's'} after the mission started and after ${found.teamsSent} team${found.teamsSent === 1 ? '' : 's'} had been sent. `,
           ),
           ...(found.detectionId ? [jira.adf.text(`Led by ${found.detectionId} `), issueLink(found.issueKey), jira.adf.text('. ')] : []),
+          ...(foundDetailText(found) ? [jira.adf.text(`${foundDetailText(found)} `)] : []),
           jira.adf.text('Marked found by '),
           mention(found.by),
           jira.adf.text(`. By then the searching recorded had a ${pct(found.overallPod)} chance of having found the person, wherever the starting map put them.${found.note ? ` Note: ${found.note}` : ''}`),

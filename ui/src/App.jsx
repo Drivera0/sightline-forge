@@ -9,6 +9,7 @@ import { call, seedCrop, crop, subscribeLive } from './api.js';
 import { pct, coord, ago, duration, needsNow, mapMovedText } from './format.js';
 import { missionGeoJSON } from './geojson.js';
 import { podNote } from '../../src/lib/coverage.js';
+import { parseCoord } from '../../src/lib/coords.js';
 import MapView, { rampCss, useColorMode } from './MapView.jsx';
 import Start from './Start.jsx';
 import Receipt from './Receipt.jsx';
@@ -130,6 +131,16 @@ const Logo = () => (
     <path d="M15 3.5v5M15 21.5v5M3.5 15h5M21.5 15h5" stroke="var(--on-brand)" strokeWidth="2" strokeLinecap="round" />
   </svg>
 );
+
+/**
+ * What typing in a latitude box sets: a whole position pasted there (a UTM or MGRS / USNG grid
+ * reference, or "lat, lon") fills both boxes in decimal degrees; anything else is just the latitude.
+ */
+export const latTyped = (v) => {
+  const p = parseCoord(v);
+  return p ? { lat: p.lat.toFixed(5), lon: p.lon.toFixed(5) } : { lat: v };
+};
+const GRID_HINT = 'Decimal degrees. Or paste a whole position here: UTM (10U 503712 5469345), MGRS / USNG (10U EV 0371 6934), or "lat, lon".';
 
 export default function App() {
   const [data, setData] = useState(null);
@@ -683,13 +694,14 @@ export default function App() {
 
   const openFound = (fromId) => {
     const leads = (data?.detections ?? []).filter((d) => d.decision === 'confirmed');
-    setFoundDlg({ choice: (typeof fromId === 'string' && fromId) || leads[0]?.id || 'sector', sector: selSector ?? data.recommendations[0]?.sector ?? data.sectors[0].sector, note: '' });
+    setFoundDlg({ choice: (typeof fromId === 'string' && fromId) || leads[0]?.id || 'sector', sector: selSector ?? data.recommendations[0]?.sector ?? data.sectors[0].sector, note: '', lat: '', lon: '', condition: '' });
   };
 
   const markFound = async () => {
     const f = foundDlg;
     setFoundDlg(null);
-    const payload = f.choice === 'sector' ? { sector: f.sector, note: f.note.trim() || undefined } : { detectionId: f.choice, note: f.note.trim() || undefined };
+    const extra = { note: f.note.trim() || undefined, lat: f.lat.trim() || undefined, lon: f.lon.trim() || undefined, condition: f.condition || undefined };
+    const payload = f.choice === 'sector' ? { sector: f.sector, ...extra } : { detectionId: f.choice, ...extra };
     const r = await run('found', () => call('markFound', payload), false);
     if (r) {
       setReport(null);
@@ -1275,7 +1287,7 @@ export default function App() {
                 <div className="row2">
                   <label>
                     Latitude
-                    <input type="text" className="mono" value={report.lat} onChange={(e) => setReport({ ...report, lat: e.target.value })} placeholder={coord(data.lkp.lat)} />
+                    <input type="text" className="mono" value={report.lat} onChange={(e) => setReport({ ...report, ...latTyped(e.target.value) })} placeholder={coord(data.lkp.lat)} title={GRID_HINT} />
                   </label>
                   <label>
                     Longitude
@@ -1652,7 +1664,8 @@ export default function App() {
         <Dialog title="Move the last known point" onClose={() => setLkpDlg(null)}>
           <p>
             Use this when new evidence puts the person somewhere else: a confirmed sighting, a phone ping, a clue that is surely theirs. The starting chances are rebuilt around the new point and every recorded search
-            and review is applied again on top. The sectors do not move, so no search loses the ground it covered. The point must be on this map; the move and its reason go in the decision log.
+            and review is applied again on top. The sectors do not move, so no search loses the ground it covered. The point must be on this map; the move and its reason go in the decision log. A UTM or MGRS / USNG
+            grid reference pasted into the latitude box fills both boxes.
           </p>
           {data.detections.some((d) => d.lat != null && d.lon != null) && (
             <label>
@@ -1679,7 +1692,7 @@ export default function App() {
           <div className="row">
             <label>
               Latitude
-              <input type="text" inputMode="decimal" value={lkpDlg.lat} onChange={(e) => setLkpDlg({ ...lkpDlg, lat: e.target.value })} placeholder={data.lkp ? data.lkp.lat.toFixed(5) : '49.37120'} />
+              <input type="text" inputMode="decimal" value={lkpDlg.lat} onChange={(e) => setLkpDlg({ ...lkpDlg, ...latTyped(e.target.value) })} title={GRID_HINT} placeholder={data.lkp ? data.lkp.lat.toFixed(5) : '49.37120'} />
             </label>
             <label>
               Longitude
@@ -2103,6 +2116,25 @@ export default function App() {
               </select>
             </label>
           </div>
+          <div className="row">
+            <label>
+              Latitude of the find (optional)
+              <input type="text" inputMode="decimal" value={foundDlg.lat} onChange={(e) => setFoundDlg({ ...foundDlg, ...latTyped(e.target.value) })} title={GRID_HINT} placeholder="or paste UTM / MGRS" />
+            </label>
+            <label>
+              Longitude
+              <input type="text" inputMode="decimal" value={foundDlg.lon} onChange={(e) => setFoundDlg({ ...foundDlg, lon: e.target.value })} />
+            </label>
+          </div>
+          <label>
+            Condition (optional){' '}
+            <select value={foundDlg.condition} onChange={(e) => setFoundDlg({ ...foundDlg, condition: e.target.value })} aria-label="Condition when found">
+              <option value="">not stated</option>
+              <option value="well">Alive and well</option>
+              <option value="injured">Injured or ill</option>
+              <option value="deceased">Deceased</option>
+            </select>
+          </label>
           <label>
             Note (optional)
             <textarea value={foundDlg.note} onChange={(e) => setFoundDlg({ ...foundDlg, note: e.target.value })} placeholder="Found by Team 2 near the creek, cold but walking" />
@@ -2111,7 +2143,7 @@ export default function App() {
             <Btn kind="ghost" onClick={() => setFoundDlg(null)}>
               Cancel
             </Btn>
-            <Btn kind="success" onClick={markFound}>
+            <Btn kind="success" onClick={markFound} disabled={!foundDlg.lat.trim() !== !foundDlg.lon.trim()}>
               Mark person found
             </Btn>
           </footer>

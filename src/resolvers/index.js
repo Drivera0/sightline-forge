@@ -180,7 +180,7 @@ resolver.define(
   'markFound',
   write(async ({ payload, context }) => {
     const projectKey = projectOf(context);
-    await mission.markFound(projectKey, { detectionId: payload?.detectionId, sector: payload?.sector, note: payload?.note }, context.accountId);
+    await mission.markFound(projectKey, { detectionId: payload?.detectionId, sector: payload?.sector, note: payload?.note, lat: payload?.lat, lon: payload?.lon, condition: payload?.condition }, context.accountId);
     return mission.getMission(projectKey);
   }),
 );

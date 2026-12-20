@@ -376,3 +376,17 @@ test("the last known point can be moved: chances follow the new point, searches 
   await mission.markFound(P, { sector: far.sector }, "u1");
   await assert.rejects(mission.moveLastKnownPoint(P, "u1", { lat: LIVE.lat, lon: LIVE.lon, reason: "back" }), /has been found/);
 });
+
+test("a find records where exactly and in what condition, and the report carries both", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  await assert.rejects(mission.markFound(P, { sector: "B2", lat: 49.371 }, "u1"), /latitude and longitude in decimal degrees, or leave both empty/);
+  await assert.rejects(mission.markFound(P, { sector: "B2", condition: "fine" }, "u1"), /well, injured, deceased/);
+  assert.equal((await mission.getMission(P)).found ?? null, null, "a refused find records nothing");
+  await mission.markFound(P, { sector: "B2", lat: "49.3712", lon: "-122.9441", condition: "injured", note: "Found by Team 2" }, "u1");
+  const m = await mission.getMission(P);
+  assert.deepEqual(m.found.position, { lat: 49.3712, lon: -122.9441 });
+  assert.equal(m.found.condition, "injured");
+  const text = site.text((await mission.createAfterActionReport(P, "u1")).issueKey);
+  assert.match(text, /Position 49\.37120, -122\.94410 \(UTM 10U \d{6} \d{7}\)\. Condition: Injured or ill\./);
+});

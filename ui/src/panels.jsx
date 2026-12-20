@@ -1839,6 +1839,16 @@ export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRec
               From <IssueLink k={found.issueKey} />
             </span>
           )}
+          {found.position && (
+            <span>
+              Position <b className="mono">{found.position.lat.toFixed(5)}, {found.position.lon.toFixed(5)}</b>
+            </span>
+          )}
+          {found.condition && (
+            <span>
+              Condition <b>{{ well: 'Alive and well', injured: 'Injured or ill', deceased: 'Deceased' }[found.condition]}</b>
+            </span>
+          )}
         </div>
         {found.note && <p className="hint">“{found.note}”</p>}
         {st && (

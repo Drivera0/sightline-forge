@@ -34,6 +34,7 @@ import * as mission from './mission.js';
 import * as jira from './jira.js';
 import { crossCheckPod, podNote } from '../lib/coverage.js';
 import { checkAccessAs } from './access.js';
+import { leadingCoord } from '../lib/coords.js';
 import { coordinatorProposal } from './propose.js';
 import { looksLikeFieldReport, clearlyFieldReport, extractFieldReport, hasRecordable, summarize } from './llm-fieldreport.js';
 
@@ -137,7 +138,10 @@ export function parseFieldComment(text) {
 
   // clue / sighting: latitude and longitude, then what was seen or found
   m = new RegExp(`^(clue|sighting)\\s*[:=]?\\s*${NUM}\\s*(?:,\\s*|\\s+)${NUM}\\s*[,;:-]?\\s*(.*)$`, 'i').exec(line);
-  if (!m) return help(addressed, `Give the location as latitude and longitude, for example "${word} 49.3712,-122.9441 what was found".`);
+  // Teams often radio a grid reference: UTM ("10U 503712 5469345") or MGRS / USNG ("10U EV 0371 6934").
+  const grid = m ? null : leadingCoord(line.replace(/^(clue|sighting)\s*[:=]?\s*/i, ''));
+  if (grid && grid.format !== 'decimal') m = [line, word, String(grid.lat), String(grid.lon), grid.rest.replace(/^[,;:-]\s*/, '')];
+  if (!m) return help(addressed, `Give the location as latitude and longitude, or as a UTM or MGRS grid reference, for example "${word} 49.3712,-122.9441 what was found" or "${word} 10U 503712 5469345 what was found".`);
   const lat = Number(m[2]);
   const lon = Number(m[3]);
   if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return help(addressed, 'Latitude must be between -90 and 90 and longitude between -180 and 180, in decimal degrees.');
