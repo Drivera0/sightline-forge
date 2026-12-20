@@ -4963,3 +4963,8 @@ button.linklike {
   min-height: 0;
   height: 58px;
 }
+
+.inspect > .contact-line {
+  grid-column: 1 / -1;
+  margin: 0;
+}

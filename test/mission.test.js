@@ -894,12 +894,16 @@ test("next steps put a team that is back first, flag an overdue team, and end wi
   // Send the second team out four hours ago.
   for (const [k, v] of site.store) if (k.endsWith(`:asg:${s2}`)) site.store.set(k, { ...v, createdAt: new Date(Date.now() - 4 * 3600e3).toISOString() });
   let r = await mission.nextSteps(P);
-  assert.equal(r.steps[0].action, "record-search-result");
-  assert.equal(r.steps[0].sector, s1);
+  // Searcher safety first: the team not heard from for four hours, then the team that is back.
+  assert.match(r.steps[0].what, /No contact with the team in/);
+  assert.equal(r.steps[0].sector, s2);
+  assert.equal(r.steps[1].action, "record-search-result");
+  assert.equal(r.steps[1].sector, s1);
   assert.ok(r.steps.some((x) => x.sector === s2 && /longer than/.test(x.what)));
   assert.equal(r.steps.at(-1).action, "create-assignment");
   r = await mission.nextSteps(P, 6);
   assert.ok(!r.steps.some((x) => /longer than/.test(x.what)), "four hours is not overdue at a 6 h threshold");
   const viaAgent = await rovo.getNextSteps({ projectKey: P }, { accountId: ME });
-  assert.equal(viaAgent.steps[0].sector, s1);
+  assert.equal(viaAgent.steps[0].sector, s2);
+  assert.equal(viaAgent.steps[1].sector, s1);
 });

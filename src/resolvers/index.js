@@ -214,6 +214,14 @@ resolver.define(
 );
 // Route and containment tasks: tracked and logged, no search credit.
 resolver.define(
+  'recordContact',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    await mission.recordContact(projectKey, payload?.ref, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
+resolver.define(
   'setBriefing',
   write(async ({ payload, context }) => {
     const projectKey = projectOf(context);

@@ -397,7 +397,7 @@ function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
  * empty, debrief is null and the buttons record exactly what they always did.
  */
 /** Route and containment tasks: open ones first, each with its issue and an End button. */
-export function TaskList({ tasks, free, busy, onEnd }) {
+export function TaskList({ tasks, free, busy, onEnd, onContact }) {
   const open = tasks.filter((t) => t.open);
   const done = tasks.filter((t) => !t.open);
   return (
@@ -417,6 +417,11 @@ export function TaskList({ tasks, free, busy, onEnd }) {
               {t.team ? ` (${t.team})` : ''} <IssueLink k={t.issueKey} />
               {!t.open && <span className="hint"> · ended{t.result ? `: ${t.result}` : ''}</span>}
             </span>
+            {t.open && onContact && (
+              <Btn kind="ghost sm" disabled={!free} busy={busy === `contact-${t.id}`} onClick={() => onContact(t.id)} title="Log that you heard from this team. Its check-in clock starts again.">
+                Log check-in
+              </Btn>
+            )}
             {t.open && (
               <Btn kind="ghost sm" disabled={!free} busy={busy === `task-${t.id}`} onClick={() => onEnd(t)}>
                 End task
@@ -582,12 +587,12 @@ export function PodRecorder({ s, busy, free, onRecord, prompt, grid = null }) {
  * "Needs you now": up to three things to act on, from needsNow() in format.js, each with the control
  * that does it. The full to-do list (with overdue teams, from the server) is one click away.
  */
-export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onAssign, onSelect, onFullList, compact = false }) {
+export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onAssign, onSelect, onFullList, onContact, compact = false }) {
   const bySector = Object.fromEntries(data.sectors.map((s) => [s.sector, s]));
   // In the console layout Review and Where to search next sit right under this card, and in the guided
   // view the Mission Brief says the next step, so it keeps only what they do not show: teams back
   // waiting for a result and leads with no team.
-  const items = compact ? all.filter((it) => it.kind === 'result' || it.kind === 'lead') : all;
+  const items = compact ? all.filter((it) => it.kind === 'result' || it.kind === 'lead' || it.kind === 'contact') : all;
   return (
     <section className={`card needs${compact ? ' compact' : ''}`} id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
       <header>
@@ -610,7 +615,20 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
         ) : (
           <ol className="needs-list">
             {items.map((it) => (
-              <li key={it.key} className={`needs-item${it.kind === 'result' ? ' warn' : ''}`}>
+              <li key={it.key} className={`needs-item${it.kind === 'result' || it.kind === 'contact' ? ' warn' : ''}`}>
+                {it.kind === 'contact' && (
+                  <div className="needs-line">
+                    <span className="bang" aria-hidden="true">
+                      !
+                    </span>
+                    <span className="grow">
+                      No contact with <b>{it.who}</b> for {it.minutes} min <IssueLink k={it.issueKey} /> <span className="muted">· check-in every {it.every} min</span>
+                    </span>
+                    <Btn busy={busy === `contact-${it.ref}`} disabled={!free} onClick={() => onContact(it.ref)} title="Radio the team first. This logs that you heard from them and starts their check-in clock again.">
+                      Heard from them
+                    </Btn>
+                  </div>
+                )}
                 {it.kind === 'result' && (
                   <>
                     <div className="needs-line">

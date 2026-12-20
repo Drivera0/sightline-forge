@@ -10,7 +10,7 @@ import { install } from "./helpers/fake-forge.js";
 import * as mission from "../src/backend/mission.js";
 import { handleFieldComment } from "../src/backend/fieldcomment.js";
 import { availableSearchers } from "../src/backend/twg.js";
-import { keepSkipped } from "../ui/src/format.js";
+import { keepSkipped, needsNow } from "../ui/src/format.js";
 import { teamPodIn } from "../src/lib/searchmap.js";
 
 console.error = () => {};
@@ -666,4 +666,47 @@ test("briefing notes reach the assignment, the radio briefing, the task and the 
   assert.equal(m.events?.filter?.((e) => /Team briefing notes changed/.test(e.what)).length ?? 2, 2);
   await mission.markFound(P, { sector: "B2" }, "u1");
   await assert.rejects(mission.setBriefing(P, "u1", { subject: "x" }), /has been found/);
+});
+
+test("a team out that is not heard from within the check-in interval is raised, and a logged check-in restarts its clock", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  const t = await mission.createTask(P, { kind: "route", what: "Creek trail" }, "u1");
+  let m = await mission.getMission(P);
+  assert.equal(m.checkInMin, 30);
+  const sent = Date.parse(m.sectors.find((x) => x.sector === "B2").assignment.contactAt);
+  assert.deepEqual(needsNow(m, 9, sent + 29 * 60000).filter((i) => i.kind === "contact"), []);
+  const late = needsNow(m, 9, sent + 31 * 60000).filter((i) => i.kind === "contact");
+  assert.deepEqual(late.map((i) => [i.ref, i.minutes]), [["B2", 31], [t.id, 31]]);
+  assert.equal(late[0].key, needsNow(m, 1, sent + 31 * 60000)[0].key, "a missed check-in comes first");
+  // The manager shortens the interval: both are now late at 11 minutes.
+  await assert.rejects(mission.setBriefing(P, "u1", { checkInMin: 5 }), /from 10 to 240/);
+  await mission.setBriefing(P, "u1", { checkInMin: 10 });
+  m = await mission.getMission(P);
+  assert.equal(m.checkInMin, 10);
+  assert.equal(needsNow(m, 9, sent + 11 * 60000).filter((i) => i.kind === "contact").length, 2);
+  // Logging a check-in restarts that team's clock only, and leaves a comment on its issue.
+  const before = site.issues.get(a.issueKey).comments.length;
+  await mission.recordContact(P, "b2", "u1");
+  await mission.recordContact(P, t.id, "u1");
+  assert.equal(site.issues.get(a.issueKey).comments.length, before + 1);
+  assert.match(JSON.stringify(site.issues.get(t.issueKey).comments.at(-1)), /logged a check-in/);
+  m = await mission.getMission(P);
+  const again = Date.parse(m.sectors.find((x) => x.sector === "B2").assignment.contactAt);
+  assert.ok(again >= sent);
+  assert.deepEqual(needsNow(m, 9, again + 9 * 60000).filter((i) => i.kind === "contact"), []);
+  await assert.rejects(mission.recordContact(P, "T-99", "u1"), /no task T-99/);
+  await mission.closeTask(P, t.id, "Nothing seen", "u1");
+  await assert.rejects(mission.recordContact(P, t.id, "u1"), /has ended/);
+  await assert.rejects(mission.recordContact(P, "C3", "u1"), /No team is out|not a sector|no team/i);
+  // The agent's to-do list raises it too, ahead of everything else.
+  const realNow = Date.now;
+  Date.now = () => again + 12 * 60000;
+  try {
+    const steps = (await mission.nextSteps(P)).steps;
+    assert.match(steps.find((x) => x.sector === "B2").what, /No contact with the team in B2 for 12 min \(check-in every 10 min\)/);
+  } finally {
+    Date.now = realNow;
+  }
 });

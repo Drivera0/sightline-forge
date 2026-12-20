@@ -757,7 +757,11 @@ export default function App() {
       toast(mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
     }
   };
-  const openBrief = () => setBriefDlg({ subject: data.briefing?.subject ?? '', hazards: data.briefing?.hazards ?? '', radio: data.briefing?.radio ?? '' });
+  const openBrief = () => setBriefDlg({ subject: data.briefing?.subject ?? '', hazards: data.briefing?.hazards ?? '', radio: data.briefing?.radio ?? '', checkInMin: String(data.checkInMin ?? 30) });
+  const logContact = async (ref) => {
+    const r = await run(`contact-${ref}`, () => call('recordContact', { ref }), false);
+    if (r) toast(`Check-in logged for ${/^T-/.test(ref) ? `task ${ref}` : `the team in ${ref}`}. Their clock starts again.`);
+  };
   const saveBrief = async () => {
     const r = await run('brief', () => call('setBriefing', briefDlg), false);
     if (r) {
@@ -926,7 +930,7 @@ export default function App() {
   const leads = detections.filter((d) => d.decision === 'confirmed');
 
   const teamsOutCount = data.sectors.filter((s) => s.assignment && s.assignment.status !== 'searched' && s.assignment.status !== 'recalled').length;
-  const queue = needsNow(data);
+  const queue = needsNow(data, 3, Date.now()); // re-read on every render; the mission clock re-renders the page each 30 s
   const score = training && data.scorecard ? data.scorecard : null;
   const insights = insightsTab ?? (score ? 'score' : 'agent');
   const busyMenu = ['handover', 'aar', 'reset'].includes(busy);
@@ -1269,6 +1273,14 @@ export default function App() {
                 {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
                   <>
                     <TeamNamer key={`team-${sel.sector}-${sel.assignment.issueKey}`} s={sel} free={free} busy={busy} onSave={saveTeam} onAdd={addTeam} onRemove={removeTeam} />
+                    {!sel.assignment.returned && sel.assignment.contactAt && (
+                      <p className="hint contact-line">
+                        Last heard from {Math.max(0, Math.floor((Date.now() - Date.parse(sel.assignment.contactAt)) / 60000))} min ago · check-in every {data.checkInMin ?? 30} min{' '}
+                        <button type="button" className="linklike" disabled={!free} onClick={() => logContact(sel.sector)} title="Log that you heard from this team. Its check-in clock starts again.">
+                          Log a check-in
+                        </button>
+                      </p>
+                    )}
                     <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
                     <button type="button" className="linklike" disabled={!free} onClick={() => setRecallDlg({ sector: sel.sector, issueKey: sel.assignment.issueKey, reason: '' })} title="Call this team back before it finished. No search result is recorded.">
                       Recall this team…
@@ -1349,11 +1361,12 @@ export default function App() {
               </div>
             </section>
           )}
-          {data.tasks?.length > 0 && <TaskList tasks={data.tasks} free={free} busy={busy} onEnd={(t) => setTaskDlg({ end: t.id, what: t.what, result: '' })} />}
+          {data.tasks?.length > 0 && <TaskList tasks={data.tasks} free={free} busy={busy} onEnd={(t) => setTaskDlg({ end: t.id, what: t.what, result: '' })} onContact={found ? undefined : logContact} />}
           {!found && has('needs-now') && (
             <NeedsNow
               data={data}
               items={queue}
+              onContact={logContact}
               busy={busy}
               free={free}
               onRecord={recordPod}
@@ -1747,6 +1760,10 @@ export default function App() {
           <label>
             Radio channel and check-in
             <textarea rows={1} maxLength={80} value={briefDlg.radio} onChange={(e) => setBriefDlg({ ...briefDlg, radio: e.target.value })} placeholder="Channel 4, check in every 30 min" />
+          </label>
+          <label>
+            Minutes a team may go without a check-in before this page raises it
+            <input type="text" inputMode="numeric" value={briefDlg.checkInMin} onChange={(e) => setBriefDlg({ ...briefDlg, checkInMin: e.target.value })} style={{ display: 'block', width: 90, marginTop: 4 }} />
           </label>
           <footer>
             <Btn kind="ghost" onClick={() => setBriefDlg(null)}>

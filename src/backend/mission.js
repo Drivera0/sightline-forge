@@ -883,13 +883,15 @@ export async function getMission(projectKey, { release = true } = {}) {
     startedAt: mission.startedAt,
     // What every team is told before it leaves: the subject's description, hazards, radio channel.
     briefing: briefingOf(mission),
+    // Minutes a team may go unheard before the page raises it.
+    checkInMin: checkInMinOf(mission),
     // Set once someone marks the person found; null while the search is still on.
     found: s.found,
     // Who is in charge of a real mission, and the open suspension ({ at, by, reason }) or null.
     lead: leadOf(mission),
     suspended: mission.found ? null : suspendedOf(mission),
     // Route and containment tasks: tracked beside the sector searches; they never change the map.
-    tasks: (mission.tasks ?? []).map((t) => ({ id: t.id, kind: t.kind, kindLabel: TASK_KINDS[t.kind], what: t.what, team: t.team ?? null, issueKey: t.issueKey, open: !t.closedAt, createdAt: t.createdAt, closedAt: t.closedAt ?? null, result: t.result ?? null })),
+    tasks: (mission.tasks ?? []).map((t) => ({ id: t.id, kind: t.kind, kindLabel: TASK_KINDS[t.kind], what: t.what, team: t.team ?? null, issueKey: t.issueKey, open: !t.closedAt, createdAt: t.createdAt, closedAt: t.closedAt ?? null, result: t.result ?? null, ...(t.closedAt ? {} : { contactAt: contactAtOf(t) }) })),
     // Confirmed sightings and credible leads: those no team has searched since they were confirmed
     // (the same rule that puts a sector first), and those whose sector a team has searched since.
     leads: (() => {
@@ -915,7 +917,7 @@ export async function getMission(projectKey, { release = true } = {}) {
       ...(isSegmentLayout(map.sectorsPerSide) ? { areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide, sec) } : {}),
       poa: poa[sec],
       coverage: coverage[sec],
-      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), ...(assignments[sec].status === 'searched' && assignments[sec].track ? { track: { lengthM: assignments[sec].track.lengthM, sweepWidthM: assignments[sec].track.sweepWidthM, touchedShare: assignments[sec].track.touchedShare } } : {}), ...(assignments[sec].team ? { team: { name: assignments[sec].team.name, type: assignments[sec].team.type ?? null, label: teamLabel(assignments[sec].team), others: (assignments[sec].team.others ?? []).map((o) => ({ name: o.name, type: o.type ?? null })) } } : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
+      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), ...(assignments[sec].status === 'searched' && assignments[sec].track ? { track: { lengthM: assignments[sec].track.lengthM, sweepWidthM: assignments[sec].track.sweepWidthM, touchedShare: assignments[sec].track.touchedShare } } : {}), ...(assignments[sec].team ? { team: { name: assignments[sec].team.name, type: assignments[sec].team.type ?? null, label: teamLabel(assignments[sec].team), others: (assignments[sec].team.others ?? []).map((o) => ({ name: o.name, type: o.type ?? null })) } } : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt, ...(isTeamOut(assignments[sec]) && !assignments[sec].returnedAt ? { contactAt: contactAtOf(assignments[sec]) } : {}) } : null,
     })),
     detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
@@ -1767,6 +1769,9 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
 }
 
 /** The lines a team needs before it leaves: who it is looking for, the hazards, the radio channel. */
+/** Minutes a team may go without radio contact before the page raises it. The manager can change it. */
+export const CHECK_IN = { min: 10, max: 240, def: 30 };
+export const checkInMinOf = (mission) => (Number.isFinite(mission?.checkInMin) ? mission.checkInMin : CHECK_IN.def);
 export const BRIEFING_FIELDS = { subject: ['subject description', 500], hazards: ['hazards', 300], radio: ['radio channel', 80] };
 const briefingOf = (mission) => {
   const b = mission?.briefing;
@@ -1796,18 +1801,72 @@ export async function setBriefing(projectKey, accountId, input, via) {
     if (text.length > max) throw new Error(`Keep the ${label} to ${max} characters or fewer (it is ${text.length}).`);
     next[key] = text;
   }
+  let every = null;
+  if (input?.checkInMin != null && String(input.checkInMin).trim() !== '') {
+    every = Number(input.checkInMin);
+    if (!Number.isInteger(every) || every < CHECK_IN.min || every > CHECK_IN.max) throw new Error(`The check-in interval must be a whole number of minutes from ${CHECK_IN.min} to ${CHECK_IN.max}.`);
+  }
   const at = new Date().toISOString();
   let changed = [];
   const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
     if (latest.found) throw new Error('The person has been found; no more teams are briefed.');
     const was = latest.briefing ?? {};
     changed = Object.keys(BRIEFING_FIELDS).filter((k) => (was[k] ?? '') !== next[k]);
-    if (!changed.length) throw new Error('The briefing notes already say that. Nothing was changed.');
-    const entry = { at, by: accountId, via: via ?? null, fields: changed.map((k) => (next[k] ? k : `${k} removed`)) };
-    return { mission: { ...latest, briefing: { ...next, setBy: accountId, setAt: at }, briefingLog: [...(latest.briefingLog ?? []), entry].slice(-20) } };
+    const everyChanged = every != null && every !== checkInMinOf(latest);
+    if (!changed.length && !everyChanged) throw new Error('The briefing notes already say that. Nothing was changed.');
+    const entry = { at, by: accountId, via: via ?? null, fields: [...changed.map((k) => (next[k] ? k : `${k} removed`)), ...(everyChanged ? [`check-in every ${every} min`] : [])] };
+    return { mission: { ...latest, ...(everyChanged ? { checkInMin: every } : {}), briefing: { ...next, setBy: accountId, setAt: at }, briefingLog: [...(latest.briefingLog ?? []), entry].slice(-20) } };
   });
   if (!r.current) throw new Error('This mission ended while the briefing notes were being changed. Nothing was changed.');
   return { set: true, at, changed, briefing: briefingOf({ briefing: { ...next, setAt: at } }) };
+}
+
+/** When a team out was last heard from: its last logged check-in, else when it was sent. */
+const contactAtOf = (rec) => rec.contactAt ?? rec.createdAt;
+
+/**
+ * Logs that a team out was heard from (a radio check-in): a sector's team by sector name or
+ * assignment issue, a route or containment task by its number. It restarts that team's check-in
+ * clock and leaves a comment on its issue. It records no search result.
+ */
+export async function recordContact(projectKey, ref, accountId, via) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  const given = String(ref ?? '').trim().toUpperCase();
+  const at = new Date().toISOString();
+  const comment = (issueKey) =>
+    jira
+      .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(` logged a check-in with this team${viaPhrase(via) ?? ''}. Its check-in clock starts again.`))])
+      .catch(softJira('check-in comment'));
+  const task = /^T-\d+$/.test(given) ? (mission.tasks ?? []).find((t) => t.id === given) : null;
+  if (/^T-\d+$/.test(given)) {
+    if (!task) throw new Error(`There is no task ${given} on this mission.`);
+    if (task.closedAt) throw new Error(`Task ${given} has ended, so there is no team to check in with.`);
+    const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
+      const i = (latest.tasks ?? []).findIndex((t) => t.id === given && !t.closedAt);
+      if (i < 0) return { skip: true };
+      const tasks = [...latest.tasks];
+      tasks[i] = { ...tasks[i], contactAt: at, contactBy: accountId ?? null };
+      return { mission: { ...latest, tasks } };
+    });
+    if (!r.current) throw new Error(NO_MISSION);
+    if (r.skip) throw new Error(`Task ${given} has ended, so there is no team to check in with.`);
+    await comment(task.issueKey);
+    return { logged: true, at, task: given, issueKey: task.issueKey };
+  }
+  const { issueKey, sector } = await resolveAssignment(projectKey, ref);
+  const w = await inMission(projectKey, missionIdOf(mission), async () => {
+    const latest = await kvs.get(asgKey(projectKey, sector));
+    if (!isTeamOut(latest) || latest.issueKey !== issueKey) return { skip: true };
+    if (latest.returnedAt) return { refuse: `The team for sector ${sector} is back. Record how thoroughly they searched instead.` };
+    await kvs.set(asgKey(projectKey, sector), { ...latest, contactAt: at, contactBy: accountId ?? null });
+    return {};
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  if (w.skip) throw new Error(`No team is out on sector ${sector} any more. Refresh to see what was recorded.`);
+  if (w.refuse) throw new Error(w.refuse);
+  await comment(issueKey);
+  return { logged: true, at, sector, issueKey };
 }
 
 export async function setTravelBasis(projectKey, accountId, input) {
@@ -3502,14 +3561,19 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   const h = Number(overdueHoursIn);
   const overdueHours = Number.isFinite(h) && h > 0 && h <= 48 ? h : 3;
   const now = Date.now();
+  const every = checkInMinOf(s.mission);
   const steps = [];
   for (const [sec, a] of Object.entries(s.assignments)) {
     if (!isTeamOut(a)) continue;
     const hours = (now - Date.parse(a.createdAt)) / 3600e3;
+    const quiet = Math.floor((now - Date.parse(contactAtOf(a))) / 60e3);
+    if (!a.returnedAt && !s.found && quiet >= every) steps.unshift({ priority: 1, what: `No contact with the team in ${sec} for ${quiet} min (check-in every ${every} min). Radio them now, then log the check-in on the mission page.`, sector: sec, issueKey: a.issueKey, action: 'brief-team' });
     if (a.returnedAt) steps.push({ priority: 1, what: `Team for ${sec} is back (${a.issueKey}). Record how thoroughly they searched.`, sector: sec, issueKey: a.issueKey, action: 'record-search-result' });
     else if (hours >= overdueHours) steps.push({ priority: 2, what: `Team for ${sec} has been out ${hours.toFixed(1)} h, longer than ${overdueHours} h. Check in by radio.`, sector: sec, issueKey: a.issueKey, action: 'brief-team' });
   }
   for (const t of openTasksOf(s.mission)) {
+    const quiet = Math.floor((now - Date.parse(contactAtOf(t))) / 60e3);
+    if (!s.found && quiet >= every) steps.unshift({ priority: 1, what: `No contact with the team on task ${t.id} (${t.what}) for ${quiet} min (check-in every ${every} min). Radio them now, then log the check-in on the mission page.`, task: t.id, issueKey: t.issueKey, action: 'end-task' });
     const hours = (now - Date.parse(t.createdAt)) / 3600e3;
     if (hours >= overdueHours) steps.push({ priority: 2, what: `${TASK_KINDS[t.kind] ?? 'Other'} task ${t.id} (${t.what}) has been open ${hours.toFixed(1)} h, longer than ${overdueHours} h. Check in by radio, and end the task when the team is back.`, task: t.id, issueKey: t.issueKey, action: 'end-task' });
   }

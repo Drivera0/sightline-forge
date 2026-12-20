@@ -160,12 +160,22 @@ export function statusCounts(data) {
 /**
  * "Needs you now": up to `max` things to act on, most urgent first, from the mission payload alone
  * (the same order as the backend's nextSteps): teams back waiting for their result, sectors with a
- * confirmed lead and no team, items waiting for review, then the next sector to search. Overdue teams
- * need the assignment times, which the payload does not carry; the full to-do list has them.
+ * confirmed lead and no team, items waiting for review, then the next sector to search. First of all
+ * come teams out that have not been heard from within the check-in interval.
  */
-export function needsNow(data, max = 3) {
+export function needsNow(data, max = 3, now = Date.now()) {
   if (!data?.started || data.found) return [];
   const items = [];
+  // Searcher safety first: a team out that has not been heard from within the check-in interval.
+  const every = data.checkInMin ?? 30;
+  const quiet = (at) => (at ? Math.floor((now - Date.parse(at)) / 60000) : 0);
+  for (const s of data.sectors) {
+    const a = s.assignment;
+    if (teamOut(a) && !a.returned && quiet(a.contactAt) >= every) items.push({ kind: 'contact', key: `contact-${s.sector}`, ref: s.sector, who: `the team in ${s.sector}`, issueKey: a.issueKey, minutes: quiet(a.contactAt), every });
+  }
+  for (const t of data.tasks ?? []) {
+    if (t.open && quiet(t.contactAt) >= every) items.push({ kind: 'contact', key: `contact-${t.id}`, ref: t.id, who: `the team on task ${t.id}`, issueKey: t.issueKey, minutes: quiet(t.contactAt), every });
+  }
   for (const s of data.sectors) {
     if (teamOut(s.assignment) && s.assignment.returned) items.push({ kind: 'result', key: `result-${s.sector}`, sector: s.sector, issueKey: s.assignment.issueKey });
   }
