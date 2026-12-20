@@ -1,7 +1,7 @@
 /**
  * Sightline mission control: the Jira project page.
- * The desk: the map is the stage with the timeline under it, and a dock beside it shows one group of
- * panels at a time (Now, Review, Teams, Sectors). Narrower: the map, the dock, then the timeline.
+ * The workspace: a sidebar holds the mission, the views (Map, Inbox, Teams, Sectors, Activity,
+ * Insights) and where the mission stands. One view shows at a time beside it.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -137,6 +137,20 @@ const spotlight = (el) => {
 /** Where each quick start step's control is, then a fallback if that control is not on the page. */
 const QS_FALLBACK = { review: 'review-card', assign: 'next-move', pod: 'map-card', plan: 'next-move', ask: 'todo', found: 'found', report: 'more' };
 
+const NAV_ICONS = {
+  map: 'M1.5 4.2 5.7 2.5l4.6 1.7 4.2-1.7v9.3l-4.2 1.7-4.6-1.7-4.2 1.7zM5.7 2.5v9.3M10.3 4.2v9.3',
+  inbox: 'M2 9.5 3.6 3.2h8.8L14 9.5v3.3H2zM2 9.5h3.6l.8 1.6h3.2l.8-1.6H14',
+  teams: 'M6 7.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8zM1.8 13.2c.3-2.2 2-3.6 4.2-3.6s3.9 1.4 4.2 3.6M10.6 7.2a2.1 2.1 0 1 0 0-4.2M11.9 9.8c1.3.4 2.1 1.5 2.3 3.2',
+  sectors: 'M2.5 2.5h11v11h-11zM2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11',
+  activity: 'M1.5 8.5h3l2-5 3 9 2-4h3',
+  insights: 'M2.5 13.5v-4M6.2 13.5v-8M9.8 13.5v-6M13.5 13.5v-11',
+};
+const NavIcon = ({ k }) => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={NAV_ICONS[k]} />
+  </svg>
+);
+
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
     <rect width="30" height="30" rx="7" fill="var(--brand)" />
@@ -244,10 +258,10 @@ export default function App() {
   const mode = useColorMode();
   const [rootEl, setRootEl] = useState(null);
   const wideBox = useWide(rootEl, WIDE_MIN);
-  const [dockTab, setDockTab] = useState('now'); // which group of panels the dock shows
+  const [dockTab, setDockTab] = useState('map'); // which group of panels the dock shows
   const reportOpen = !!report;
   useEffect(() => {
-    if (reportOpen) setDockTab('now'); // the report form is in the Now group
+    if (reportOpen) setDockTab('map'); // the report form is in the Now group
   }, [reportOpen]);
   useEffect(() => {
     dockShow = (k) => flushSync(() => setDockTab(k));
@@ -1429,7 +1443,7 @@ export default function App() {
               onAssign={assign}
               onSelect={setSelSector}
               onFullList={openTodo}
-              compact={wide || brief}
+              compact={brief}
             />
           )}
     </>
@@ -1527,16 +1541,10 @@ export default function App() {
       {nextPart}
     </>
   );
-  const dockTabs = [
-    { key: 'now', label: 'Now', n: found ? 0 : queue.length, body: <>{reportPart}{needsPart}{nextPart}</> },
-    { key: 'review', label: 'Review', n: queueIds.length, body: reviewPart },
-    { key: 'teams', label: 'Teams', n: teamsOutCount, body: <>{teamsCard}{tasksCard}</> },
-    { key: 'sectors', label: 'Sectors', n: 0, body: sectorsMiniCard },
-  ];
   const recordCard = (
         <section className={`card${wide ? ' record-strip' : ''}`} id="mission-record" tabIndex={-1} aria-labelledby="record-h">
           <header>
-            <h2 id="record-h">{wide ? 'Timeline' : 'Mission record'}</h2>
+            <h2 id="record-h">{wide ? 'Activity' : 'Mission record'}</h2>
             <span className="spacer" />
             <Tabs
               id="record"
@@ -1627,11 +1635,47 @@ export default function App() {
           />
         );
 
+  const inboxCount = found ? 0 : queueIds.length + queue.filter((it) => it.kind === 'result' || it.kind === 'contact' || it.kind === 'lead').length;
+  const views = [
+    {
+      key: 'map',
+      label: 'Map',
+      n: 0,
+      body: (
+        <>
+          <div className="view-stage">{mapCard}</div>
+          <aside className="inspector" aria-label="Where to search next">
+            {reportPart}
+            {nextPart}
+          </aside>
+        </>
+      ),
+    },
+    {
+      key: 'inbox',
+      label: 'Inbox',
+      n: inboxCount,
+      hot: true,
+      body: (
+        <>
+          <div className="inbox-col">{needsPart}</div>
+          <div className="inbox-detail">{reviewPart}</div>
+        </>
+      ),
+    },
+    { key: 'teams', label: 'Teams', n: teamsOutCount, body: <>{teamsCard}{tasksCard}</> },
+    { key: 'sectors', label: data.map?.segments ? 'Segments' : 'Sectors', n: 0, body: sectorsMiniCard },
+    { key: 'activity', label: 'Activity', n: 0, body: recordCard },
+    { key: 'insights', label: 'Insights', n: 0, body: insightsCard },
+  ];
+  const viewNow = views.find((v) => v.key === dockTab) ?? views[0];
+
   return (
-    <div className={`page${wideBox ? ' wide' : ''}${focusing ? ' focusing' : ''}`} ref={setRootEl} onClickCapture={onReveal} onFocusCapture={onReveal}>
-      {/* The mission bar: who and what, the figures, and where the mission stands, as one unit. */}
-      <div className="mission-bar">
-      <header className="topbar">
+    <div className={`page ws${wideBox ? ' wide' : ''}${focusing ? ' focusing' : ''}`} ref={setRootEl} onClickCapture={onReveal} onFocusCapture={onReveal}>
+      {/* The workspace: a sidebar with the mission, the views and where it stands; one view at a time beside it. */}
+      <div className="shell">
+        <aside className="side" aria-label="Mission">
+          <div className="side-head">
         <div className="brand">
           <Logo />
           <div className="brand-text">
@@ -1652,32 +1696,27 @@ export default function App() {
             </div>
           </div>
         </div>
-        <span className="spacer" />
-        {/* Three controls: report (secondary), More, and the outcome on the right. */}
-        <div className="actions">
-          {qs.active && (
-            <Btn
-              kind="ghost view-toggle"
-              aria-pressed={!brief}
-              onClick={toggleConsole}
-              title={brief ? 'Show every panel at once. The choice is kept in this browser.' : 'Back to the guided view: the map first, panels as you need them.'}
-            >
-              {brief ? 'Full console' : 'Guided view'}
-            </Btn>
+          </div>
+          {!brief && (
+            <nav className="side-nav" aria-label="Views">
+              {views.map((v) => (
+                <button key={v.key} type="button" id={`view-tab-${v.key}`} aria-current={dockTab === v.key ? 'page' : undefined} onClick={() => setDockTab(v.key)}>
+                  <NavIcon k={v.key} />
+                  <span>{v.label}</span>
+                  {v.n > 0 && <span className={`nav-n${v.hot ? ' hot' : ''}`}>{v.n}</span>}
+                </button>
+              ))}
+            </nav>
           )}
-          {!found && (
-            <Btn aria-pressed={!!report} onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>
-              {report ? 'Cancel report' : 'Report a sighting or clue'}
-            </Btn>
-          )}
-          <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
-          {!found && (
-            <Btn kind="found-quiet" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
-              Mark person found
-            </Btn>
-          )}
-        </div>
-      </header>
+          <section className="side-sec" aria-label="Mission status">
+            <h3 className="side-h">Status</h3>
+            <StatusSentence data={data} onJump={onJump} free={peopleFree} />
+          </section>
+          <section className="side-sec" aria-label="Progress">
+            <h3 className="side-h">Progress</h3>
+            <StageTrack data={data} training={training} onJump={onJump} />
+          </section>
+          <div className="side-brief">
       {!found && data.period?.n > 1 && (
         <p className="brief-line">
           <span>
@@ -1724,10 +1763,37 @@ export default function App() {
             </p>
           )
         ))}
-      <StatusSentence data={data} onJump={onJump} free={peopleFree} />
-      <StageTrack data={data} training={training} onJump={onJump} />
-      </div>
-
+          </div>
+        </aside>
+        <div className="main">
+          <header className="topbar">
+            <h2 className="view-title">{brief ? 'Guided view' : viewNow.label}</h2>
+            <span className="spacer" />
+        <div className="actions">
+          {qs.active && (
+            <Btn
+              kind="ghost view-toggle"
+              aria-pressed={!brief}
+              onClick={toggleConsole}
+              title={brief ? 'Show every panel at once. The choice is kept in this browser.' : 'Back to the guided view: the map first, panels as you need them.'}
+            >
+              {brief ? 'Full console' : 'Guided view'}
+            </Btn>
+          )}
+          {!found && (
+            <Btn aria-pressed={!!report} onClick={() => setReport(report ? null : { kind: 'sighting', lat: '', lon: '', note: '' })}>
+              {report ? 'Cancel report' : 'Report a sighting or clue'}
+            </Btn>
+          )}
+          <Menu id="more-menu" label="More" open={moreOpen} setOpen={setMoreOpen} items={moreItems} busy={busyMenu} />
+          {!found && (
+            <Btn kind="found-quiet" data-qs="found" busy={busy === 'found'} disabled={!free} onClick={openFound}>
+              Mark person found
+            </Btn>
+          )}
+        </div>
+          </header>
+          <div className="main-body">
       <Toasts items={toasts} dismiss={dismiss} />
 
       {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount + (data.tasks ?? []).filter((t) => t.open).length} onRecall={recallTeams} training={training} onClose={() => setConfirmEnd(true)} canClose={free} />}
@@ -1752,7 +1818,7 @@ export default function App() {
           </Btn>
         </div>
       )}
-      <OutcomeStrip outcome={data.outcome} found={!!found} />
+      {(brief || dockTab === 'map' || dockTab === 'insights') && <OutcomeStrip outcome={data.outcome} found={!!found} />}
       {sweeping && !found && sweepStalled && (
         <div className="sweep" role="alert">
           <div className="grow">
@@ -1810,46 +1876,20 @@ export default function App() {
           </p>
         </>
       ) : (
-        <>
-          {/* The desk: the map is the stage, and the dock beside it shows one group of panels at a time. */}
-          <div className="desk">
-            <div className="desk-stage stack">
-              {mapCard}
-              {recordCard}
-            </div>
-            <aside className="dock" aria-label="Mission panels">
-              <div className="dock-tabs">
-                <Tabs
-                  id="dock"
-                  label="Mission panels"
-                  value={dockTab}
-                  onChange={setDockTab}
-                  tabs={dockTabs.map((t) => ({
-                    key: t.key,
-                    label: (
-                      <>
-                        {t.label}
-                        {t.n > 0 && <span className="dock-n">{t.n}</span>}
-                      </>
-                    ),
-                  }))}
-                />
-              </div>
-              {dockTabs.map((t) => (
-                <div key={t.key} role="tabpanel" id={`dock-panel-${t.key}`} aria-labelledby={`dock-tab-${t.key}`} data-dock={t.key} hidden={dockTab !== t.key} className="dock-panel stack rail">
-                  {t.body}
-                </div>
-              ))}
-            </aside>
+        views.map((v) => (
+          <div key={v.key} role="region" id={`view-${v.key}`} aria-labelledby={`view-tab-${v.key}`} data-dock={v.key} hidden={dockTab !== v.key} className={`view view-${v.key}`}>
+            {v.body}
           </div>
-          {insightsCard}
-        </>
+        ))
       )}
-
       <div className="footer-row">
         <span>Sightline reports how thoroughly each sector was searched (POD). It never declares an area empty.</span>
         <span className="spacer" />
         {data.simulatedPath && <span>Training data: real aerial test photos on a simulated flight path. No real person is missing.</span>}
+      </div>
+
+          </div>
+        </div>
       </div>
 
       {periodDlg && (

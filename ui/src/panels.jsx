@@ -594,7 +594,7 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
   // waiting for a result and leads with no team.
   const items = compact ? all.filter((it) => it.kind === 'result' || it.kind === 'lead' || it.kind === 'contact') : all;
   return (
-    <section className={`card needs${compact ? ' compact' : ''}`} id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
+    <section className={`card inbox${compact ? ' compact' : ''}`} id="needs-now" tabIndex={-1} aria-labelledby="needs-h">
       <header>
         <h2 id="needs-h">Needs you now</h2>
         {items.length > 0 && <span className="count-pill">{items.length}</span>}
@@ -613,68 +613,81 @@ export function NeedsNow({ data, items: all, busy, free, onRecord, onReview, onA
             <div className="empty">Nothing is waiting on you right now.</div>
           )
         ) : (
-          <ol className="needs-list">
+          <ol className="inbox-list">
             {items.map((it) => (
-              <li key={it.key} className={`needs-item${it.kind === 'result' || it.kind === 'contact' ? ' warn' : ''}`}>
+              <li key={it.key} className={`inbox-row k-${it.kind}`}>
+                <span className="inbox-ico" aria-hidden="true" />
                 {it.kind === 'contact' && (
-                  <div className="needs-line">
-                    <span className="bang" aria-hidden="true">
-                      !
-                    </span>
-                    <span className="grow">
-                      No contact with <b>{it.who}</b> for {it.minutes} min <IssueLink k={it.issueKey} /> <span className="muted">· check-in every {it.every} min</span>
-                    </span>
+                  <>
+                    <div className="inbox-main">
+                      <div className="inbox-title">
+                        No contact with <b>{it.who}</b> for {it.minutes} min
+                      </div>
+                      <div className="inbox-meta">
+                        Check-in every {it.every} min <IssueLink k={it.issueKey} />
+                      </div>
+                    </div>
                     <Btn busy={busy === `contact-${it.ref}`} disabled={!free} onClick={() => onContact(it.ref)} title="Radio the team first. This logs that you heard from them and starts their check-in clock again.">
                       Heard from them
                     </Btn>
-                  </div>
+                  </>
                 )}
                 {it.kind === 'result' && (
                   <>
-                    <div className="needs-line">
-                      <span className="bang" aria-hidden="true">
-                        !
-                      </span>
-                      <span>
-                        Team for <b>{it.sector}</b> is back <IssueLink k={it.issueKey} />: how thoroughly did they search?
-                      </span>
+                    <div className="inbox-main">
+                      <div className="inbox-title">
+                        Team for <b>{it.sector}</b> is back
+                      </div>
+                      <div className="inbox-meta">
+                        How thoroughly did they search? <IssueLink k={it.issueKey} />
+                      </div>
                     </div>
-                    <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="How thorough:" grid={data.map.grid} />
+                    <div className="inbox-extra">
+                      <PodRecorder s={bySector[it.sector]} busy={busy} free={free} onRecord={onRecord} prompt="How thorough:" grid={data.map.grid} />
+                    </div>
                   </>
                 )}
                 {it.kind === 'lead' && (
-                  <div className="needs-line">
-                    <span className="grow">
-                      Confirmed lead in <b>{it.sector}</b>, no team sent <span className="muted">· {pct(it.poa)} chance here</span>
-                    </span>
+                  <>
+                    <div className="inbox-main">
+                      <div className="inbox-title">
+                        Confirmed lead in <b>{it.sector}</b>, no team sent
+                      </div>
+                      <div className="inbox-meta">{pct(it.poa)} chance here</div>
+                    </div>
                     <Btn busy={busy === `assign-${it.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => onAssign(it.sector)}>
                       Assign
                     </Btn>
-                  </div>
+                  </>
                 )}
                 {it.kind === 'review' && (
-                  <div className="needs-line">
-                    <span className="grow">
-                      <b>{it.count}</b> waiting for review
-                    </span>
+                  <>
+                    <div className="inbox-main">
+                      <div className="inbox-title">
+                        <b>{it.count}</b> waiting for review
+                      </div>
+                      <div className="inbox-meta">Answer Person, Not a person or Unsure</div>
+                    </div>
                     <Btn onClick={onReview}>Review</Btn>
-                  </div>
+                  </>
                 )}
                 {it.kind === 'assign' && (
-                  <div className="needs-line">
-                    <span className="grow">
-                      Next:{' '}
-                      <button type="button" className="linklike" onClick={() => onSelect(it.sector)} title={`Show ${it.sector} on the map`}>
-                        <b>{it.sector}</b>
-                      </button>{' '}
-                      <span className="muted" title={`${pct(it.poa)} chance the person is here; a team would find them with ${pct(it.pos)} probability`}>
-                        · {pct(it.poa)} here · {pct(it.pos)} find
-                      </span>
-                    </span>
+                  <>
+                    <div className="inbox-main">
+                      <div className="inbox-title">
+                        Send a team to{' '}
+                        <button type="button" className="linklike" onClick={() => onSelect(it.sector)} title={`Show ${it.sector} on the map`}>
+                          <b>{it.sector}</b>
+                        </button>
+                      </div>
+                      <div className="inbox-meta" title={`${pct(it.poa)} chance the person is here; a team would find them with ${pct(it.pos)} probability`}>
+                        {pct(it.poa)} here · {pct(it.pos)} find
+                      </div>
+                    </div>
                     <Btn busy={busy === `assign-${it.sector}`} disabled={!free || !!data.suspended} title={data.suspended ? 'The search is suspended. Resume it to send a team.' : undefined} onClick={() => onAssign(it.sector)}>
                       Assign
                     </Btn>
-                  </div>
+                  </>
                 )}
               </li>
             ))}
@@ -756,32 +769,49 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         {top.confirmedSighting && <span className="badge lead">Confirmed lead here</span>}
       </header>
       {note}
-      <div className="body move swap-in" key={top.sector} onMouseEnter={() => onHover(top.sector)} onMouseLeave={() => onHover(null)}>
-        <div className="lead-line">
-          <span className="big">Sector {top.sector}</span>
-          <button className="linklike" onClick={() => onSelect(top.sector)}>
-            Show on map
-          </button>
-        </div>
-        <div className="trio">
-          <div>
-            <div className="k">Chance person is here</div>
-            <div className="v">
-              <Num value={top.poa} format={pct} />
-            </div>
+      <div className="body move" key={top.sector}>
+        <div className="rank" role="table" aria-label="Sectors ranked by the chance a team finds the person">
+          <div className="rank-head" role="row">
+            <span role="columnheader">Sector</span>
+            <span role="columnheader" title="Chance the person is here">Chance here</span>
+            <span role="columnheader" title="How thoroughly it has been searched so far">Searched</span>
+            <span role="columnheader" title="Chance a team finds them">Team finds</span>
+            <span role="columnheader">
+              <span className="sr">Action</span>
+            </span>
           </div>
-          <div>
-            <div className="k">Searched so far</div>
-            <div className="v">
-              <Num value={top.coverage} format={pct} />
+          {[top, ...rest].map((r, i) => (
+            <div key={r.sector} role="row" className={`rank-row${i === 0 ? ' first' : ''}`} onMouseEnter={() => onHover(r.sector)} onMouseLeave={() => onHover(null)}>
+              <span role="cell" className="rank-sector">
+                <span className="rank-n" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <button type="button" className="rank-name" onClick={() => onSelect(r.sector)} title={`Show ${r.sector} on the map`}>
+                  <span className="sr">Sector </span>
+                  {r.sector}
+                </button>
+              </span>
+              <span role="cell" className="rank-num">
+                {i === 0 ? <Num value={r.poa} format={pct} /> : pct(r.poa)}
+                <i className="rank-bar" aria-hidden="true">
+                  <i style={{ width: `${Math.round((r.poa / Math.max(top.poa, ...rest.map((x) => x.poa), 0.0001)) * 100)}%` }} />
+                </i>
+              </span>
+              <span role="cell" className="rank-num">
+                {pct(r.coverage)}
+              </span>
+              <span role="cell" className="rank-num strong">
+                {pct(r.pos)}
+              </span>
+              <span role="cell" className="rank-act">
+                {i > 0 && (
+                  <Btn kind="ghost sm" busy={busy === `assign-${r.sector}`} disabled={!free || !!data.suspended} onClick={() => onAssign(r.sector)} aria-label={`Assign a team to ${r.sector}`}>
+                    Assign
+                  </Btn>
+                )}
+              </span>
             </div>
-          </div>
-          <div>
-            <div className="k">Chance a team finds them</div>
-            <div className="v">
-              <Num value={top.pos} format={pct} />
-            </div>
-          </div>
+          ))}
         </div>
         {!top.confirmedSighting && top.tiedSectors?.length > 1 && (
           <p className="hint tie-line">
@@ -799,36 +829,6 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             {top.tieNote && <p className="hint">{top.tieNote}</p>}
           </Why>
         </div>
-        {rest.length > 0 && (
-        <details className="alt-more">
-          <summary>
-            <span className="grow">
-              Next best: <b>{rest.map((r) => r.sector).join(', ')}</b>
-            </span>
-            <span className="linklike">Show</span>
-          </summary>
-        {altGroups(rest).map((g) =>
-          g.length === 1 ? (
-            <AltRow key={g[0].sector} r={g[0]} busy={busy} free={free} onAssign={onAssign} onHover={onHover} />
-          ) : (
-            <details className="alt-group" key={g[0].sector}>
-              <summary className="alt">
-                <div className="grow">
-                  <b>
-                    {g[0].tiedSectors.length} sectors tied at {pct(g[0].pos)} chance of a find
-                  </b>{' '}
-                  <span className="muted">({g[0].tiedSectors.join(', ')})</span>
-                </div>
-                <span className="linklike">Show {g.length}</span>
-              </summary>
-              {g.map((r) => (
-                <AltRow key={r.sector} r={r} busy={busy} free={free} onAssign={onAssign} onHover={onHover} grouped />
-              ))}
-            </details>
-          ),
-        )}
-        </details>
-        )}
         <div className="folds">
         {who}
         <Disclosure id="plan-teams" label="Plan several teams" open={planOpen} onToggle={() => setPlanOpen((o) => !o)}>
@@ -1603,6 +1603,11 @@ const EVENT_FILTERS = [
   ['other', 'Mission'],
 ];
 
+const feedDay = (at) => {
+  const d = new Date(at);
+  return d.toDateString() === new Date().toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
+};
+
 export function Timeline({ events, bare, compact = false }) {
   const [names, setNames] = useState({});
   const [filter, setFilter] = useState('all');
@@ -1610,73 +1615,53 @@ export function Timeline({ events, bare, compact = false }) {
   useEffect(() => {
     if (ids) userNames(ids.split(',')).then(setNames);
   }, [ids]);
-  const rows = compact ? (filter === 'all' ? events : events.filter((e) => eventKind(e.what) === filter)) : events;
-  const [shown, more] = useFirst(rows, compact ? 6 : 10);
-  if (compact) {
-    return (
-      <div className="frame tl-strip">
-        <div className="frame-tools">
-          <div className="chips" role="group" aria-label="Filter the decision log">
-            {EVENT_FILTERS.map(([k, label]) => (
-              <button key={k} type="button" className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                {label} <span className="chip-n">{k === 'all' ? events.length : events.filter((e) => eventKind(e.what) === k).length}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="body tl-scroll">
-          {rows.length === 0 ? (
-            <div className="empty">{events.length ? 'Nothing of this kind yet.' : 'No decisions yet.'}</div>
-          ) : (
-            <ul className="tl-list">
-              {shown.map((e, i) => (
-                <li key={`${e.at}-${i}`}>
-                  <time className="tl-time" dateTime={e.at} title={`${new Date(e.at).toLocaleString()} (${ago(e.at)})`}>
-                    {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </time>
-                  <span className={`tl-dot k-${eventKind(e.what)}`} aria-hidden="true" />
-                  <span className="tl-what">
-                    {e.what}
-                    <span className="muted"> · {names[e.by] ?? (e.by ? 'Team member' : 'Sightline')}</span>
-                  </span>
-                  <IssueLink k={e.issueKey} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {rows.length > 0 && more}
+  const rows = filter === 'all' ? events : events.filter((e) => eventKind(e.what) === filter);
+  const [shown, more] = useFirst(rows, compact ? 8 : 10);
+  const inner = (
+    <div className="frame feed-frame">
+      <div className="frame-tools">
+        <div className="chips" role="group" aria-label="Filter the decision log">
+          {EVENT_FILTERS.map(([k, label]) => (
+            <button key={k} type="button" className="chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {label} <span className="chip-n">{k === 'all' ? events.length : events.filter((e) => eventKind(e.what) === k).length}</span>
+            </button>
+          ))}
         </div>
       </div>
-    );
-  }
-  return (
-    <Frame bare={bare} title="Decision log" bodyClass="body">
-        {events.length === 0 ? (
-          <div className="empty">No decisions yet.</div>
+      <div className="body">
+        {rows.length === 0 ? (
+          <div className="empty">{events.length ? 'Nothing of this kind yet.' : 'No decisions yet.'}</div>
         ) : (
-          <ul className="timeline">
-            {shown.map((e, i) => {
-              const name = names[e.by] ?? (e.by ? 'Team member' : 'Sightline');
-              return (
-                <li key={i}>
-                  <span className="avatar" style={{ background: e.by ? avatarColor(e.by) : undefined }} aria-hidden="true">
-                    {e.by ? initials(names[e.by]) : 'S'}
-                  </span>
-                  <div>
-                    <div className="what">
-                      <b>{name}</b> · {e.what} <IssueLink k={e.issueKey} />
-                    </div>
-                    <div className="when" title={new Date(e.at).toLocaleString()}>
-                      {ago(e.at)}
-                    </div>
+          <ul className="feed">
+            {shown.map((e, i) => (
+              <React.Fragment key={`${e.at}-${i}`}>
+                {(i === 0 || feedDay(shown[i - 1].at) !== feedDay(e.at)) && <li className="feed-day">{feedDay(e.at)}</li>}
+                <li className={`feed-row k-${eventKind(e.what)}`}>
+                  <span className="feed-ico" aria-hidden="true" />
+                  <div className="feed-main">
+                    <span className="feed-what">{e.what}</span> <IssueLink k={e.issueKey} />
+                    <div className="feed-by">{names[e.by] ?? (e.by ? 'Team member' : 'Sightline')}</div>
                   </div>
+                  <time className="feed-time" dateTime={e.at} title={`${new Date(e.at).toLocaleString()} (${ago(e.at)})`}>
+                    {new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </time>
                 </li>
-              );
-            })}
+              </React.Fragment>
+            ))}
           </ul>
         )}
-        {events.length > 0 && more}
-    </Frame>
+        {rows.length > 0 && more}
+      </div>
+    </div>
+  );
+  if (bare) return inner;
+  return (
+    <section className="card">
+      <header>
+        <h2>Decision log</h2>
+      </header>
+      {inner}
+    </section>
   );
 }
 

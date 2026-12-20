@@ -673,7 +673,7 @@ export default function MapView({
               const d = deltas[s.sector];
               return (
                 <g key={s.sector}>
-                  <rect className="label-back" x={cx - w / 2} y={cy - 30} width={w} height={h} rx="8" />
+                  <rect className="label-back" x={cx - w / 2} y={cy - 30} width={w} height={h} rx="4" />
                   <text x={cx} y={cy - 8} textAnchor="middle" fontSize="18" fontWeight="700">
                     {name}
                   </text>
@@ -708,19 +708,19 @@ export default function MapView({
             const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
             // One compact line, "B2  13%", with the team state under it when there is one. Rough text
             // width in viewBox units: about 0.6 em a character at the font sizes below.
-            const w = Math.max((s.sector.length * 24 + poa.length * 20) * 0.6 + 12, status ? status.length * 17 * 0.6 : 0) + 18;
+            const w = Math.max((s.sector.length * 19 + poa.length * 17) * 0.6 + 10, status ? status.length * 15 * 0.58 : 0) + 16;
             const x0 = b.x * 1000 + 14;
             return (
               <g key={s.sector}>
-                <rect className="label-back" x={b.x * 1000 + 6} y={b.y * 1000 + 8} width={Math.min(w, b.w * 1000 - 12)} height={status ? 64 : 42} rx="8" />
-                <text x={x0} y={b.y * 1000 + 37} fontSize="24" fontWeight="700">
+                <rect className="label-back" x={b.x * 1000 + 6} y={b.y * 1000 + 6} width={Math.min(w, b.w * 1000 - 12)} height={status ? 52 : 30} rx="4" />
+                <text x={x0} y={b.y * 1000 + 28} fontSize="19" fontWeight="600">
                   {s.sector}
-                  <tspan className="label-poa" dx="8" fontSize="20" fontWeight="600">
+                  <tspan className="label-poa" dx="7" fontSize="17" fontWeight="400">
                     {poa}
                   </tspan>
                 </text>
                 {status && (
-                  <text className={`label-status${s.assignment?.returned ? ' back' : ''}`} x={x0} y={b.y * 1000 + 62} fontSize="17" fontWeight="600">
+                  <text className={`label-status${s.assignment?.returned ? ' back' : ''}`} x={x0} y={b.y * 1000 + 48} fontSize="15" fontWeight="500">
                     {status}
                   </text>
                 )}
