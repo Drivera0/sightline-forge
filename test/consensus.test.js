@@ -138,3 +138,11 @@ test("a rest-of-world rating is stored with the mission and shows as the chance 
   assert.ok(Math.abs(onMap - (1 - 9 / 134)) < 1e-6, `chance on the map ${onMap}`);
   void site;
 });
+
+test("only the search manager sets the starting chances", async () => {
+  install("CON");
+  await mission.startLive("CON", ME, GRID_FORM);
+  await assert.rejects(() => mission.setConsensus("CON", "someone-else", { planners: [{ planner: "Ana", scores: flat(5) }] }), /Only the person who started this mission can set the starting chances/);
+  const ok = await mission.setConsensus("CON", ME, { planners: [{ planner: "Ana", scores: flat(5) }] });
+  assert.equal(ok.set, true);
+});

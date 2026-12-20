@@ -696,6 +696,10 @@ test("a team out that is not heard from within the check-in interval is raised, 
   const again = Date.parse(m.sectors.find((x) => x.sector === "B2").assignment.contactAt);
   assert.ok(again >= sent);
   assert.deepEqual(needsNow(m, 9, again + 9 * 60000).filter((i) => i.kind === "contact"), []);
+  // Each check-in is on the record, with its issue.
+  const logLines = m.events.filter((e) => /^Check-in logged with/.test(e.what));
+  assert.ok(logLines.some((e) => /the team in B2/.test(e.what) && e.issueKey === a.issueKey), "the sector check-in is in the decision log");
+  assert.ok(logLines.some((e) => new RegExp(`the team on task ${t.id}`).test(e.what)), "the task check-in is in the decision log");
   await assert.rejects(mission.recordContact(P, "T-99", "u1"), /no task T-99/);
   await mission.closeTask(P, t.id, "Nothing seen", "u1");
   await assert.rejects(mission.recordContact(P, t.id, "u1"), /has ended/);

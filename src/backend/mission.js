@@ -651,6 +651,7 @@ async function snapshot(projectKey, { release = false } = {}) {
       what: x.withdrawn ? `Later last known point at ${x.from.lat.toFixed(5)}, ${x.from.lon.toFixed(5)} withdrawn: ${x.reason}. The planning point is the last known point again${channelNote(x.via)}` : x.recentred === false ? `Last known point recorded at ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}, ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} of the point before: ${x.reason}. The starting chances stay centred on the planning point${channelNote(x.via)}` : `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
       issueKey: null,
     })),
+    ...(mission.contactLog ?? []).map((x) => ({ at: x.at, by: x.by ?? null, what: `${endStop(`Check-in logged with ${x.who}`)}${channelNote(x.via)}`, issueKey: x.issueKey ?? null })),
     ...(mission.notes ?? []).map((n) => ({ at: n.at, by: n.by ?? null, what: `Log entry: ${endStop(n.text)}${channelNote(n.via)}`, issueKey: null })),
     ...(mission.briefingLog ?? []).map((b) => ({
       at: b.at,
@@ -1685,6 +1686,9 @@ export async function setConsensus(projectKey, accountId, input) {
   if (!mission) throw new Error('No mission is running in this project.');
   if (mission.kind !== 'live') throw new Error('The training mission has fixed starting chances. Start a real mission to use a consensus.');
   if (mission.found) throw new Error('The person has been found; the starting chances can no longer change.');
+  // The starting chances move every recommendation, so they are the search manager's call.
+  const refusedConsensus = notInCharge(mission, accountId, 'set the starting chances');
+  if (refusedConsensus) throw refusedConsensus;
   const { planners, shares, outside } = validateConsensus(input, sectorLabels(layoutOf(scenarioOf(mission))));
   const at = new Date().toISOString();
   const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
@@ -1865,6 +1869,8 @@ export async function recordContact(projectKey, ref, accountId, via) {
     jira
       .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(` logged a check-in with this team${viaPhrase(via) ?? ''}. Its check-in clock starts again.`))])
       .catch(softJira('check-in comment'));
+  // Every check-in is kept with the mission (the last 300), so the decision log and the report show them.
+  const withCheckIn = (m, who, issueKey) => [...(m.contactLog ?? []), { at, by: accountId ?? null, who, issueKey: issueKey ?? null, ...(via ? { via } : {}) }].slice(-300);
   const task = /^T-\d+$/.test(given) ? (mission.tasks ?? []).find((t) => t.id === given) : null;
   if (/^T-\d+$/.test(given)) {
     if (!task) throw new Error(`There is no task ${given} on this mission.`);
@@ -1874,7 +1880,7 @@ export async function recordContact(projectKey, ref, accountId, via) {
       if (i < 0) return { skip: true };
       const tasks = [...latest.tasks];
       tasks[i] = { ...tasks[i], contactAt: at, contactBy: accountId ?? null };
-      return { mission: { ...latest, tasks } };
+      return { mission: { ...latest, tasks, contactLog: withCheckIn(latest, `the team on task ${given}`, tasks[i].issueKey) } };
     });
     if (!r.current) throw new Error(NO_MISSION);
     if (r.skip) throw new Error(`Task ${given} has ended, so there is no team to check in with.`);
@@ -1882,12 +1888,12 @@ export async function recordContact(projectKey, ref, accountId, via) {
     return { logged: true, at, task: given, issueKey: task.issueKey };
   }
   const { issueKey, sector } = await resolveAssignment(projectKey, ref);
-  const w = await inMission(projectKey, missionIdOf(mission), async () => {
+  const w = await inMission(projectKey, missionIdOf(mission), async (m) => {
     const latest = await kvs.get(asgKey(projectKey, sector));
     if (!isTeamOut(latest) || latest.issueKey !== issueKey) return { skip: true };
     if (latest.returnedAt) return { refuse: `The team for sector ${sector} is back. Record how thoroughly they searched instead.` };
     await kvs.set(asgKey(projectKey, sector), { ...latest, contactAt: at, contactBy: accountId ?? null });
-    return {};
+    return { mission: { ...m, contactLog: withCheckIn(m, `the team in ${sector}`, issueKey) } };
   });
   if (!w.current) throw new Error(NO_MISSION);
   if (w.skip) throw new Error(`No team is out on sector ${sector} any more. Refresh to see what was recorded.`);
