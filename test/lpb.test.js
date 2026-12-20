@@ -45,7 +45,7 @@ test("rings that fit the map keep 90% on the map, as before", () => {
 });
 
 test("rings past the map: only the part on the map counts, the rest is outside", () => {
-  // Hiker: 95% ring 18.2 km, the largest map is 10 km across. About three quarters of hikers are found
+  // Hiker: 95% ring 18.2 km, the largest grid map is 10 km across (a segment map, 20 km). About three quarters of hikers are found
   // within it by these figures; never more than the usual 90%.
   const scn = buildScenario(validateMissionInput({ ...FORM, category: "hiker" }));
   const m = onMap(scn);

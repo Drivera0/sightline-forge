@@ -309,7 +309,7 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
               </div>
               <p className="hint">
                 Export the segments of this search from CalTopo or SARTopo as GeoJSON. Each polygon becomes a sector named from its title (2 to 40 segments,
-                at most 10 km across); points and lines are left out. The map then covers the segments instead of the search radius, and ground outside
+                at most 20 km across); points and lines are left out. The map then covers the segments instead of the search radius, and ground outside
                 every segment starts with no chance of its own. The last known point must be inside the segments or within 1 km of them.
               </p>
             </fieldset>

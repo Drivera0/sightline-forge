@@ -82,7 +82,9 @@ test("readable errors for input that cannot be a search area", () => {
   assert.throws(() => validateSegments(fc([{ type: "Feature", geometry: { type: "Point", coordinates: [-123, 49] }, properties: {} }])), /no polygons/);
   assert.throws(() => validateSegments(fc([poly("One", sq(-123, 49))])), /at least 2 segments/);
   assert.throws(() => validateSegments(fc(Array.from({ length: 41 }, (_, i) => poly(`S${i}`, sq(-123 + i * 0.001, 49, 0.001))))), /at most 40 segments; this file has 41/);
-  assert.throws(() => validateSegments(fc([poly("A", sq(-123, 49)), poly("B", sq(-122.8, 49))])), /maps at most 10 km on a side/);
+  assert.throws(() => validateSegments(fc([poly("A", sq(-123, 49)), poly("B", sq(-122.6, 49))])), /maps at most 20 km on a side/);
+  // Two segments 14 km apart are one search area now (the limit was 10 km).
+  assert.equal(validateSegments(fc([poly("A", sq(-123, 49)), poly("B", sq(-122.8, 49))])).segments.length, 2);
   assert.throws(() => validateSegments(fc([poly("A", sq(-123, 49)), poly("B", [[-123, 95], [-123, 49], [-122.99, 49], [-123, 95]])])), /not a valid longitude, latitude pair/);
   assert.throws(() => validateSegments(fc([poly("A", sq(-123, 49)), poly("Flat", [[-123, 49], [-122.99, 49], [-122.98, 49], [-123, 49]])])), /Segment "Flat" \(feature 2\) has no area/);
   assert.throws(() => validateSegments(fc([poly("A", sq(-123, 49)), poly("Short", [[-123, 49], [-122.99, 49]])])), /fewer than 3 points/);
@@ -392,4 +394,32 @@ test("the sample mission starts from 8 to 12 sample segments, and every sample d
   const top = Object.entries(sectorProbabilities(s0, scn.grid, L)).sort((a, b) => b[1] - a[1])[0][0];
   const s1 = applyNegativeSearch(s0, cellsInSector(scn.grid, L, top).map((c) => [c, 0.7]));
   assert.ok(sectorProbabilities(s1, scn.grid, L)[top] < sectorProbabilities(s0, scn.grid, L)[top]);
+});
+
+test("a segment mission 18 km across builds: every segment has cells, areas are right and the chances sum to one", () => {
+  // Sixteen segments of about 4.5 km in a 4 x 4 block, 18 km on a side: a wide-area search.
+  const M = 111320;
+  const side = 4500;
+  const dLat = side / M;
+  const dLon = side / (M * Math.cos((49.1 * Math.PI) / 180));
+  const features = [];
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++) {
+      const w = -123 + c * dLon;
+      const n = 49.18 - r * dLat;
+      features.push({ type: "Feature", properties: { title: `S${r * 4 + c + 1}` }, geometry: { type: "Polygon", coordinates: [[[w, n], [w + dLon, n], [w + dLon, n - dLat], [w, n - dLat], [w, n]]] } });
+    }
+  const t0 = Date.now();
+  const scn = buildScenario(validateMissionInput({ name: "Wide area", lat: 49.1, lon: -122.88, radiusM: 1000, priorScaleM: 3000, segments: { type: "FeatureCollection", features } }));
+  assert.ok(Date.now() - t0 < 3000, "builds quickly");
+  const layout = layoutOf(scn);
+  assert.equal(sectorLabels(layout).length, 16);
+  for (const l of sectorLabels(layout)) {
+    assert.ok(cellsInSector(scn.grid, layout, l).length >= SEGMENT_LIMITS.minCellsPerSegment, `${l} has cells`);
+    assert.ok(Math.abs(sectorAreaKm2(scn.grid, layout, l) - 20.25) < 1.5, `${l} is about 20 km2: ${sectorAreaKm2(scn.grid, layout, l)}`);
+  }
+  const st = initialState(scn);
+  const total = Object.values(sectorProbabilities(st, scn.grid, layout)).reduce((a, b) => a + b, 0) + st.outside;
+  assert.ok(total > 0.999 && total < 1.001, );
+  assert.ok(scn.grid.cols * scn.grid.cellM > 18000 && scn.grid.cols * scn.grid.cellM < 21000);
 });

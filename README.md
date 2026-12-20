@@ -149,7 +149,7 @@ statistics.
      does the same with 8 sample detections at a public trailhead, over 12 made-up sample segments.
    - Optional: **Segments from CalTopo or SARTopo (GeoJSON, optional)** on the start form takes a paste
      or a .geojson file of the segments your team drew. Each polygon becomes a sector with its own name
-     and real area (2 to 40 segments, at most 10 km across); points and lines are left out with a note.
+     and real area (2 to 40 segments, at most 20 km across); points and lines are left out with a note.
      The map then covers the segments, each 40 m to 70 m map cell counts toward the segment holding its
      centre, and ground outside every segment starts with no chance of its own.
    - Optional: **Analyse a photo** (a card under **Review** in **Full console**, or **More**, then
@@ -395,7 +395,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 520 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 521 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known

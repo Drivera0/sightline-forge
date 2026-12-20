@@ -71,7 +71,9 @@ export const SEGMENT_LIMITS = {
   min: 2,
   max: 40,
   nameMax: 24,
-  sideM: 10000, // the segments' bounding box, on its longer side
+  // The segments' bounding box, on its longer side. At 20 km the finest grid has 250 m cells, so a
+  // segment under about a quarter of a square kilometre is mapped by the few cells under it.
+  sideM: 20000,
   lkpNearM: 1000, // how far outside the segments' bounding box the last known point may be
   maxVertices: 3000, // kept in all, after thinning
   ringMaxVertices: 150, // kept per ring, after thinning
