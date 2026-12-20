@@ -176,6 +176,7 @@ export default function App() {
   const [taskDlg, setTaskDlg] = useState(null);
   const [handDlg, setHandDlg] = useState(null);
   const [recallDlg, setRecallDlg] = useState(null);
+  const [noteDlg, setNoteDlg] = useState(null); // a free-text log entry: { text }
   const [briefDlg, setBriefDlg] = useState(null); // subject, hazards, radio for every team briefing
   const [lkpDlg, setLkpDlg] = useState(null); // move the last known point: { lat, lon, reason }
   const [help, setHelp] = useState(false);
@@ -718,7 +719,7 @@ export default function App() {
   };
 
   const writeReport = async () => {
-    const r = await run('aar', () => call('createAfterActionReport'), false);
+    const r = await run('aar', () => call('createAfterActionReport', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }), false);
     if (r) {
       setWroteReport(true);
       toast('After-action report written:', { issueKey: r.issueKey });
@@ -758,6 +759,13 @@ export default function App() {
     }
   };
   const openBrief = () => setBriefDlg({ subject: data.briefing?.subject ?? '', hazards: data.briefing?.hazards ?? '', radio: data.briefing?.radio ?? '', checkInMin: String(data.checkInMin ?? 30) });
+  const saveNote = async () => {
+    const r = await run('note', () => call('addLogNote', { text: noteDlg.text }), false);
+    if (r) {
+      setNoteDlg(null);
+      toast('Log entry added. It is in the decision log and goes into the after-action report.');
+    }
+  };
   const logContact = async (ref) => {
     const r = await run(`contact-${ref}`, () => call('recordContact', { ref }), false);
     if (r) toast(`Check-in logged for ${/^T-/.test(ref) ? `task ${ref}` : `the team in ${ref}`}. Their clock starts again.`);
@@ -1058,6 +1066,7 @@ export default function App() {
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
     ...(!found ? [{ label: 'Add a route or containment task', onSelect: () => setTaskDlg({ kind: 'route', what: '', team: '' }), disabled: !free || !!data.suspended, title: data.suspended ? 'The search is suspended. Resume it to send a team.' : 'A trail or drainage to run, or a point to hold: tracked and logged, with no search credit on the map' }] : []),
+    { label: 'Add a log entry', onSelect: () => setNoteDlg({ text: '' }), disabled: !free, title: 'Radio traffic, a phone call, anything worth a time stamp: it goes in the decision log and the after-action report' },
     ...(!found ? [{ label: 'Subject and briefing notes', onSelect: openBrief, disabled: !free, title: 'Who the teams are looking for, the hazards and the radio channel: they go on every assignment and task' }] : []),
     ...(!found && !training
       ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '' }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
@@ -1746,6 +1755,23 @@ export default function App() {
         {data.simulatedPath && <span>Training data: real aerial test photos on a simulated flight path. No real person is missing.</span>}
       </div>
 
+      {noteDlg && (
+        <Dialog title="Add a log entry" onClose={() => setNoteDlg(null)}>
+          <p>Radio traffic, a phone call, a decision made off the page. It is stamped with the time and your name, shown in the decision log and written into the after-action report. It changes nothing on the map.</p>
+          <label>
+            Entry
+            <textarea rows={3} maxLength={300} value={noteDlg.text} onChange={(e) => setNoteDlg({ text: e.target.value })} placeholder="Team 2 on radio: at the second bridge, nothing seen, continuing north." />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setNoteDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="primary" busy={busy === 'note'} disabled={!free || noteDlg.text.trim().length < 3} onClick={saveNote}>
+              Add to the log
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
       {briefDlg && (
         <Dialog title="Subject and briefing notes" onClose={() => setBriefDlg(null)}>
           <p>What every team needs before it leaves. These go on each assignment and task issued from now on, into the radio briefing and into the after-action report. Issues already created keep what they said.</p>

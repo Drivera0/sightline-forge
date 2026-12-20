@@ -649,6 +649,7 @@ async function snapshot(projectKey, { release = false } = {}) {
       what: `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
       issueKey: null,
     })),
+    ...(mission.notes ?? []).map((n) => ({ at: n.at, by: n.by ?? null, what: `Log entry: ${endStop(n.text)}${channelNote(n.via)}`, issueKey: null })),
     ...(mission.briefingLog ?? []).map((b) => ({
       at: b.at,
       by: b.by ?? null,
@@ -1867,6 +1868,24 @@ export async function recordContact(projectKey, ref, accountId, via) {
   if (w.refuse) throw new Error(w.refuse);
   await comment(issueKey);
   return { logged: true, at, sector, issueKey };
+}
+
+/** Free-text entries a mission keeps in its log: radio traffic, a phone call, anything worth a time stamp. */
+export const MAX_LOG_NOTES = 100;
+export async function addLogNote(projectKey, text, accountId, via) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  const note = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (note.length < 3) throw new Error('Write the log entry (a few words are enough).');
+  if (note.length > 300) throw new Error(`Keep a log entry to 300 characters or fewer (${note.length} given).`);
+  const at = new Date().toISOString();
+  const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
+    if ((latest.notes ?? []).length >= MAX_LOG_NOTES) return { full: true };
+    return { mission: { ...latest, notes: [...(latest.notes ?? []), { at, by: accountId ?? null, text: note, ...(via ? { via } : {}) }] } };
+  });
+  if (!r.current) throw new Error(NO_MISSION);
+  if (r.full) throw new Error(`This mission holds ${MAX_LOG_NOTES} free-text log entries, the most it keeps. Write the after-action report to put them on a Jira issue, and add further notes as comments there.`);
+  return { added: true, at, text: note };
 }
 
 export async function setTravelBasis(projectKey, accountId, input) {
@@ -3979,19 +3998,37 @@ const ADF = {
 };
 
 /** Write the mission's after-action report as a Jira issue: what was seen, decided, searched, and what is left. */
-export async function createAfterActionReport(projectKey, accountId, via) {
+/**
+ * How a time reads on the report: in the time zone of whoever wrote it (the page sends its zone),
+ * with the zone named, so it matches the radio log and the clocks at the command post. Without a
+ * zone (the agent, an old page) it is UTC.
+ */
+export function stampIn(timeZone) {
+  let fmt = null;
+  if (typeof timeZone === 'string' && timeZone.length <= 64) {
+    try {
+      fmt = new Intl.DateTimeFormat('en-GB', { timeZone, day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZoneName: 'short' });
+    } catch {
+      fmt = null;
+    }
+  }
+  return (at) => (fmt ? fmt.format(new Date(at)) : new Date(at).toUTCString());
+}
+
+export async function createAfterActionReport(projectKey, accountId, via, timeZone) {
   // One report at a time: two people pressing the button together get one issue, not two.
   const key = `${missionKey(projectKey)}:aar:claim`;
   const token = await takeClaim(key, ASSIGN_CLAIM_MS);
   if (!token) throw new Error('An after-action report is being written by someone else right now. Refresh to see it.');
   try {
-    return await writeAfterActionReport(projectKey, accountId, via);
+    return await writeAfterActionReport(projectKey, accountId, via, timeZone);
   } finally {
     await dropClaim(key, token);
   }
 }
 
-async function writeAfterActionReport(projectKey, accountId, via) {
+async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
+  const stamp = stampIn(timeZone);
   const s = await snapshot(projectKey);
   if (!s) throw new Error(NO_MISSION);
   const { mission, scn, detections, assignments, map, poa, coverage } = s;
@@ -4008,7 +4045,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
   const segmentMission = isSegmentLayout(map.sectorsPerSide);
   // The whole decision log goes on the report, oldest first: the newest entries in the description and
   // the earlier ones as comments, because ending a real mission removes the stored log.
-  const logLine = (e) => [jira.adf.text(`${new Date(e.at).toUTCString()} — `), mention(e.by), jira.adf.text(` — ${e.what}`), ...(e.issueKey ? [jira.adf.text(' '), issueLink(e.issueKey)] : [])];
+  const logLine = (e) => [jira.adf.text(`${stamp(e.at)} — `), mention(e.by), jira.adf.text(` — ${e.what}`), ...(e.issueKey ? [jira.adf.text(' '), issueLink(e.issueKey)] : [])];
   const wholeLog = s.events.slice().reverse();
   const earlierLog = wholeLog.slice(0, Math.max(0, wholeLog.length - AAR_LOG_INLINE));
   const top = s.ranked[0];
@@ -4021,9 +4058,9 @@ async function writeAfterActionReport(projectKey, accountId, via) {
       ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Real aerial test photos on a simulated flight path. No real person was missing.'))]
       : []),
     jira.adf.p(
-      jira.adf.text(`Mission "${name}", started ${new Date(mission.startedAt).toUTCString()} by `),
+      jira.adf.text(`Mission "${name}", started ${stamp(mission.startedAt)} by `),
       mention(mission.startedBy),
-      jira.adf.text(`. Report written ${new Date(now).toUTCString()} by `),
+      jira.adf.text(`. Report written ${stamp(now)} by `),
       mention(accountId),
       jira.adf.text(via === 'rovo' || via === 'mcp' ? `${viaPhrase(via)}.` : '.'),
     ),
@@ -4032,7 +4069,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
       ? jira.adf.p(
           jira.adf.strong('Person found. '),
           jira.adf.text(
-            `Found in sector ${found.sector} at ${new Date(found.at).toUTCString()}, ${found.minutesFromStart} minute${found.minutesFromStart === 1 ? '' : 's'} after the mission started and after ${found.teamsSent} team${found.teamsSent === 1 ? '' : 's'} had been sent. `,
+            `Found in sector ${found.sector} at ${stamp(found.at)}, ${found.minutesFromStart} minute${found.minutesFromStart === 1 ? '' : 's'} after the mission started and after ${found.teamsSent} team${found.teamsSent === 1 ? '' : 's'} had been sent. `,
           ),
           ...(found.detectionId ? [jira.adf.text(`Led by ${found.detectionId} `), issueLink(found.issueKey), jira.adf.text('. ')] : []),
           ...(foundDetailText(found) ? [jira.adf.text(`${foundDetailText(found)} `)] : []),
@@ -4042,7 +4079,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
         )
       : jira.adf.p(
           ...(suspendedOf(mission)
-            ? [jira.adf.strong('Search suspended. '), jira.adf.text(`Suspended at ${new Date(suspendedOf(mission).at).toUTCString()} by `), mention(suspendedOf(mission).by), jira.adf.text(`. Reason: ${endStop(suspendedOf(mission).reason)} `)]
+            ? [jira.adf.strong('Search suspended. '), jira.adf.text(`Suspended at ${stamp(suspendedOf(mission).at)} by `), mention(suspendedOf(mission).by), jira.adf.text(`. Reason: ${endStop(suspendedOf(mission).reason)} `)]
             : [jira.adf.strong('Search still open. ')]),
           jira.adf.text(
             `Nobody has marked the person found. ${Math.max(0, Math.round((Date.parse(now) - Date.parse(mission.startedAt)) / 60000))} minutes into the mission, ${s.teamsSent} team${s.teamsSent === 1 ? ' has' : 's have'} been sent and the searching recorded has a ${pct(s.overallPod)} chance of having found the person, wherever the starting map put them.`,
@@ -4061,7 +4098,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
       ...(scn.waves.length ? [[jira.adf.text(`Drone sweep: ${mission.wavesReleased} of ${scn.waves.length} waves flown.`)]] : []),
       [jira.adf.text(`${detections.length} detections and reports: ${count('confirmed')} confirmed, ${count('dismissed')} dismissed, ${count('unsure')} unsure, ${count('pending')} still need review.${!found && scn.waves.length > 0 && mission.wavesReleased < scn.waves.length ? ' The drone sweep was still running when this was written, so these counts are so far.' : ''}`)],
       [jira.adf.text(`${s.teamsSent} sector assignment${s.teamsSent === 1 ? '' : 's'}, ${searchCount} searched with results recorded.`)],
-      ...(decidedTimes.length ? [[jira.adf.text(`First confirmed sighting decided ${new Date(decidedTimes[0]).toUTCString()}, ${Math.round((Date.parse(decidedTimes[0]) - Date.parse(mission.startedAt)) / 60000)} minutes after the mission started.`)]] : []),
+      ...(decidedTimes.length ? [[jira.adf.text(`First confirmed sighting decided ${stamp(decidedTimes[0])}, ${Math.round((Date.parse(decidedTimes[0]) - Date.parse(mission.startedAt)) / 60000)} minutes after the mission started.`)]] : []),
       [jira.adf.text(`Probability the person is outside the mapped area: ${pct(map.state.outside)}${map.state.outside > 0.2 ? ' — consider widening the search area.' : '.'}`)],
       ...(top && !found ? [[jira.adf.strong('Next recommended sector: '), jira.adf.text(`${top.sector}. ${reasonFor(top, s.ranked)}`)]] : []),
     ]),
@@ -4082,7 +4119,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
           jira.adf.p(jira.adf.text('Tracked beside the sector searches. They give no search credit on the probability map.')),
           ADF.table(
             ['Task', 'Type', 'What', 'Team', 'Started', 'Ended', 'Reported'],
-            mission.tasks.map((t) => [[issueLink(t.issueKey), jira.adf.text(` ${t.id}`)], TASK_KINDS[t.kind], t.what, t.team ?? '—', new Date(t.createdAt).toUTCString(), t.closedAt ? new Date(t.closedAt).toUTCString() : 'still open', t.result ?? '—']),
+            mission.tasks.map((t) => [[issueLink(t.issueKey), jira.adf.text(` ${t.id}`)], TASK_KINDS[t.kind], t.what, t.team ?? '—', stamp(t.createdAt), t.closedAt ? stamp(t.closedAt) : 'still open', t.result ?? '—']),
           ),
         ]
       : []),

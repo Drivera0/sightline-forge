@@ -710,3 +710,24 @@ test("a team out that is not heard from within the check-in interval is raised, 
     Date.now = realNow;
   }
 });
+
+test("a free-text log entry is in the decision log and the report, and report times use the writer's time zone", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  await assert.rejects(mission.addLogNote(P, " a ", "u1"), /Write the log entry/);
+  await assert.rejects(mission.addLogNote(P, "x".repeat(301), "u1"), /300 characters/);
+  await mission.addLogNote(P, "  Team 2 on radio:\n at the second bridge ", "u2");
+  const m = await mission.getMission(P);
+  const e = m.events.find((x) => /^Log entry: /.test(x.what));
+  assert.equal(e.what, "Log entry: Team 2 on radio: at the second bridge.");
+  assert.equal(e.by, "u2");
+  const r = await mission.createAfterActionReport(P, "u1", undefined, "Asia/Tokyo");
+  const text = JSON.stringify(site.issues.get(r.issueKey).description);
+  assert.match(text, /Log entry: Team 2 on radio: at the second bridge\./);
+  assert.match(text, /started \d{2} \w{3} \d{4}, \d{2}:\d{2} (JST|GMT\+9)/);
+  assert.doesNotMatch(text, / GMT — /, "no UTC stamps when a zone is given");
+  // No zone, or one that is not a zone: UTC, as before.
+  assert.match(mission.stampIn()("2026-12-20T02:00:00Z"), /GMT$/);
+  assert.match(mission.stampIn("Not/AZone")("2026-12-20T02:00:00Z"), /GMT$/);
+  assert.match(mission.stampIn("Asia/Tokyo")("2026-12-20T02:00:00Z"), /^20 Dec 2026, 11:00 (JST|GMT\+9)$/);
+});
