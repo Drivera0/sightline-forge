@@ -185,6 +185,15 @@ resolver.define(
   }),
 );
 
+// Name the team on an open assignment and say what kind it is.
+resolver.define(
+  'setTeam',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    await mission.setTeam(projectKey, issueInProject(payload, projectKey), { name: payload?.name, type: payload?.type }, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
 // Call one team back before it finished, with a reason. Records no search result.
 resolver.define(
   'recallTeam',

@@ -17,6 +17,7 @@ import {
   Btn,
   NeedsNow,
   PodRecorder,
+  TeamNamer,
   Menu,
   Tabs,
   TabPanel,
@@ -735,6 +736,10 @@ export default function App() {
     }
   };
 
+  const saveTeam = async (s, name, type) => {
+    const r = await run(`team-${s.sector}`, () => call('setTeam', { issueKey: s.assignment.issueKey, name, type: type || undefined }), false);
+    if (r) toast(`Team for ${s.sector} saved: ${name}.`);
+  };
   const moveLkp = async () => {
     const { lat, lon, reason } = lkpDlg;
     const r = await run('lkp', () => call('moveLastKnownPoint', { lat, lon, reason }), false);
@@ -1229,6 +1234,7 @@ export default function App() {
                 )}
                 {!found && sel.assignment && sel.assignment.status !== 'searched' && sel.assignment.status !== 'recalled' ? (
                   <>
+                    <TeamNamer key={`team-${sel.sector}-${sel.assignment.issueKey}`} s={sel} free={free} busy={busy} onSave={saveTeam} />
                     <PodRecorder key={sel.sector} s={sel} busy={busy} free={free} onRecord={recordPod} grid={data.map.grid} />
                     <button type="button" className="linklike" disabled={!free} onClick={() => setRecallDlg({ sector: sel.sector, issueKey: sel.assignment.issueKey, reason: '' })} title="Call this team back before it finished. No search result is recorded.">
                       Recall this team…

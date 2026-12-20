@@ -4797,3 +4797,16 @@ button.linklike {
   min-width: 140px;
   margin: 0;
 }
+
+/* Who is searching a sector: a name, a type and Save, on one line where there is room. */
+.team-namer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.team-namer input[type='text'] {
+  width: 150px;
+}

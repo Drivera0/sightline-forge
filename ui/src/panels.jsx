@@ -396,6 +396,34 @@ function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
  * The debrief (ICS 204: incomplete search, clues found, not covered or hazards) is optional; left
  * empty, debrief is null and the buttons record exactly what they always did.
  */
+/** Name the team on an open assignment and say what kind it is; shows the saved team until edited. */
+export function TeamNamer({ s, free, busy, onSave }) {
+  const saved = s.assignment?.team ?? null;
+  const [name, setName] = useState(saved?.name ?? '');
+  const [type, setType] = useState(saved?.type ?? '');
+  const changed = name.trim() !== (saved?.name ?? '') || type !== (saved?.type ?? '');
+  return (
+    <div className="team-namer">
+      <label>
+        Team{' '}
+        <input type="text" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Team 2, Dog 1…" aria-label="Team name" disabled={!free} />
+      </label>
+      <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Team type" disabled={!free}>
+        <option value="">type not stated</option>
+        <option value="ground">ground team</option>
+        <option value="dog">dog team</option>
+        <option value="drone">drone team</option>
+        <option value="vehicle">vehicle team</option>
+        <option value="boat">boat team</option>
+        <option value="other">other resource</option>
+      </select>
+      <Btn kind="ghost" busy={busy === `team-${s.sector}`} disabled={!free || !name.trim() || !changed} onClick={() => onSave(s, name.trim(), type)} title="Save who is searching this sector. It goes on the issue, the decision log and the after-action report.">
+        {saved && !changed ? 'Saved' : 'Save team'}
+      </Btn>
+    </div>
+  );
+}
+
 export function PodRecorder({ s, busy, free, onRecord, prompt, grid = null }) {
   const [effort, setEffort] = useState(null);
   const [incomplete, setIncomplete] = useState(false);

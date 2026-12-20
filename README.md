@@ -228,6 +228,7 @@ this app.
 | Move the last known point | When new evidence puts the person elsewhere (a confirmed sighting, a phone ping), the last known point is moved from the More menu, with a reason. The starting chances are rebuilt around the new point and every recorded search is applied again; the sectors stay where they are. The point must be on the map. |
 | Grid references | Positions can be given as decimal degrees, UTM (`10U 503712 5469345`) or MGRS / USNG (`10U EV 0371 6934`): pasted into a latitude box on the page, or written in a field comment (`clue 10U 503712 5469345 glove by the creek`). An MGRS reference names a square; its middle is used. |
 | Where and how the person was found | Marking the person found can record the exact position and their condition. Both go in the after-action report, the position also as UTM. |
+| Team name and type | The team on an assignment can be named and typed (ground, dog, drone, vehicle, boat) from the sector's panel. The issue, the decision log and the after-action report then say who searched what. |
 | Withdraw a wrong find | If the report that the person was found turns out to be wrong, the search manager in charge can withdraw it from the More menu. The search opens again with the map, searches and decisions as they were, and the withdrawn find stays in the decision log. |
 | Recall a team early | A team called back before it finished (weather, injury, a better lead) is recalled with a reason from the sector's panel. No search result is recorded, so the map credits nothing, and the sector can be assigned again. |
 | Suspend and resume | When a search stops without a find, the search manager in charge suspends it with a reason (More menu). No team can be sent until it is resumed, teams still out must be back first, and the after-action report records the suspension. |
@@ -390,7 +391,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 503 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 504 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -543,6 +544,8 @@ site admin, and Reset. The unit tests cover their backend logic.
 - The last known point can be moved only within the map the mission started with. The map itself
   cannot grow or shift: evidence beyond its edge needs a new mission. A report from outside the map is
   refused for the same reason.
+- One team per sector at a time, and every task is an area search of a sector. There are no route
+  (hasty) or containment tasks, and a team's type is recorded but does not change the planning POD.
 - One mission per project at a time. A wrong find can be withdrawn (More, Withdraw the find), which
   reopens the search with the map as it was.
 - Ending a real mission keeps its issues but removes the map, so write the after-action report first.

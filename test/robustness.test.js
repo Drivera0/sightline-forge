@@ -406,3 +406,29 @@ test("on segments of unequal size the same team effort gives a lower POD in the 
   // A grid layout (a number) is unchanged.
   assert.equal(teamPodIn(5, "A1", 0.6), 0.6);
 });
+
+test("a team is named and typed on its assignment, and the log and report say who searched", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  await assert.rejects(mission.setTeam(P, a.issueKey, { name: " " }, "u1"), /Give the team a name/);
+  await assert.rejects(mission.setTeam(P, a.issueKey, { name: "Dog 1", type: "horse" }, "u1"), /Team type must be one of/);
+  const r = await mission.setTeam(P, "B2", { name: "  Dog  1 ", type: "dog" }, "u1");
+  assert.equal(r.team.label, "Dog 1 (dog team)");
+  let m = await mission.getMission(P);
+  assert.equal(m.sectors.find((x) => x.sector === "B2").assignment.team.label, "Dog 1 (dog team)");
+  assert.match(site.issues.get(a.issueKey).comments.join(" "), /set the team for sector B2: Dog 1 \(dog team\)\./);
+  await mission.completeAssignment(P, a.issueKey, 0.7, "u1");
+  m = await mission.getMission(P);
+  assert.ok(m.events.some((e) => e.what === "Sector B2 assigned to Dog 1 (dog team)"));
+  assert.ok(m.events.some((e) => /^Sector B2 searched by Dog 1 \(dog team\) at 70% POD/.test(e.what)));
+  await assert.rejects(mission.setTeam(P, a.issueKey, { name: "Late" }, "u1"));
+  // A second round keeps the first team on the record.
+  const b = await mission.createAssignment(P, "B2", "u1");
+  await mission.setTeam(P, b.issueKey, { name: "Team 4" }, "u1");
+  m = await mission.getMission(P);
+  assert.ok(m.events.some((e) => e.what === "Sector B2 assigned to Dog 1 (dog team)" && e.issueKey === a.issueKey));
+  assert.ok(m.events.some((e) => e.what === "Sector B2 assigned to Team 4" && e.issueKey === b.issueKey));
+  const text = site.text((await mission.createAfterActionReport(P, "u1")).issueKey);
+  assert.match(text, /Team 4,/);
+});

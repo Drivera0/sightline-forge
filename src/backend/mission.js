@@ -440,14 +440,19 @@ const km1 = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)
 /** "GPS track: 2.4 km walked, sweep width 25 m, 58% of the sector's cells covered", or null. */
 export const trackNote = (a) =>
   a?.track ? `GPS track: ${km1(a.track.lengthM)} walked, sweep width ${a.track.sweepWidthM} m, ${Math.round(a.track.touchedShare * 100)}% of the sector's cells covered; ${a.track.cellsDropped ? 'credited across the whole sector at its POD (its cell-by-cell detail was dropped to keep the sector record within storage limits)' : 'credited cell by cell'}` : null;
+/** The kinds of team that can be sent, as they read in the record. */
+export const TEAM_TYPES = { ground: 'ground team', dog: 'dog team', drone: 'drone team', vehicle: 'vehicle team', boat: 'boat team', other: 'other resource' };
+/** "Dog 1 (dog team)" for a team's name and type, or "" when the team was not named. */
+export const teamLabel = (t) => (t?.name ? `${t.name}${t.type ? ` (${TEAM_TYPES[t.type]})` : ''}` : '');
+const teamOf = (a) => (a?.team ? { team: a.team } : {});
 /** Every completed search on a sector's record, oldest first: earlier rounds, then the current one. */
 function searchesOf(a) {
-  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...debriefOf(a), ...trackOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
+  const current = a.status === 'searched' ? [{ issueKey: a.issueKey, pod: a.pod, ...crossCheckOf(a), ...debriefOf(a), ...trackOf(a), ...teamOf(a), searchedBy: a.searchedBy, searchedAt: a.searchedAt, searchedVia: a.searchedVia }] : [];
   return [...(a.earlier ?? []), ...current].filter((x) => x.pod > 0);
 }
 /** Every team sent to a sector, oldest first: who assigned it, when, and through what. */
 function dispatchesOf(a) {
-  return [...(a.earlier ?? []), a].map((x) => ({ issueKey: x.issueKey, createdBy: x.createdBy, createdAt: x.createdAt, via: x.via }));
+  return [...(a.earlier ?? []), a].map((x) => ({ issueKey: x.issueKey, createdBy: x.createdBy, createdAt: x.createdAt, via: x.via, ...teamOf(x) }));
 }
 /** How an action reached Sightline, for the decision log: nothing for the Sightline page itself. */
 // How each channel reads in comments and the decision log. 'rovo' is a Rovo agent action (Rovo chat
@@ -596,8 +601,8 @@ async function snapshot(projectKey, { release = false } = {}) {
       .map((d) => ({ at: d.reportedAt, by: d.reportedBy, what: `${d.id} reported (${d.kind}) in sector ${d.sector}${channelNote(d.reportedVia)}`, issueKey: d.issueKey })),
     ...detections.filter((d) => d.decidedAt).map((d) => ({ at: d.decidedAt, by: d.decidedBy, what: `${d.id} ${d.decision}${channelNote(d.decidedVia)}`, issueKey: d.issueKey })),
     ...Object.entries(assignments).flatMap(([s, a]) => [
-      ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.via === 'rovo' ? ' (asked through the Search Coordinator in Rovo, approved in Rovo)' : x.via === 'mcp' ? channelNote('mcp') : ''}`, issueKey: x.issueKey })),
-      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}${x.debrief ? `. Debrief: ${debriefText(x.debrief)}` : ''}`, issueKey: x.issueKey })),
+      ...dispatchesOf(a).map((x) => ({ at: x.createdAt, by: x.createdBy, what: `Sector ${s} assigned${x.team ? ` to ${teamLabel(x.team)}` : ''}${x.via === 'rovo' ? ' (asked through the Search Coordinator in Rovo, approved in Rovo)' : x.via === 'mcp' ? channelNote('mcp') : ''}`, issueKey: x.issueKey })),
+      ...searchesOf(a).map((x) => ({ at: x.searchedAt, by: x.searchedBy, what: `Sector ${s} searched${x.team ? ` by ${teamLabel(x.team)}` : ''} at ${pct(x.pod)} POD${podNoteSuffix(x)}, nobody found${channelNote(x.searchedVia)}${x.debrief ? `. Debrief: ${debriefText(x.debrief)}` : ''}`, issueKey: x.issueKey })),
       ...(a.status === 'recalled' && a.recalledAt ? [{ at: a.recalledAt, by: a.recalledBy ?? null, what: `Team for ${s} ${recalledWords(a)}${channelNote(a.recalledVia)}`, issueKey: a.issueKey }] : []),
     ]),
     ...(mission.report ? [{ at: mission.report.at, by: mission.report.by, what: `After-action report written${channelNote(mission.report.via)}`, issueKey: mission.report.issueKey }] : []),
@@ -887,7 +892,7 @@ export async function getMission(projectKey, { release = true } = {}) {
       ...(isSegmentLayout(map.sectorsPerSide) ? { areaKm2: sectorAreaKm2(map.grid, map.sectorsPerSide, sec) } : {}),
       poa: poa[sec],
       coverage: coverage[sec],
-      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), ...(assignments[sec].status === 'searched' && assignments[sec].track ? { track: { lengthM: assignments[sec].track.lengthM, sweepWidthM: assignments[sec].track.sweepWidthM, touchedShare: assignments[sec].track.touchedShare } } : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
+      assignment: assignments[sec] ? { issueKey: assignments[sec].issueKey, status: assignments[sec].status, pod: assignments[sec].pod ?? null, ...(assignments[sec].status === 'searched' ? crossCheckOf(assignments[sec]) : {}), ...(assignments[sec].status === 'searched' && assignments[sec].track ? { track: { lengthM: assignments[sec].track.lengthM, sweepWidthM: assignments[sec].track.sweepWidthM, touchedShare: assignments[sec].track.touchedShare } } : {}), ...(assignments[sec].team ? { team: { name: assignments[sec].team.name, type: assignments[sec].team.type ?? null, label: teamLabel(assignments[sec].team) } } : {}), returned: isTeamOut(assignments[sec]) && !!assignments[sec].returnedAt } : null,
     })),
     detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
@@ -2314,7 +2319,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
   const earlier = existing
     ? [
         ...(existing.earlier ?? []),
-        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), ...debriefOf(existing), ...trackOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
+        { issueKey: existing.issueKey, pod: existing.pod, ...crossCheckOf(existing), ...debriefOf(existing), ...trackOf(existing), ...teamOf(existing), searchedBy: existing.searchedBy, searchedAt: existing.searchedAt, createdBy: existing.createdBy, createdAt: existing.createdAt, ...(existing.via ? { via: existing.via } : {}), ...(existing.searchedVia ? { searchedVia: existing.searchedVia } : {}) },
       ]
     : [];
   // Stored under the mission lock, only while this mission is still running (see recordNewIssue).
@@ -2530,6 +2535,34 @@ export async function markFound(projectKey, { detectionId, sector, note, lat, lo
       .catch((e) => console.warn(`found comment on ${found.issueKey} failed: ${e.message}`));
   }
   return found;
+}
+
+/**
+ * Name the team on an open assignment and say what kind it is (ground, dog, drone, vehicle, boat).
+ * The record, the decision log and the after-action report then say who searched what, and with what.
+ */
+export async function setTeam(projectKey, ref, input, accountId) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  const name = String(input?.name ?? '').replace(/\s+/g, ' ').trim();
+  if (name.length < 1) throw new Error('Give the team a name, for example "Team 2" or "Dog 1".');
+  if (name.length > 60) throw new Error(`Keep the team name to 60 characters or fewer (${name.length} given).`);
+  const type = input?.type == null || input.type === '' ? null : String(input.type).trim().toLowerCase();
+  if (type && !TEAM_TYPES[type]) throw new Error(`Team type must be one of: ${Object.keys(TEAM_TYPES).join(', ')}.`);
+  const { issueKey, sector } = await resolveAssignment(projectKey, ref);
+  const team = { name, ...(type ? { type } : {}), setBy: accountId ?? null, setAt: new Date().toISOString() };
+  const w = await inMission(projectKey, missionIdOf(mission), async () => {
+    const latest = await kvs.get(asgKey(projectKey, sector));
+    if (!isTeamOut(latest) || latest.issueKey !== issueKey) return { skip: true };
+    await kvs.set(asgKey(projectKey, sector), { ...latest, team });
+    return {};
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  if (w.skip) throw new Error(`No team is out on sector ${sector} any more. Refresh to see what was recorded.`);
+  await jira
+    .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(` set the team for sector ${sector}: ${teamLabel(team)}.`))])
+    .catch(softJira('team comment'));
+  return { sector, issueKey, team: { name, type, label: teamLabel(team) } };
 }
 
 /**
@@ -3243,7 +3276,7 @@ export function reviewFirstItems(detections) {
 const NOTHING_WRITTEN = 'Nothing was written: this is a plan. No assignment, decision or result was recorded.';
 export const TEAM_ADVICE_NOTE =
   'teamAdvice: which team goes where and the POD each can expect, from the team sizes and hours given and the assumptions in its last line. Quote the lines as given; never add figures of your own.';
-const teamLabel = (t) => (!t ? '' : `, ${t.name}${t.people ? `, ${t.people} ${t.people === 1 ? 'person' : 'people'}` : ''}`);
+const planTeamNote = (t) => (!t ? '' : `, ${t.name}${t.people ? `, ${t.people} ${t.people === 1 ? 'person' : 'people'}` : ''}`);
 
 /**
  * Plan the next shift in one read: (1) the pending detections and reports whose decision would move
@@ -3314,7 +3347,7 @@ export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAv
     n: i + 1,
     action: 'create-assignment',
     inputs: { projectKey, sector: p.sector, planId },
-    what: `Create the assignment for sector ${p.sector} (team ${p.team}${teamLabel(planned.teamFor?.[p.sector])}): ${p.chanceHereNow} chance the person is there now; ${p.chanceThisTeamFindsThemIfEarlierFindNobody} chance that team finds them${p.team > 1 ? ' if the teams before it find nobody' : ''}.`,
+    what: `Create the assignment for sector ${p.sector} (team ${p.team}${planTeamNote(planned.teamFor?.[p.sector])}): ${p.chanceHereNow} chance the person is there now; ${p.chanceThisTeamFindsThemIfEarlierFindNobody} chance that team finds them${p.team > 1 ? ' if the teams before it find nobody' : ''}.`,
   }));
   const last = plan[plan.length - 1];
   const summary = [
@@ -3694,7 +3727,7 @@ async function writeAfterActionReport(projectKey, accountId, via) {
         ...(segmentMission ? [`${sectorAreaKm2(map.grid, map.sectorsPerSide, sec).toFixed(2)} km²`] : []),
         pct(poa[sec]),
         pct(coverage[sec]),
-        assignments[sec] ? [issueLink(assignments[sec].issueKey), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}${podNoteSuffix(assignments[sec])}${assignments[sec].debrief ? `. Debrief: ${debriefText(assignments[sec].debrief)}` : ''}` :assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
+        assignments[sec] ? [issueLink(assignments[sec].issueKey), ...(assignments[sec].team ? [jira.adf.text(` ${teamLabel(assignments[sec].team)},`)] : []), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}${podNoteSuffix(assignments[sec])}${assignments[sec].debrief ? `. Debrief: ${debriefText(assignments[sec].debrief)}` : ''}` :assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
       ]),
     ),
     ADF.heading(2, 'Confirmed sightings and credible leads'),
