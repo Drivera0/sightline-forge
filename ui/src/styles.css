@@ -277,7 +277,7 @@ select {
   padding: 0 5px;
   border-radius: 4px;
   border: 1px solid currentColor;
-  opacity: 0.6;
+  opacity: 0.8;
 }
 .spin {
   width: 14px;
@@ -313,7 +313,7 @@ select {
 .seg button[aria-pressed='true'] {
   background: var(--card);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow), inset 0 0 0 1.5px var(--border-strong);
 }
 .badge {
   display: inline-flex;
@@ -569,6 +569,10 @@ html[data-color-mode='dark'] .map-wrap canvas {
 .sector-hit.best {
   stroke: var(--primary);
   stroke-dasharray: 6 5;
+}
+.sector-hit.best:focus-visible {
+  stroke: var(--focus);
+  stroke-dasharray: none;
 }
 .pin {
   cursor: pointer;
@@ -954,6 +958,9 @@ html[data-color-mode='dark'] .map-wrap canvas {
 .table tbody tr:hover {
   background: var(--hover);
 }
+.table tbody tr.sel td:first-child {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
 .table tbody tr.sel {
   background: var(--unsure-bg);
 }
@@ -1045,7 +1052,7 @@ html[data-color-mode='dark'] .map-wrap canvas {
   font-size: 11px;
   font-weight: 700;
   color: #fff;
-  background: var(--dismiss);
+  background: #626f86;
 }
 .timeline .what {
   font-size: 13px;
@@ -1258,12 +1265,20 @@ html[data-color-mode='dark'] .hero .art img {
   flex: 1;
   min-width: 0;
 }
+.keys-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
 .toast button {
   border: 0;
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
   padding: 0 2px;
+  min-width: 24px;
+  min-height: 24px;
 }
 /* Movement only, never a fade: when a Jira iframe throttles animations a card can sit on the first
    frame for a long time, and an opacity-0 first frame left whole cards (the map among them) black. */
@@ -1476,7 +1491,7 @@ html[data-color-mode='dark'] .hero .art img {
   font-size: 20px;
   font-weight: 700;
   background: var(--lead);
-  color: #fff;
+  color: var(--on-bold);
 }
 .found .meta {
   display: flex;
@@ -1537,14 +1552,14 @@ abbr[title] {
 }
 .glyph {
   fill: none;
-  stroke: #fff;
+  stroke: var(--on-bold);
   stroke-width: 2.6;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
 }
 .map-wrap svg text.glyph-t {
-  fill: #fff;
+  fill: var(--on-bold);
   stroke: none;
   paint-order: normal;
   pointer-events: none;
@@ -2677,7 +2692,7 @@ html[data-color-mode='dark'] .menu button.danger {
 .seg button[role='tab'][aria-selected='true'] {
   background: var(--card);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow), inset 0 0 0 1.5px var(--border-strong);
 }
 .tabpanel[hidden] {
   display: none;
@@ -3697,10 +3712,7 @@ html[data-color-mode='dark'] {
    the map canvas rendered near-black in Jira dark mode), no overlay and no transition into the dimmed
    state, so no intermediate frame is ever darker than the end state. Hover or focus restores it. */
 .page [data-focus='dim'] {
-  opacity: 0.75;
-}
-html[data-color-mode='dark'] .page [data-focus='dim'] {
-  opacity: 0.8;
+  opacity: 1;
 }
 .page [data-focus='dim']:hover,
 .page [data-focus='dim']:focus-within {
@@ -4177,7 +4189,7 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   color: var(--text);
 }
 .map-upd {
-  color: var(--searched);
+  color: var(--link);
   animation: fade-out-late 2.6s ease forwards;
 }
 @keyframes fade-out-late {
@@ -4220,7 +4232,7 @@ html[data-color-mode='dark'] .page [data-focus='dim'] {
   color: var(--text-3);
 }
 .review-exit.d-dismissed .rx-answer {
-  color: var(--searched);
+  color: var(--link);
 }
 .review-exit.d-confirmed .rx-answer {
   color: var(--lead);

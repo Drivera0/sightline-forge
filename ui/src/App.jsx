@@ -149,6 +149,22 @@ export default function App() {
   const [flash, setFlash] = useState(null);
   const [report, setReport] = useState(null); // open report form: { kind, lat, lon, note }
   const [confirmEnd, setConfirmEnd] = useState(false);
+  // Single-key shortcuts (P, N, U, J, K) can be turned off, for people who use speech input (WCAG 2.1.4).
+  const [keysOn, setKeysOn] = useState(() => {
+    try {
+      return window.localStorage.getItem('sightline-keys') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const setKeys = (on) => {
+    setKeysOn(on);
+    try {
+      window.localStorage.setItem('sightline-keys', on ? 'on' : 'off');
+    } catch {
+      // Storage blocked: the choice lasts for this visit only.
+    }
+  };
   const [confirmReopen, setConfirmReopen] = useState(false);
   const [help, setHelp] = useState(false);
   const [wroteReport, setWroteReport] = useState(false);
@@ -217,7 +233,8 @@ export default function App() {
   const toast = useCallback((text, opts = {}) => {
     const id = ++toastId;
     setToasts((t) => [...t.slice(-2), { id, text, ...opts }]);
-    if (!opts.error) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 7000);
+    // A toast that carries an issue link stays long enough to reach it.
+    if (!opts.error) setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), opts.issueKey ? 20000 : 7000);
   }, []);
 
   /** Take a fresh mission from the server. With `explain`, say how the map moved. */
@@ -491,6 +508,7 @@ export default function App() {
       if (e.repeat) return; // a held key must not answer several items
       if (k === '?') return setHelp((h) => !h);
       if (s.modal) return; // a dialog is open: keys belong to it
+      if (s.keysOff) return; // turned off in the shortcuts dialog
       if (s.reviewHidden) return; // the brief has not shown the Review card yet: never answer an item out of sight
       if (k === 'j') return s.step(1);
       if (k === 'k') return s.step(-1);
@@ -821,6 +839,7 @@ export default function App() {
   const reviewOver = Boolean(data.found) && !reviewAfterFound && queueIds.length > 0;
   briefNow.current = shownIds;
   keyState.current.reviewHidden = (brief && !has('review-card')) || reviewOver;
+  keyState.current.keysOff = !keysOn;
   const focusing = qs.active && focusOn && !brief;
   focusNow.current = { go: focusing ? qs.steps[qs.next].go : null, label: focusing ? focusLabel(qs) : null, qs };
   /** Open a panel the brief has not shown yet (from a status figure, a step or a link). */
@@ -1908,7 +1927,10 @@ export default function App() {
             <kbd>?</kbd>
             <span>Show or hide this list</span>
           </div>
-          <p className="hint">Click inside the page first so it has the keyboard.</p>
+          <label className="keys-toggle">
+            <input type="checkbox" checked={keysOn} onChange={(e) => setKeys(e.target.checked)} /> Single-key shortcuts on (P, N, U, J, K)
+          </label>
+          <p className="hint">Click inside the page first so it has the keyboard. Turn the shortcuts off if you use speech input; ? still opens this list.</p>
           <footer>
             <Btn onClick={() => setHelp(false)}>Close</Btn>
           </footer>

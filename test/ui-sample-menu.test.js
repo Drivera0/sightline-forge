@@ -52,12 +52,11 @@ test("cards settle in by movement only: the rise animation never fades from opac
   assert.doesNotMatch(keyframes("rise"), /opacity/);
 });
 
-test("Focus mode dims panels lightly enough to read, in both themes", () => {
-  const light = Number(rule(".page [data-focus='dim']").match(/opacity:\s*([\d.]+)/)[1]);
-  const dark = Number(rule("html[data-color-mode='dark'] .page [data-focus='dim']").match(/opacity:\s*([\d.]+)/)[1]);
-  assert.ok(light >= 0.6 && light < 1, `light ${light}`);
-  assert.ok(dark >= 0.75 && dark < 1, `dark ${dark}`);
-  for (const sel of [".page [data-focus='dim']", "html[data-color-mode='dark'] .page [data-focus='dim']"]) {
-    assert.doesNotMatch(rule(sel), /filter|transition|animation/, `${sel} is a static opacity only`);
-  }
+test("Focus mode never lowers text contrast: the other panels stay at full opacity", () => {
+  // Dimming the other panels put muted text and links under the WCAG AA contrast minimum in both
+  // themes. The panel in focus is marked by its outline instead.
+  const r = rule(".page [data-focus='dim']");
+  assert.equal(Number(r.match(/opacity:\s*([\d.]+)/)[1]), 1);
+  assert.doesNotMatch(r, /filter|transition|animation/);
+  assert.doesNotMatch(css, /html\[data-color-mode='dark'\] \.page \[data-focus='dim'\]\s*\{/);
 });

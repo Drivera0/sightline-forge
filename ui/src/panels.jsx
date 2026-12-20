@@ -1739,9 +1739,9 @@ export function Folded({ id, title, what, onOpen }) {
 
 export function Toasts({ items, dismiss }) {
   return (
-    <div className="toasts">
+    <div className="toasts" role="status" aria-live="polite">
       {items.map((t) => (
-        <div key={t.id} className={`toast${t.error ? ' error' : t.warn ? ' warn' : ''}`} role={t.error ? 'alert' : 'status'}>
+        <div key={t.id} className={`toast${t.error ? ' error' : t.warn ? ' warn' : ''}`} role={t.error ? 'alert' : undefined}>
           <div className="grow">
             {t.text} {t.issueKey && <IssueLink k={t.issueKey} />}
           </div>
