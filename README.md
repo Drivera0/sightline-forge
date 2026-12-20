@@ -384,7 +384,7 @@ which is why Sightline reports cumulative POD per sector instead of saying nobod
 
 ## Testing
 
-`npm test` (Node 22 or later) runs 490 tests with Node's built-in test runner, against in-memory stand-ins for Forge
+`npm test` (Node 22 or later) runs 492 tests with Node's built-in test runner, against in-memory stand-ins for Forge
 storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is needed.
 
 - **Search map and real-mission maps** (`searchmap`, `scenario`): the map always sums to 1; a known
@@ -500,7 +500,12 @@ site admin, and Reset. The unit tests cover their backend logic.
   hits** created 6 detections), not on a real drone photo of a search area. A real mission also works from field
   reports, team searches and detections imported from any detector's output.
 - A dismissed photo detection credits nearby cells at a review POD of 0.9, which assumes a careful
-  reviewer on a sharp photo. Under trees or in poor light a real review is worth less.
+  reviewer on a sharp photo. Under trees or in poor light a real review is worth less. A dismissed
+  imported detection credits nothing: the app holds one point from another tool, not a photo's
+  footprint, so it cannot say what ground was looked at.
+- An incomplete search with a typed POD is credited across its sector at that POD times the share
+  searched (a quarter, half or three quarters, as the team reports it). That spreads the credit evenly
+  over the sector; only a GPS track puts it on the ground the team walked.
 - The training drone sweep's POD (0.864 × coverage) is optimistic; see the search model.
 - POD values are estimates entered by people. Without imported segments a real mission is a square grid
   (40 × 40 cells in 25 equal sectors, A1 to E5; the training mission has 16, A1 to D4); with them, chance is still counted per map cell, so a segment's edge
@@ -522,7 +527,8 @@ site admin, and Reset. The unit tests cover their backend logic.
   5 minutes; hourly also paces the overdue reminders). Read actions count those waves without writing.
 - Plain-words field reports depend on Forge LLMs. A model can misread a comment, which is why nothing
   is recorded until a person replies "confirm".
-- One mission per project at a time. Once the person is marked found, the search cannot be reopened.
+- One mission per project at a time. A wrong find can be withdrawn (More, Withdraw the find), which
+  reopens the search with the map as it was.
 - Ending a real mission keeps its issues but removes the map, so write the after-action report first.
 
 ## Privacy and security

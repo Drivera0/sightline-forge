@@ -725,11 +725,15 @@ test("a real mission imports detections from any detector and reviews them like 
   assert.equal(m.queue.crop, null);
   assert.match(site.text(imported[0].issueKey, "description"), /From the detector: .*frame 12 red jacket/);
 
-  // Dismissing one credits its cell; the panel view works without a photo.
+  // Dismissing one gives no search credit (the app holds a point, not a photo footprint), and the
+  // review card promises no map change; the panel view works without a photo.
   const before = m.overallPod;
-  await mission.decide(P, imported.find((d) => d.id === "I-01").issueKey, "dismissed", ME);
+  assert.equal(m.queue.ifNotAPerson, undefined);
+  const dismissedKey = imported.find((d) => d.id === "I-01").issueKey;
+  await mission.decide(P, dismissedKey, "dismissed", ME);
+  assert.match(site.issues.get(dismissedKey).comments.join(" "), /The map does not change/);
   m = await mission.getMission(P);
-  assert.ok(m.overallPod > before);
+  assert.equal(m.overallPod, before);
   const view = await mission.getIssueView(P, imported[1].issueKey);
   assert.equal(view.kind, "detection");
   assert.equal(view.frame, null);

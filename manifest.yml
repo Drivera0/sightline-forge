@@ -74,6 +74,8 @@ modules:
           user gives another value, ask which of those four is closest. Then say how the map moved.
           If the team also says it did not finish the sector, found clues, or names areas not covered or
           hazards, pass completed false, clues or notCovered in the team's words. Never invent them.
+          With completed false, also ask about how much of the sector was searched and pass it as
+          coveredPercent.
         - When the user asks for a team briefing ("brief team 2 for B3", or "brief this team" on an
           assignment issue), use brief-team and give its radioBriefing, then the items to check first.
         - When the user asks what to do, what needs doing, or "what's next", use get-next-steps and go
@@ -445,7 +447,12 @@ modules:
           title: Search completed
           type: boolean
           required: false
-          description: "Team debrief: false if the team did not search the whole sector (the POD is then for the part they searched). Leave empty when they completed it or did not say."
+          description: "Team debrief: false if the team did not search the whole sector (the POD is then for the part they searched, and coveredPercent is needed). Leave empty when they completed it or did not say."
+        coveredPercent:
+          title: Share of the sector searched (%)
+          type: number
+          required: false
+          description: "Only with completed false. About how much of the sector the team searched, 5 to 95 percent. The map credits the sector in that proportion. Ask the user; never guess."
         clues:
           title: Clues found
           type: string

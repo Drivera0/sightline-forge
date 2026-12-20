@@ -244,3 +244,27 @@ test("after a partial import only the skipped entries stay in the box", () => {
   const json = JSON.stringify([{ lat: 1, lon: 2 }, { lat: 3, lon: 4 }]);
   assert.deepEqual(JSON.parse(keepSkipped(json, [{ line: 2, reason: "x" }])), [{ lat: 3, lon: 4 }]);
 });
+
+test("the after-action report keeps the whole decision log: newest in the description, the rest in comments", async () => {
+  const site = install();
+  const P = site.projectKey;
+  await mission.startTraining(P, ME);
+  for (let i = 0; i < 12; i++) await mission.releaseNextWave(P).catch(() => null);
+  let m = await mission.getMission(P);
+  for (const d of m.detections) await mission.decide(P, d.issueKey, "unsure", ME);
+  for (const d of m.detections) await mission.decide(P, d.issueKey, "dismissed", ME);
+  for (const sector of ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "C3", "C4", "D1", "D2", "D3", "D4"]) {
+    const a = await mission.createAssignment(P, sector, ME);
+    await mission.completeAssignment(P, a.issueKey, 0.5, ME);
+  }
+  m = await mission.getMission(P);
+  const { issueKey } = await mission.createAfterActionReport(P, ME);
+  const issue = site.issues.get(issueKey);
+  const desc = JSON.stringify(issue.description);
+  assert.match(desc, /The newest 60 of \d+ entries\. The \d+ earlier/);
+  const logComments = issue.comments.filter((c) => /Decision log, entries \d+ to \d+ of/.test(c));
+  assert.ok(logComments.length >= 1);
+  // The first entry of the mission is in the first comment, not lost.
+  assert.match(logComments[0], /entries 1 to/);
+  assert.match(logComments[0], /Mission started/);
+});

@@ -57,21 +57,21 @@ test("assignment description lists what the team reports on return", async () =>
 test("an incomplete search with clues: stored, counted at the team's POD, in the comment, log and report", async () => {
   const { site, P, sector, issueKey } = await setup();
   const view = await mission.completeAssignment(P, issueKey, 0.5, ME, undefined, {
-    debrief: { completed: false, clues: " Red glove by the creek ", notCovered: "North gully not searched; loose rock" },
+    debrief: { completed: false, covered: 50, clues: " Red glove by the creek ", notCovered: "North gully not searched; loose rock" },
   });
-  assert.equal(view.pod, 0.5, "an incomplete search still counts with the POD the team gives");
-  assert.deepEqual(view.debrief, { completed: false, clues: "Red glove by the creek", notCovered: "North gully not searched; loose rock" });
+  assert.equal(view.pod, 0.25, "half the sector at 50% POD is credited across the sector at 25%");
+  assert.deepEqual(view.debrief, { completed: false, covered: 0.5, clues: "Red glove by the creek", notCovered: "North gully not searched; loose rock" });
   const m = await mission.getMission(P);
   assert.equal(m.sectors.find((s) => s.sector === sector).assignment.status, "searched");
 
   const comments = site.issues.get(issueKey).comments.join("\n");
-  assert.match(comments, /searched at 50% POD/);
+  assert.match(comments, /searched at 25% POD \(50% on the 50% of the sector that was searched\)/);
   assert.match(comments, /Team debrief: /);
-  assert.match(comments, /Incomplete search: the POD covers only the part searched\. Clues found: Red glove by the creek\. Not covered or hazards: North gully not searched; loose rock\./);
+  assert.match(comments, /Incomplete search: about 50% of the sector was searched, and the map credits the sector in that proportion\. Clues found: Red glove by the creek\. Not covered or hazards: North gully not searched; loose rock\./);
   assert.match(comments, /Report each clue with Report a sighting/);
   assert.doesNotMatch(comments, /\bclear(ed)?\b/i);
 
-  assert.ok(m.events.some((e) => /searched at 50% POD, nobody found\. Debrief: Incomplete search/.test(e.what)), "decision log carries the debrief");
+  assert.ok(m.events.some((e) => /searched at 25% POD, nobody found\. Debrief: Incomplete search/.test(e.what)), "decision log carries the debrief");
 
   // A later round keeps the earlier debrief on the record.
   await mission.createAssignment(P, sector, ME);
@@ -79,7 +79,7 @@ test("an incomplete search with clues: stored, counted at the team's POD, in the
   assert.ok(m2.events.some((e) => /Debrief: .*Red glove by the creek/.test(e.what)));
 
   const text = site.text((await mission.createAfterActionReport(P, ME)).issueKey);
-  assert.match(text, /Debrief: Incomplete search: the POD covers only the part searched\. Clues found: Red glove by the creek\./);
+  assert.match(text, /Debrief: Incomplete search: about 50% of the sector was searched, and the map credits the sector in that proportion\. Clues found: Red glove by the creek\./);
   assert.doesNotMatch(text, /\bclear(ed)?\b/i);
 });
 
@@ -109,11 +109,12 @@ test("bad debrief input is refused before anything is recorded", async () => {
 test("resolvers pass the debrief from the mission page and the issue panel", async () => {
   const a = await setup();
   const r = await handler(
-    { call: { functionKey: "completeFromPage", payload: { issueKey: a.issueKey, pod: 0.3, completed: false, notCovered: "East slope" } }, context: { extension: { project: { key: a.P } } } },
+    { call: { functionKey: "completeFromPage", payload: { issueKey: a.issueKey, pod: 0.3, completed: false, covered: 75, notCovered: "East slope" } }, context: { extension: { project: { key: a.P } } } },
     { principal: { accountId: ME } },
   );
   assert.equal(r.ok, true, r.error);
-  assert.deepEqual(r.data.debrief, { completed: false, notCovered: "East slope" });
+  assert.deepEqual(r.data.debrief, { completed: false, covered: 0.75, notCovered: "East slope" });
+  assert.equal(r.data.pod, 0.225);
 
   const b = await setup();
   const r2 = await handler(
@@ -126,9 +127,20 @@ test("resolvers pass the debrief from the mission page and the issue panel", asy
 
 test("Rovo record-search-result takes completed, clues and notCovered", async () => {
   const { site, P, sector, issueKey } = await setup();
-  const r = await rovo.recordSearchResult({ projectKey: P, sector, pod: 70, completed: false, clues: "Wrapper on the trail" }, { accountId: ME });
+  const r = await rovo.recordSearchResult({ projectKey: P, sector, pod: 70, completed: false, coveredPercent: 50, clues: "Wrapper on the trail" }, { accountId: ME });
   assert.equal(r.recorded, true, JSON.stringify(r));
-  assert.deepEqual(r.debrief, { completed: false, clues: "Wrapper on the trail" });
+  assert.deepEqual(r.debrief, { completed: false, covered: 0.5, clues: "Wrapper on the trail" });
   assert.match(r.message, /Debrief recorded: Incomplete search/);
   assert.match(site.issues.get(issueKey).comments.join("\n"), /Clues found: Wrapper on the trail\./);
+});
+
+test("an incomplete search without the share searched is refused, so no unsearched ground is credited", async () => {
+  const { P, sector, issueKey } = await setup();
+  await assert.rejects(mission.completeAssignment(P, issueKey, 0.7, ME, undefined, { debrief: { completed: false } }), /needs the share of the sector that was searched/);
+  let m = await mission.getMission(P);
+  assert.notEqual(m.sectors.find((s) => s.sector === sector).assignment.status, "searched");
+  await assert.rejects(mission.completeAssignment(P, issueKey, 0.7, ME, undefined, { debrief: { completed: false, covered: 120 } }), /between 5 and 95 percent/);
+  // The same search at 70% on three quarters of the sector moves the map less than a complete one would.
+  const view = await mission.completeAssignment(P, issueKey, 0.7, ME, undefined, { debrief: { completed: false, covered: 0.75 } });
+  assert.equal(view.pod, 0.525);
 });

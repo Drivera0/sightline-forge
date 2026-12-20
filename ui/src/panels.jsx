@@ -401,9 +401,12 @@ export function PodRecorder({ s, busy, free, onRecord, prompt, grid = null }) {
   const [incomplete, setIncomplete] = useState(false);
   const [clues, setClues] = useState('');
   const [notCovered, setNotCovered] = useState('');
+  const [covered, setCovered] = useState('');
+  // An incomplete search needs the share searched before a POD can be recorded (a GPS track measures it).
+  const needShare = incomplete && !covered;
   const debrief =
     incomplete || clues.trim() || notCovered.trim()
-      ? { ...(incomplete ? { completed: false } : {}), ...(clues.trim() ? { clues: clues.trim() } : {}), ...(notCovered.trim() ? { notCovered: notCovered.trim() } : {}) }
+      ? { ...(incomplete ? { completed: false, ...(covered ? { covered: Number(covered) } : {}) } : {}), ...(clues.trim() ? { clues: clues.trim() } : {}), ...(notCovered.trim() ? { notCovered: notCovered.trim() } : {}) }
       : null;
   let check = null; // the typed effort, when both numbers are valid
   try {
@@ -419,14 +422,14 @@ export function PodRecorder({ s, busy, free, onRecord, prompt, grid = null }) {
         <Btn
           key={pod}
           busy={busy === `pod-${s.sector}`}
-          disabled={!free}
+          disabled={!free || needShare}
           onClick={() => onRecord(s, pod, eff, debrief)}
-          title={check ? `Team estimate ${pct(pod)}; with the coverage figure the map uses ${pct(Math.min(pod, check.pod))}, the lower of the two` : `Record that ${s.sector} was searched ${pct(pod)} thoroughly (POD)`}
+          title={needShare ? 'First pick how much of the sector was searched' : incomplete ? `Record ${pct(pod)} POD on the ${covered}% of ${s.sector} that was searched: the map credits the sector at ${pct((pod * Number(covered)) / 100)}` : check ? `Team estimate ${pct(pod)}; with the coverage figure the map uses ${pct(Math.min(pod, check.pod))}, the lower of the two` : `Record that ${s.sector} was searched ${pct(pod)} thoroughly (POD)`}
         >
           {pct(pod)}
         </Btn>
       ))}
-      <EffortPod effort={effort} setEffort={setEffort} check={check} onRecord={() => onRecord(s, null, eff, debrief)} disabled={!free} />
+      <EffortPod effort={effort} setEffort={setEffort} check={check} onRecord={() => onRecord(s, null, eff, debrief)} disabled={!free || needShare} />
       {grid && <TrackPod s={s} grid={grid} free={free} busy={busy === `pod-${s.sector}`} onRecord={(track) => onRecord(s, null, null, debrief, track)} />}
       <div className="debrief">
         <label>
@@ -434,7 +437,18 @@ export function PodRecorder({ s, busy, free, onRecord, prompt, grid = null }) {
         </label>
         <input type="text" maxLength={500} value={clues} onChange={(e) => setClues(e.target.value)} placeholder="Clues found" aria-label="Clues found" title="Optional. Report each clue with Report a sighting so it becomes its own issue." disabled={!free} />
         <input type="text" maxLength={500} value={notCovered} onChange={(e) => setNotCovered(e.target.value)} placeholder="Not covered or hazards" aria-label="Not covered or hazards" title="Optional: parts of the sector not searched, and hazards" disabled={!free} />
-        {incomplete && <span className="hint">Incomplete: record the POD for the part they searched.</span>}
+        {incomplete && (
+          <label>
+            Share searched{' '}
+            <select value={covered} onChange={(e) => setCovered(e.target.value)} disabled={!free} aria-label="Share of the sector that was searched">
+              <option value="">choose</option>
+              <option value="25">about a quarter</option>
+              <option value="50">about half</option>
+              <option value="75">about three quarters</option>
+            </select>
+          </label>
+        )}
+        {incomplete && <span className="hint">{needShare ? 'Pick the share searched, then the POD for that part.' : `Record the POD for the part they searched. The map credits the sector at that POD times ${covered}%, or use their GPS track.`}</span>}
       </div>
     </div>
   );

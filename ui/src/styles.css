@@ -4753,3 +4753,9 @@ details.outcome[open] > summary {
     padding-right: 6px;
   }
 }
+
+/* Link-styled buttons ("Show on map", a sector name, "Show all") meet the 24 px minimum target size. */
+button.linklike {
+  min-height: 24px;
+  min-width: 24px;
+}

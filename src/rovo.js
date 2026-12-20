@@ -217,7 +217,8 @@ const recordSearchResultVia = (via) =>
     const before = await mission.getMission(projectKey);
     const { issueKey, sector } = await mission.resolveAssignment(projectKey, payload.sector || payload?.context?.jira?.issueKey);
     // The team's optional debrief (ICS 204): completed (default true), clues and areas not covered.
-    const debrief = mission.normalizeDebrief({ completed: payload.completed, clues: payload.clues, notCovered: payload.notCovered });
+    const debrief = mission.normalizeDebrief({ completed: payload.completed, clues: payload.clues, notCovered: payload.notCovered, covered: payload.coveredPercent });
+    if (debrief?.completed === false && debrief.covered == null) throw new Error(`${mission.NEED_SHARE_MESSAGE} Ask the user; do not guess.`);
     const view = await mission.completeAssignment(projectKey, issueKey, pod, accountId, via, { ...(effort ? { effort } : {}), ...(debrief ? { debrief } : {}) });
     const after = await mission.getMission(projectKey);
     const poaOf = (m, sec) => m?.sectors?.find?.((x) => x.sector === sec)?.poa ?? null;

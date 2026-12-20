@@ -328,9 +328,14 @@ function crossCheckOf(a) {
 }
 /** " (Team estimate 70% · coverage says 71.3% (sweep 25 m, spacing 20 m) · map uses 70%)", or "". */
 const podNoteSuffix = (a) => {
-  const n = trackNote(a) ?? podNote(a ? { pod: a.pod, ...crossCheckOf(a) } : null);
-  return n ? ` (${n})` : '';
+  // An incomplete search is credited across the sector at the team's POD times the share searched.
+  const share = a?.podPart != null && a?.covered != null ? `${pct(a.podPart)} on the ${pct(a.covered)} of the sector that was searched` : null;
+  const n = trackNote(a) ?? podNote(a ? { pod: a.podPart ?? a.pod, ...crossCheckOf(a) } : null);
+  const all = [share, n].filter(Boolean).join('; ');
+  return all ? ` (${all})` : '';
 };
+/** Why an incomplete search needs the share searched; a GPS track measures it and needs no figure. */
+export const NEED_SHARE_MESSAGE = 'An incomplete search needs the share of the sector that was searched (for example 50%), so the map credits only that part. Ask the team, or record their GPS track instead.';
 /** The longest clues or not-covered text a team's debrief can hold. */
 export const DEBRIEF_TEXT_MAX = 500;
 /**
@@ -340,7 +345,7 @@ export const DEBRIEF_TEXT_MAX = 500;
  * default was given, so a plain POD click stores exactly what it always did. An incomplete search
  * still counts with the POD the team gives for the part it searched.
  */
-export function normalizeDebrief({ completed, clues, notCovered } = {}) {
+export function normalizeDebrief({ completed, clues, notCovered, covered } = {}) {
   const text = (v, label) => {
     if (v == null) return '';
     if (typeof v !== 'string') throw new Error(`${label} must be text.`);
@@ -357,15 +362,23 @@ export function normalizeDebrief({ completed, clues, notCovered } = {}) {
   }
   const cl = text(clues, 'Clues found');
   const nc = text(notCovered, 'Not covered or hazards');
+  // The share of the sector an incomplete search covered: a percent (5 to 95) or the same as a fraction.
+  let share = null;
+  if (!done && covered != null && covered !== '') {
+    const n = Number(String(covered).replace('%', ''));
+    const f = n > 1 ? n / 100 : n;
+    if (!Number.isFinite(f) || f < 0.05 || f > 0.95) throw new Error('The share of the sector searched must be between 5 and 95 percent.');
+    share = Math.round(f * 100) / 100;
+  }
   if (done && !cl && !nc) return null;
-  return { completed: done, ...(cl ? { clues: cl } : {}), ...(nc ? { notCovered: nc } : {}) };
+  return { completed: done, ...(share != null ? { covered: share } : {}), ...(cl ? { clues: cl } : {}), ...(nc ? { notCovered: nc } : {}) };
 }
 const endStop = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
 /** "Incomplete search: the POD covers only the part searched. Clues found: ... Not covered or hazards: ...", or "". */
 export function debriefText(d) {
   if (!d) return '';
   return [
-    d.completed === false ? 'Incomplete search: the POD covers only the part searched.' : '',
+    d.completed === false ? (d.covered != null ? `Incomplete search: about ${pct(d.covered)} of the sector was searched, and the map credits the sector in that proportion.` : 'Incomplete search: the POD covers only the part searched.') : '',
     d.clues ? `Clues found: ${endStop(d.clues)}` : '',
     d.notCovered ? `Not covered or hazards: ${endStop(d.notCovered)}` : '',
   ]
@@ -376,6 +389,9 @@ const debriefOf = (a) => (a?.debrief ? { debrief: a.debrief } : {});
 /** A search recorded from the team's GPS track: credit per cell along the path (src/lib/track.js). */
 const trackOf = (a) => (a?.track ? { track: a.track } : {});
 /** A sector's record must stay well inside the storage limit for one value (240 KiB). */
+/** Decision log entries written in the after-action report's description; earlier ones go in comments. */
+const AAR_LOG_INLINE = 60;
+const AAR_LOG_PER_COMMENT = 80;
 export const ASG_RECORD_MAX_BYTES = 180000;
 /**
  * Keep a sector's record inside the storage limit. Each GPS track holds a credit for every cell it
@@ -452,12 +468,13 @@ function computeMap(mission, scn, decisions, assignments) {
   // photo (they were held for review), so this is not a second count of the flight. It is counted
   // once per photo and cell: several dismissed detections in one photo that share a cell are one
   // look at it, not several. A dismissed field report gives no search credit: nobody searched the
-  // ground because of it.
+  // ground because of it. Neither does a dismissed imported detection: the app holds one point from
+  // another tool, not the footprint of a photo, so it cannot say what ground the reviewer looked at.
   const reviewPod = Math.min(params.reviewPod, params.podCap);
   const dismissedDrone = Object.entries(decisions)
     .filter(([, d]) => d.decision === 'dismissed')
     .map(([id, d]) => detailOf(id, d))
-    .filter((det) => det?.source === 'drone');
+    .filter((det) => det?.source === 'drone' && !det.imported);
   for (const look of reviewLooks(dismissedDrone, reviewPod)) apply(look, { kind: 'review' });
   // Every recorded team search of a sector counts, including earlier rounds of a sector that has
   // since been assigned again.
@@ -752,6 +769,7 @@ function withReviewImpact(s) {
   const { grid, sectorsPerSide } = s.map;
   return (d) => {
     if (d.decision !== 'pending' || d.source !== 'drone') return d;
+    if (s.decisions[d.id]?.imported) return d; // dismissing an imported detection does not move the map
     const cells = detailOf(d.id, s.decisions[d.id])?.cells ?? [];
     if (!cells.length) return d;
     const credited = capLook(s.map.missed, cells.map((c) => [c, reviewPod]), s.scn.params.podCap ?? 1);
@@ -1939,7 +1957,7 @@ export function parseDetections(text) {
 
 /**
  * Import detections from any detector into a real mission. Each becomes a detection issue that a
- * person reviews like a drone detection; dismissing one credits the cell it is in at the review POD.
+ * person reviews like a drone detection; dismissing one removes it from the queue and gives no search credit (the app has a point, not a photo footprint).
  */
 export async function importDetections(projectKey, accountId, text) {
   const mission = await kvs.get(missionKey(projectKey));
@@ -2062,7 +2080,9 @@ export async function decide(projectKey, issueKey, decision, accountId, via) {
       : `Marked as a person. Sector ${det.sector} is flagged as a confirmed sighting for a ground team to verify and moves to the top of the recommendations; the map keeps its probability there.`,
     dismissed: isReport
       ? 'Marked as not credible. The map does not change: nobody searched the ground because of this report.'
-      : `Marked as not a person. The cells around it now count as reviewed at ${pct(reviewPod)} POD, and the map moves probability elsewhere.`,
+      : det.imported
+        ? 'Marked as not a person. The map does not change: this detection came from another tool as a single point, so no ground is counted as searched because of it.'
+        : `Marked as not a person. The cells around it now count as reviewed at ${pct(reviewPod)} POD, and the map moves probability elsewhere.`,
     unsure: 'Marked unsure. It stays held for review: no search credit and no lead until someone decides.',
   }[decision];
   // The decision is stored: what follows keeps the Jira issue in step, and a failure there is logged.
@@ -3304,6 +3324,19 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
     const check = crossCheckPod({ podTeam: teamGiven ? pod : null, effort, podCap });
     cross = check.podCoverage == null ? {} : { podTeam: check.podTeam, podCoverage: check.podCoverage, effort: check.effort };
     pod = check.pod;
+    // An incomplete search: the POD is for the part searched, so the sector as a whole is credited
+    // with that POD times the share searched. Crediting the whole sector at the part's POD would
+    // count ground nobody walked.
+    if (debrief?.completed === false) {
+      if (debrief.covered == null) throw new Error(NEED_SHARE_MESSAGE);
+      cross = { ...cross, podPart: pod, covered: debrief.covered };
+      pod = Math.round(pod * debrief.covered * 1000) / 1000;
+    }
+  }
+  // A track measures what was covered, so a typed share is not kept beside it.
+  if (segments && debrief?.covered != null) {
+    const { covered: _dropped, ...rest } = debrief;
+    debrief = rest;
   }
   const at = new Date().toISOString();
   // Written under the mission lock on the latest copy of the record, only while the mission runs and
@@ -3386,6 +3419,11 @@ async function writeAfterActionReport(projectKey, accountId, via) {
   const issueLink = (k) => (k ? jira.adf.text(k, [{ type: 'link', attrs: { href: `${base}/browse/${k}` } }]) : jira.adf.text('-'));
   const sectors = sectorLabels(map.sectorsPerSide).sort((a, b) => poa[b] - poa[a]);
   const segmentMission = isSegmentLayout(map.sectorsPerSide);
+  // The whole decision log goes on the report, oldest first: the newest entries in the description and
+  // the earlier ones as comments, because ending a real mission removes the stored log.
+  const logLine = (e) => [jira.adf.text(`${new Date(e.at).toUTCString()} — `), mention(e.by), jira.adf.text(` — ${e.what}`), ...(e.issueKey ? [jira.adf.text(' '), issueLink(e.issueKey)] : [])];
+  const wholeLog = s.events.slice().reverse();
+  const earlierLog = wholeLog.slice(0, Math.max(0, wholeLog.length - AAR_LOG_INLINE));
   const top = s.ranked[0];
   const score = scorecardOf(scn, detections);
   const accountability = agentAccountability({ mission, decisions: s.decisions, assignments, thisReport: { by: accountId, via } });
@@ -3479,14 +3517,8 @@ async function writeAfterActionReport(projectKey, accountId, via) {
         ]
       : []),
     ADF.heading(2, 'Decision log'),
-    ...(s.events.length > 60 ? [jira.adf.p(jira.adf.text(`The last 60 of ${s.events.length} entries.`))] : []),
-    ADF.bullets(
-      s.events
-        .slice()
-        .reverse()
-        .slice(-60)
-        .map((e) => [jira.adf.text(`${new Date(e.at).toUTCString()} — `), mention(e.by), jira.adf.text(` — ${e.what}`), ...(e.issueKey ? [jira.adf.text(' '), issueLink(e.issueKey)] : [])]),
-    ),
+    ...(earlierLog.length ? [jira.adf.p(jira.adf.text(`The newest ${AAR_LOG_INLINE} of ${s.events.length} entries. The ${earlierLog.length} earlier ${earlierLog.length === 1 ? 'entry follows' : 'entries follow'} in the comments on this issue, oldest first, so the whole log is kept.`))] : []),
+    ADF.bullets(wholeLog.slice(-AAR_LOG_INLINE).map(logLine)),
     ...accountabilitySection(accountability),
     ADF.heading(2, 'Method and limits'),
     ADF.bullets([
@@ -3511,6 +3543,12 @@ async function writeAfterActionReport(projectKey, accountId, via) {
     properties: { [PROPERTY]: propFor(mission, { kind: 'report-document', mission: mission.kind }) },
     description: { type: 'doc', version: 1, content },
   });
+  for (let i = 0; i < earlierLog.length; i += AAR_LOG_PER_COMMENT) {
+    const part = earlierLog.slice(i, i + AAR_LOG_PER_COMMENT);
+    await jira
+      .addComment(issueKey, [jira.adf.p(jira.adf.text(`Decision log, entries ${i + 1} to ${i + part.length} of ${wholeLog.length} (oldest first).`)), ADF.bullets(part.map(logLine))])
+      .catch(softJira('after-action report log comment'));
+  }
   // Remember the latest report on the mission record, so the page can link to it after a reload, and
   // every report this mission wrote (reportIssueKeys), so resetting a training mission can remove them.
   await inMission(projectKey, missionIdOf(mission), (latest) => ({

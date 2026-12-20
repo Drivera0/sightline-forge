@@ -217,7 +217,7 @@ resolver.define(
 );
 
 /** The team's optional debrief from a payload (completed, clues, notCovered); checked in mission.js. */
-const debriefOf = (payload) => ({ completed: payload?.completed, clues: payload?.clues, notCovered: payload?.notCovered });
+const debriefOf = (payload) => ({ completed: payload?.completed, clues: payload?.clues, notCovered: payload?.notCovered, covered: payload?.covered });
 
 // ---------- issue panel ----------
 
