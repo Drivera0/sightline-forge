@@ -4901,3 +4901,24 @@ button.linklike {
 .team-chips .chip button:hover:not(:disabled) {
   color: var(--text);
 }
+
+/* The sector panel's closing note takes the panel's full width, and on a narrow page (Jira's
+   sidebar open on a laptop) its buttons drop under the figures instead of squeezing them. */
+.inspect > .hint {
+  grid-column: 1 / -1;
+}
+@media (max-width: 760px) {
+  .inspect {
+    grid-template-columns: auto 1fr;
+  }
+  .inspect .act {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    width: auto;
+  }
+}
+/* A dropdown in a dialog sits under its label, like the text boxes do. */
+.dialog > label > select {
+  display: block;
+  margin-top: 4px;
+}
