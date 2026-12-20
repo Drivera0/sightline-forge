@@ -4215,6 +4215,11 @@ select:focus {
     flex-direction: column;
     align-items: flex-start;
   }
+  /* stacked: the text takes its own height, not the 260px it asks for when it sits beside the button */
+  .so-text {
+    flex: none;
+    width: 100%;
+  }
 }
 
 /* a field with a note under it must not stretch the boxes beside it */
@@ -4488,6 +4493,9 @@ button.stage-btn:focus-visible {
   .status-sentence > .pop-wrap:nth-child(n + 3) {
     border-top: 1px solid var(--border);
   }
+}
+/* six stages need about 900px to show their titles in full; below that they wrap to two rows of three */
+@media (max-width: 900px) {
   .stage-track {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
