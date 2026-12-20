@@ -145,6 +145,8 @@ export function agentAccountability(records = {}) {
       lines.push(`${n} agent action${n === 1 ? ' has' : 's have'} no approving account on record.`);
     }
   }
+  // What the total is made of, so it can be checked against the decision log and the tables above.
+  if (total > 1) lines.push(`Counted: ${listOf(KINDS.filter((k) => byKind[k]).map((k) => plural(byKind[k].total, noun(k, 1), noun(k, 2))))}.`);
   if (byKind.decision) lines.push('Each detection keeps its latest decision only, so a call that was changed counts once, under the person and channel of the latest call.');
   return { total, viaRovo: inRovo, viaMcp, viaAgent: agent.length, viaComment: fromComments.length, inPage, byKind, commentKinds, byPerson, lines };
 }

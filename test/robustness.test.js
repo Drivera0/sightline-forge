@@ -537,4 +537,5 @@ test("route and containment tasks are tracked, logged and reported, and give no 
   assert.match(text, /Hold the road gate/);
   // Start, two tasks started and ended, the suspension and this report: the count matches the log.
   assert.match(text, /None of the 7 recorded actions came through the Rovo agent/);
+  assert.match(text, /Counted: 1 mission start, 1 after-action report and 5 command decisions\./);
 });
