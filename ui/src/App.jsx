@@ -59,7 +59,7 @@ import {
   readConsoleChosen,
   writeConsoleChosen,
 } from './focus.js';
-import { briefCopy, keepSkipped } from './format.js';
+import { briefCopy, keepSkipped, decisionInfo } from './format.js';
 import { MissionBrief, StatusSentence, MapHelp, Credits, OutcomeStrip, useMissionMinutes } from './Brief.jsx';
 import Replay from './Replay.jsx';
 import PlanInsights from './PlanInsights.jsx';
@@ -170,6 +170,7 @@ export default function App() {
   const [suspendDlg, setSuspendDlg] = useState(null);
   const [handDlg, setHandDlg] = useState(null);
   const [recallDlg, setRecallDlg] = useState(null);
+  const [lkpDlg, setLkpDlg] = useState(null); // move the last known point: { lat, lon, reason }
   const [help, setHelp] = useState(false);
   const [wroteReport, setWroteReport] = useState(false);
   const [sweepStalled, setSweepStalled] = useState(null);
@@ -722,6 +723,15 @@ export default function App() {
     }
   };
 
+  const moveLkp = async () => {
+    const { lat, lon, reason } = lkpDlg;
+    const r = await run('lkp', () => call('moveLastKnownPoint', { lat, lon, reason }), false);
+    if (r) {
+      setLkpDlg(null);
+      const mv = r.lkpMove;
+      toast(mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
+    }
+  };
   const suspendSearch = async () => {
     const reason = suspendDlg.reason;
     const r = await run('suspend', () => call('suspendSearch', { reason }), false);
@@ -994,6 +1004,9 @@ export default function App() {
       : []),
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
+    ...(!found && !training
+      ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '' }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
+      : []),
     ...(!found && !training
       ? [
           data.suspended
@@ -1635,6 +1648,58 @@ export default function App() {
         {data.simulatedPath && <span>Training data: real aerial test photos on a simulated flight path. No real person is missing.</span>}
       </div>
 
+      {lkpDlg && (
+        <Dialog title="Move the last known point" onClose={() => setLkpDlg(null)}>
+          <p>
+            Use this when new evidence puts the person somewhere else: a confirmed sighting, a phone ping, a clue that is surely theirs. The starting chances are rebuilt around the new point and every recorded search
+            and review is applied again on top. The sectors do not move, so no search loses the ground it covered. The point must be on this map; the move and its reason go in the decision log.
+          </p>
+          {data.detections.some((d) => d.lat != null && d.lon != null) && (
+            <label>
+              Use the position of{' '}
+              <select
+                value=""
+                onChange={(e) => {
+                  const d = data.detections.find((x) => x.id === e.target.value);
+                  if (d) setLkpDlg({ ...lkpDlg, lat: Number(d.lat).toFixed(5), lon: Number(d.lon).toFixed(5), reason: lkpDlg.reason || `${d.source === 'report' ? 'Field report' : 'Detection'} ${d.id} in sector ${d.sector}` });
+                }}
+                aria-label="Use the position of a report or detection"
+              >
+                <option value="">a report or detection…</option>
+                {data.detections
+                  .filter((d) => d.lat != null && d.lon != null)
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.id} · sector {d.sector} · {decisionInfo(d).text}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          <div className="row">
+            <label>
+              Latitude
+              <input type="text" inputMode="decimal" value={lkpDlg.lat} onChange={(e) => setLkpDlg({ ...lkpDlg, lat: e.target.value })} placeholder={data.lkp ? data.lkp.lat.toFixed(5) : '49.37120'} />
+            </label>
+            <label>
+              Longitude
+              <input type="text" inputMode="decimal" value={lkpDlg.lon} onChange={(e) => setLkpDlg({ ...lkpDlg, lon: e.target.value })} placeholder={data.lkp ? data.lkp.lon.toFixed(5) : '-122.94300'} />
+            </label>
+          </div>
+          <label>
+            Reason (goes on the record)
+            <textarea maxLength={500} value={lkpDlg.reason} onChange={(e) => setLkpDlg({ ...lkpDlg, reason: e.target.value })} placeholder="Phone ping at 14:20 placed the phone near the north trailhead" />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setLkpDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="primary" onClick={moveLkp} disabled={!lkpDlg.lat.trim() || !lkpDlg.lon.trim() || lkpDlg.reason.trim().length < 3} busy={busy === 'lkp'}>
+              Move the point
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
       {suspendDlg && (
         <Dialog title="Suspend the search?" onClose={() => setSuspendDlg(null)}>
           <p>

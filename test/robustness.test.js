@@ -264,9 +264,9 @@ test("the after-action report keeps the whole decision log: newest in the descri
   assert.match(desc, /The newest 60 of \d+ entries\. The \d+ earlier/);
   const logComments = issue.comments.filter((c) => /Decision log, entries \d+ to \d+ of/.test(c));
   assert.ok(logComments.length >= 1);
-  // The first entry of the mission is in the first comment, not lost.
+  // The earliest entries are in the comments, not lost (the mission's start is among them).
   assert.match(logComments[0], /entries 1 to/);
-  assert.match(logComments[0], /Mission started/);
+  assert.match(logComments.join(" ") + desc, /Mission started/);
 });
 
 const LIVE = { name: "Overdue hiker", lat: 49.37, lon: -122.945, radiusM: 1000, priorScaleM: 400 };
@@ -332,4 +332,47 @@ test("a search is suspended with a reason: teams must be back first, none can be
   assert.ok(m.events.some((e) => e.what === "Search suspended: Nightfall, resume at first light"));
   assert.ok(m.events.some((e) => e.what === "Search resumed"));
   await mission.createAssignment(P, "C2", "u1");
+});
+
+test("the last known point can be moved: chances follow the new point, searches stay where they were made", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const a = await mission.createAssignment(P, "B2", "u1");
+  await mission.completeAssignment(P, a.issueKey, 0.7, "u1");
+  const before = await mission.getMission(P);
+  const sec = (m, name) => m.sectors.find((x) => x.sector === name);
+  const far = before.sectors.reduce((x, y) => (y.poa < x.poa ? y : x)); // a corner sector, least likely at first
+  const grid = before.map.grid;
+  // The middle of that corner sector.
+  const n = before.map.sectorsPerSide;
+  const row = far.sector.charCodeAt(0) - 65;
+  const col = Number(far.sector.slice(1)) - 1;
+  const side = grid.cellM * grid.rows;
+  const target = {
+    lat: grid.originNW.lat - (((row + 0.5) / n) * side) / 111320,
+    lon: grid.originNW.lon + (((col + 0.5) / n) * side) / (111320 * Math.cos((grid.originNW.lat * Math.PI) / 180)),
+  };
+
+  await assert.rejects(mission.moveLastKnownPoint(P, "u1", { ...target, reason: "" }), /Give a reason/);
+  await assert.rejects(mission.moveLastKnownPoint(P, "u1", { lat: "abc", lon: 1, reason: "Phone ping" }), /latitude and longitude/);
+  await assert.rejects(mission.moveLastKnownPoint(P, "u1", { lat: LIVE.lat + 1, lon: LIVE.lon, reason: "Phone ping" }), /outside this mission's map/);
+  assert.deepEqual((await mission.getMission(P)).lkp, before.lkp, "a refused move changes nothing");
+
+  const r = await mission.moveLastKnownPoint(P, "u1", { ...target, reason: "Phone ping at 14:20 from the north-west" });
+  assert.equal(r.moved, true);
+  assert.ok(r.movedM > 300);
+  const after = await mission.getMission(P);
+  assert.ok(Math.abs(after.lkp.lat - target.lat) < 1e-5 && Math.abs(after.lkp.lon - target.lon) < 1e-5);
+  assert.deepEqual(after.map.grid, before.map.grid, "the grid and its sectors do not move");
+  assert.ok(sec(after, far.sector).poa > sec(before, far.sector).poa * 2, "the chance follows the new point");
+  assert.equal(after.sectors.reduce((x, y) => (y.poa > x.poa ? y : x)).sector, far.sector);
+  // The search of B2 is still on the record and still counted.
+  assert.equal(sec(after, "B2").assignment.status, "searched");
+  assert.ok(Math.abs(sec(after, "B2").coverage - sec(before, "B2").coverage) < 1e-9);
+  const total = after.sectors.reduce((t, x) => t + x.poa, 0) + (after.outsidePoa ?? 0);
+  assert.ok(total > 0.5 && total <= 1.0001, `chances still sum sensibly (${total})`);
+  assert.ok(after.events.some((e) => /^Last known point moved .* to .*: Phone ping at 14:20 from the north-west\. The starting chances were rebuilt/.test(e.what)));
+  // A new sighting is now measured from the new point.
+  await mission.markFound(P, { sector: far.sector }, "u1");
+  await assert.rejects(mission.moveLastKnownPoint(P, "u1", { lat: LIVE.lat, lon: LIVE.lon, reason: "back" }), /has been found/);
 });

@@ -20,6 +20,6 @@ To undo everything: **More > Reset mission** deletes the issues the app created 
 What Sightline never does: say an area is empty. It reports how thoroughly each area was searched,
 because a search at 70% misses a person who is there 30% of the time.
 
-Checked by tests, not only by hand: 495 tests, including three worked examples from the U.S. Coast
+Checked by tests, not only by hand: 496 tests, including three worked examples from the U.S. Coast
 Guard's "The Theory of Search" (1996) that the map arithmetic reproduces. What has and has not been
 checked live is listed in [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md). Full details: [README.md](README.md).

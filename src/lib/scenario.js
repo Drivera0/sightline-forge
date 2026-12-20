@@ -520,8 +520,13 @@ export function validateConsensus(input, labels = gridLabels(LIMITS.sectorsPerSi
  * `sectorsPerSide` is stored with each real mission when it starts (see mission.startLive), so a
  * mission keeps its layout when the default changes. Missions started before it was stored used 4.
  */
-export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, consensus, segments, walk, sectorsPerSide = LIMITS.sectorsPerSide }) {
-  if (Array.isArray(segments) && segments.length) return buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus, walk });
+/**
+ * `moved` is the last known point after it was moved during the mission ({ lat, lon }). The grid and
+ * its sectors stay where the mission started them (around lat, lon), so every recorded search keeps
+ * its cells; only the starting chances are measured from the new point.
+ */
+export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, consensus, segments, walk, moved = null, sectorsPerSide = LIMITS.sectorsPerSide }) {
+  if (Array.isArray(segments) && segments.length) return buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus, walk, moved });
   const n = LIMITS.cellsPerSide;
   const cellM = (2 * radiusM) / n;
   const originNW = {
@@ -532,12 +537,15 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
   const useRings = Array.isArray(rings) && rings.length === 4;
   // With walking times stored (see validateWalk), distance means walking distance over the terrain.
   const walkM = walkDistances(walk, n * n);
-  let raw = useRings ? ringWeights(rings, n, cellM, radiusM) : [];
+  // The last known point's place on the grid, in metres from its north-west corner: the centre, unless it was moved.
+  const lkpEast = moved ? (moved.lon - originNW.lon) * mPerDegLon(originNW.lat) : radiusM;
+  const lkpSouth = moved ? (originNW.lat - moved.lat) * M_PER_DEG_LAT : radiusM;
+  let raw = useRings ? ringWeights(rings, n, cellM, lkpEast, lkpSouth) : [];
   if (useRings && walkM) raw = walkRingWeights(raw, rings, walkM);
   for (let r = 0; !useRings && r < n; r++) {
     for (let c = 0; c < n; c++) {
-      const east = (c + 0.5) * cellM - radiusM;
-      const south = (r + 0.5) * cellM - radiusM;
+      const east = (c + 0.5) * cellM - lkpEast;
+      const south = (r + 0.5) * cellM - lkpSouth;
       raw.push(Math.exp(-(walkM ? walkM[r * n + c] : Math.hypot(east, south)) / priorScaleM));
     }
   }
@@ -556,7 +564,7 @@ export function buildScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
   const inside = Math.min(1 - LIMITS.outsidePrior, useRings ? raw.mapped ?? 1 : 1);
   return {
     name,
-    lkp: { lat, lon },
+    lkp: moved ? { lat: moved.lat, lon: moved.lon } : { lat, lon },
     grid,
     sectorsPerSide,
     prior: raw.map((v) => (v / total) * inside),
@@ -615,7 +623,7 @@ function centreOf(geometry, cellIdx, originNW, cellM, n) {
  * 80 cells on a side, until every segment has at least 4 cells. The distance prior (or the rings)
  * from the last known point still shapes the chance inside and across segments.
  */
-function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus, walk }) {
+function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, ringSource, segments, consensus, walk, moved = null }) {
   const segs = segments.map((s) => {
     const pts = polygonsOf(s.geometry).flatMap((p) => p[0]);
     const la = pts.map((c) => c[1]);
@@ -651,8 +659,10 @@ function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
     cells[s.label].push(idx);
   }
   const grid = { originNW: { lat: r6(originNW.lat), lon: r6(originNW.lon) }, cellM, rows: n, cols: n };
-  const lkpEast = (lon - grid.originNW.lon) * mPerDegLon(grid.originNW.lat);
-  const lkpSouth = (grid.originNW.lat - lat) * M_PER_DEG_LAT;
+  // The grid was laid out around the first last known point; the chances are measured from the current one.
+  const lkpNow = moved ?? { lat, lon };
+  const lkpEast = (lkpNow.lon - grid.originNW.lon) * mPerDegLon(grid.originNW.lat);
+  const lkpSouth = (grid.originNW.lat - lkpNow.lat) * M_PER_DEG_LAT;
   const useRings = Array.isArray(rings) && rings.length === 4;
   const walkM = walkDistances(walk, n * n);
   const ringShape = useRings ? ringWeights(rings, n, cellM, lkpEast, lkpSouth) : null;
@@ -684,7 +694,7 @@ function buildSegmentScenario({ name, lat, lon, radiusM, priorScaleM, rings, rin
   const layout = { kind: 'segments', labels: sectors.map((s) => s.label), cellSector, cells, sectors };
   return {
     name,
-    lkp: { lat, lon },
+    lkp: { lat: lkpNow.lat, lon: lkpNow.lon },
     grid,
     sectorsPerSide: null,
     layout,

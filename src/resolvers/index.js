@@ -117,6 +117,15 @@ resolver.define('startTraining', write(({ context }) => mission.startTraining(pr
 resolver.define('setConsensus', write(({ payload, context }) => mission.setConsensus(projectOf(context), context.accountId, payload ?? {})));
 // Starting map on walking time over the terrain (the page computes the minutes), or back to distance.
 resolver.define('setTravelBasis', write(({ payload, context }) => mission.setTravelBasis(projectOf(context), context.accountId, payload ?? {})));
+// New evidence moves the last known point: the starting chances are rebuilt around it, searches reapplied.
+resolver.define(
+  'moveLastKnownPoint',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    const result = await mission.moveLastKnownPoint(projectKey, context.accountId, payload ?? {});
+    return { ...(await mission.getMission(projectKey)), lkpMove: result };
+  }),
+);
 resolver.define('startLive', write(({ payload, context }) => mission.startLive(projectOf(context), context.accountId, payload ?? {})));
 resolver.define('startSample', write(({ context }) => mission.startSample(projectOf(context), context.accountId)));
 // Where a sector's chance came from (the receipt): the same function the agent's reads use.

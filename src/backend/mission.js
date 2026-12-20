@@ -624,6 +624,12 @@ async function snapshot(projectKey, { release = false } = {}) {
       { at: r.at, by: r.by, what: `Find in sector ${r.sector} withdrawn: the search was reopened`, issueKey: null },
     ]),
     // Changes to the starting map are decisions too: who changed it and when stays on the record.
+    ...(mission.lkpLog ?? []).map((x) => ({
+      at: x.at,
+      by: x.by ?? null,
+      what: `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
+      issueKey: null,
+    })),
     ...(mission.travelLog ?? []).map((t) => ({
       at: t.at,
       by: t.by,
@@ -1666,6 +1672,50 @@ function lastSeenWords(mission, now = Date.now()) {
         : ` On foot over this terrain, about ${pct}% of the map is within reach in that time; the rest is further than a walk of ${ago}. That is a limit on walking, not where the person is.`;
   }
   return { lastSeen: `Last seen ${ago} ago (entered when the mission started).${reach}` };
+}
+
+/**
+ * Move the last known point when new evidence comes in (a confirmed sighting, a phone ping, a clue).
+ * The grid and its sectors stay where the mission started them, so every recorded search keeps the
+ * ground it covered; the starting chances are rebuilt around the new point and every search and
+ * review is reapplied on top. The point must be on the map: the map itself cannot grow. Walking
+ * times were measured from the old point, so they are dropped (the page can measure them again).
+ */
+export async function moveLastKnownPoint(projectKey, accountId, input, via) {
+  const { mission } = await load(projectKey);
+  if (!mission) throw new Error('No mission is running in this project.');
+  if (mission.kind !== 'live') throw new Error('The training mission has a fixed starting map. Start a real mission to move the last known point.');
+  if (mission.found) throw new Error('The person has been found; the starting map can no longer change.');
+  const lat = Number(input?.lat);
+  const lon = Number(input?.lon);
+  if (input?.lat == null || input?.lat === '' || input?.lon == null || input?.lon === '' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    throw new Error('Give the new last known point as latitude and longitude in decimal degrees, for example 49.3712, -122.9430.');
+  }
+  const why = reasonText(input?.reason, 'moving the last known point', 500);
+  const scn0 = scenarioOf(mission);
+  const to = { lat: Math.round(lat * 1e6) / 1e6, lon: Math.round(lon * 1e6) / 1e6 };
+  if (cellAt(scn0.grid, to.lat, to.lon) < 0) {
+    throw new Error(`That point is outside this mission's map (${km(distanceM(scn0.lkp, to))} from the current last known point). The map cannot grow during a mission. Write the after-action report, end this mission, and start a new one around the new point.`);
+  }
+  const movedM = distanceM(scn0.lkp, to);
+  if (movedM < 1) throw new Error('That is where the last known point already is.');
+  const at = new Date().toISOString();
+  let hadWalk = false;
+  const r = await inMission(projectKey, missionIdOf(mission), async (latest) => {
+    if (latest.found) throw new Error('The person has been found; the starting map can no longer change.');
+    const { walk: oldWalk, ...geo } = latest.geo;
+    hadWalk = !!oldWalk;
+    const from = scenarioOf(latest).lkp;
+    const entry = { at, by: accountId ?? null, from, to, reason: why, ...(via ? { via } : {}) };
+    return { mission: { ...latest, geo: { ...geo, moved: to }, lkpLog: [...(latest.lkpLog ?? []), entry].slice(-20) } };
+  });
+  if (!r.current) throw new Error('This mission ended while the last known point was being moved. Nothing was changed.');
+  const notes = [
+    'The sectors did not move, and every recorded search and review still counts where it was made.',
+    ...(hadWalk ? ['Walking times were measured from the old point, so the map is back on straight-line distance until they are measured again.'] : []),
+    ...(mission.geo.consensus ? ['The starting chances your planners set still apply to each sector. Set them again if the new point changes their view.'] : []),
+  ];
+  return { moved: true, at, to, movedM: Math.round(movedM), bearing: bearing(scn0.lkp, to).word, notes };
 }
 
 export async function setTravelBasis(projectKey, accountId, input) {
