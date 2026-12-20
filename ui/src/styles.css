@@ -5191,3 +5191,106 @@ button.linklike {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* stage tracker: a stage is one block, and a button where it can take you to its panel */
+.stage {
+  display: block;
+  padding: 0;
+}
+.stage-btn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.stage-btn {
+  cursor: pointer;
+}
+button.stage-btn:hover {
+  background: var(--hover);
+}
+button.stage-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* ---------- mission header ---------- */
+.topbar .title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.topbar .brand h1 {
+  font-size: 20px;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+}
+.badge.state {
+  letter-spacing: 0.04em;
+}
+.mission-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ---------- panels: a titled bar over the content ---------- */
+.card > header:not(:last-child) {
+  padding-bottom: var(--s2, 8px);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--sunken) 55%, transparent);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.card > header h2 {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.card > header + .body {
+  padding-top: var(--s3, 12px);
+}
+
+
+/* panels with their own markup: the same title style as every other panel */
+.detect-title,
+.folded-row h2 {
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: var(--w-semibold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+/* a panel whose body has nothing in it yet shows its title bar alone */
+.card > .body:empty {
+  display: none;
+}
+.card > header:has(+ .body:empty) {
+  padding-bottom: var(--s3, 12px);
+  border-bottom: 0;
+  background: none;
+}
+.tasks ul {
+  padding: var(--s2, 8px) var(--s2, 8px) var(--s2, 8px);
+}
+.card > header + .fold-line {
+  margin-top: var(--s2, 8px);
+}
+/* empty states read as a quiet note, not as missing content */
+.card > .body.empty {
+  padding: var(--s4, 16px);
+  color: var(--text-3);
+  font-size: 13px;
+  text-align: center;
+}

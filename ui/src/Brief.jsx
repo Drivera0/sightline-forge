@@ -202,18 +202,35 @@ export function StatusSentence({ data, onJump, free = null }) {
 }
 
 /** Where the mission stands: six stages, the ones that need something now marked. */
-export function StageTrack({ data, training = false }) {
+export function StageTrack({ data, training = false, onJump = null }) {
   const stages = missionStages(data, { training });
   const words = { done: 'done', now: 'needs doing now', todo: 'not yet', skip: 'not needed' };
   return (
     <ol className="stage-track" aria-label="Where this mission stands">
       {stages.map((s, i) => (
-        <li key={s.key} className={`stage ${s.state}`} aria-current={s.state === 'now' ? 'step' : undefined} title={`${s.title}: ${words[s.state]}`}>
-          <span className="stage-n" aria-hidden="true">
-            {s.state === 'done' ? '✓' : i + 1}
-          </span>
-          <span className="stage-t">{s.title}</span>
-          <span className="stage-note">{s.note}</span>
+        <li key={s.key} className={`stage ${s.state}`} aria-current={s.state === 'now' ? 'step' : undefined}>
+          {(() => {
+            const inner = (
+              <>
+                <span className="stage-n" aria-hidden="true">
+                  {s.state === 'done' ? '✓' : i + 1}
+                </span>
+                <span className="stage-t">{s.title}</span>
+                <span className="stage-note">{s.note}</span>
+              </>
+            );
+            // The three stages that repeat while the search runs jump to their panel.
+            const to = !data.found && onJump ? { review: 'review', assign: 'free', search: 'teams' }[s.key] : null;
+            return to ? (
+              <button type="button" className="stage-btn" onClick={() => onJump(to)} title={`${s.title}: ${words[s.state]}. Go to it.`}>
+                {inner}
+              </button>
+            ) : (
+              <span className="stage-btn" title={`${s.title}: ${words[s.state]}`}>
+                {inner}
+              </span>
+            );
+          })()}
         </li>
       ))}
     </ol>

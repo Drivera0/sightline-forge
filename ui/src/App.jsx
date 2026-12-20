@@ -1584,6 +1584,13 @@ export default function App() {
                   TRAINING
                 </span>
               )}
+              <span className={`badge state ${found ? 'lead' : data.suspended ? 'review' : 'ok'}`}>{found ? 'PERSON FOUND' : data.suspended ? 'SUSPENDED' : 'SEARCH IN PROGRESS'}</span>
+            </div>
+            <div className="sub mission-sub">
+              {training ? 'Training mission' : 'Search mission'}
+              {data.startedAt ? ` · started ${new Date(data.startedAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+              {` · ${data.sectors.length} ${data.map?.segments ? 'segments' : 'sectors'}`}
+              {data.period?.n > 1 ? ` · operational period ${data.period.n}` : ''}
             </div>
           </div>
         </div>
@@ -1614,7 +1621,7 @@ export default function App() {
         </div>
       </header>
       <StatusSentence data={data} onJump={onJump} free={peopleFree} />
-      <StageTrack data={data} training={training} />
+      <StageTrack data={data} training={training} onJump={onJump} />
       {!found && data.period?.n > 1 && (
         <p className="brief-line">
           <span>
