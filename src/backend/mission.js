@@ -2184,7 +2184,13 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
       ]
     : [];
   // Stored under the mission lock, only while this mission is still running (see recordNewIssue).
-  await recordNewIssue(projectKey, mission, issueKey, async () => {
+  // Checked again under the lock: a find recorded while the issue was being created stops the assignment.
+  let foundMeanwhile = false;
+  await recordNewIssue(projectKey, mission, issueKey, async (latest) => {
+    if (latest.found) {
+      foundMeanwhile = true;
+      return;
+    }
     await kvs.set(asgKey(projectKey, sec), {
       issueKey,
       status: 'open',
@@ -2196,6 +2202,10 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
       ...(earlier.length ? { earlier } : {}),
     });
   });
+  if (foundMeanwhile) {
+    await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey} after the find: ${e.message}`));
+    throw new Error(FOUND_MESSAGE);
+  }
   const [, assigned, , ...linked] = await Promise.all([
     jira.addComment(issueKey, [
       jira.adf.p(
@@ -3286,6 +3296,18 @@ const ADF = {
 
 /** Write the mission's after-action report as a Jira issue: what was seen, decided, searched, and what is left. */
 export async function createAfterActionReport(projectKey, accountId, via) {
+  // One report at a time: two people pressing the button together get one issue, not two.
+  const key = `${missionKey(projectKey)}:aar:claim`;
+  const token = await takeClaim(key, ASSIGN_CLAIM_MS);
+  if (!token) throw new Error('An after-action report is being written by someone else right now. Refresh to see it.');
+  try {
+    return await writeAfterActionReport(projectKey, accountId, via);
+  } finally {
+    await dropClaim(key, token);
+  }
+}
+
+async function writeAfterActionReport(projectKey, accountId, via) {
   const s = await snapshot(projectKey);
   if (!s) throw new Error(NO_MISSION);
   const { mission, scn, detections, assignments, map, poa, coverage } = s;

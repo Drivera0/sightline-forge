@@ -8,6 +8,7 @@ import api from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { install } from "./helpers/fake-forge.js";
 import * as mission from "../src/backend/mission.js";
+import { handleFieldComment } from "../src/backend/fieldcomment.js";
 import { keepSkipped } from "../ui/src/format.js";
 
 console.error = () => {};
@@ -116,6 +117,47 @@ test("a reset that stopped partway does not lock the project: Start finishes it"
   const m = await mission.getMission(P);
   assert.equal(m.started, true);
   assert.equal(site.store.get(`m:${P}`).resetting, undefined);
+});
+
+test("an assignment started in the same instant as Person found is not recorded", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const out = await settle([mission.createAssignment(P, "B2", "u1"), mission.markFound(P, { sector: "A1" }, "u2")]);
+  assert.ok(site.store.get(`m:${P}`).found);
+  if (out[0].err) {
+    assert.equal(site.store.get(`m:${P}:asg:B2`), undefined);
+    assert.equal(asgIssues(site, "B2").length, 0, "the issue made for it is removed");
+  } else {
+    // The assignment landed first: it is a team out when the find is recorded, which Recall covers.
+    assert.ok(site.store.get(`m:${P}:asg:B2`).issueKey);
+  }
+});
+
+test("two after-action reports asked for at once write one issue", async () => {
+  const site = install(P);
+  await mission.startTraining(P, ME);
+  const out = await settle([mission.createAfterActionReport(P, "u1"), mission.createAfterActionReport(P, "u2")]);
+  assert.equal(out.filter((o) => o.ok).length, 1);
+  assert.match(out.find((o) => o.err).err, /being written by someone else/);
+  assert.equal(site.store.get(`m:${P}`).reportIssueKeys.length, 1);
+  // Afterwards the button works again.
+  await mission.createAfterActionReport(P, "u2");
+  assert.equal(site.store.get(`m:${P}`).reportIssueKeys.length, 2);
+});
+
+test("one comment delivered twice at the same moment is handled once", async () => {
+  install(P);
+  await mission.startTraining(P, ME);
+  const a = await mission.createAssignment(P, "B2", ME);
+  const ev = () => ({
+    eventType: "avi:jira:commented:issue",
+    atlassianId: ME,
+    issue: { key: a.issueKey, fields: { project: { key: P } } },
+    comment: { id: "777", author: { accountId: ME, accountType: "atlassian" }, body: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "searched 70%" }] }] } },
+  });
+  const out = await settle([handleFieldComment(ev()), handleFieldComment(ev())]);
+  const handled = out.filter((o) => o.ok?.handled).length;
+  assert.equal(handled, 1, `handled ${handled} times: ${JSON.stringify(out)}`);
 });
 
 test("after a partial import only the skipped entries stay in the box", () => {
