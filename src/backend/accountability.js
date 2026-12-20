@@ -19,7 +19,7 @@
  */
 import { adf } from './jira.js';
 
-export const KINDS = ['missionStart', 'import', 'sighting', 'decision', 'assignment', 'searchResult', 'found', 'afterActionReport'];
+export const KINDS = ['missionStart', 'import', 'sighting', 'decision', 'assignment', 'searchResult', 'found', 'afterActionReport', 'command'];
 
 const NOUN = {
   missionStart: ['mission start', 'mission starts'],
@@ -30,6 +30,7 @@ const NOUN = {
   searchResult: ['search result', 'search results'],
   found: ['person-found record', 'person-found records'],
   afterActionReport: ['after-action report', 'after-action reports'],
+  command: ['command decision', 'command decisions'],
 };
 const noun = (kind, n) => NOUN[kind][n === 1 ? 0 : 1];
 
@@ -53,8 +54,24 @@ function writesOf({ mission, decisions = {}, assignments = {}, thisReport } = {}
       // search result itself; `via` on the same record is the channel of the assignment.
       const searched = x === a ? a.status === 'searched' : x.pod > 0;
       if (searched && x.pod > 0) add('searchResult', x.searchedBy, x.searchedVia);
+      if (x.status === 'recalled' && x.recalledAt) add('command', x.recalledBy, x.recalledVia);
     }
   }
+  // Command decisions in the decision log: each counts once, so this total matches the log's lines
+  // for them (a handover is one action though the log shows both sides of it).
+  for (const h of mission?.leadLog ?? []) add('command', h.by, h.via);
+  for (const x of mission?.suspendLog ?? []) {
+    add('command', x.by, x.via);
+    if (x.resumedAt) add('command', x.resumedBy, x.resumedVia);
+  }
+  for (const t of mission?.tasks ?? []) {
+    add('command', t.createdBy, t.via);
+    if (t.closedAt) add('command', t.closedBy, t.closedVia);
+  }
+  for (const r of mission?.reopenLog ?? []) add('command', r.by, r.via);
+  for (const x of mission?.lkpLog ?? []) add('command', x.by, x.via);
+  for (const t of mission?.travelLog ?? []) add('command', t.by, t.via);
+  for (const c of mission?.consensusLog ?? []) add('command', c.by, c.via);
   if (mission?.found) add('found', mission.found.by, mission.found.via);
   const report = thisReport ?? mission?.report;
   if (report) add('afterActionReport', report.by, report.via);
