@@ -505,3 +505,34 @@ test("a search cannot be suspended while a team is out, and no team goes out onc
   await mission.suspendSearch(P, "Dark", "u1");
   await assert.rejects(mission.createAssignment(P, "C3", "u1"), /suspended/i);
 });
+
+test("route and containment tasks are tracked, logged and reported, and give no search credit", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const before = await mission.getMission(P);
+  await assert.rejects(mission.createTask(P, { kind: "patrol", what: "Creek trail" }, "u1"), /Task type must be one of/);
+  await assert.rejects(mission.createTask(P, { kind: "route", what: " " }, "u1"), /Say what the task is/);
+  const t = await mission.createTask(P, { kind: "route", what: "Creek trail from the trailhead to the falls", team: "Team 3" }, "u1");
+  const c = await mission.createTask(P, { kind: "containment", what: "Hold the road gate" }, "u1");
+  assert.equal(t.id, "T-01");
+  assert.equal(c.id, "T-02");
+  assert.match(site.text(t.issueKey), /Creek trail from the trailhead to the falls\. Team: Team 3\./);
+  let m = await mission.getMission(P);
+  assert.deepEqual(m.tasks.map((x) => [x.id, x.kindLabel, x.open]), [["T-01", "Route", true], ["T-02", "Containment", true]]);
+  assert.equal(m.overallPod, before.overallPod, "a task gives no search credit");
+  assert.deepEqual(m.sectors.map((x) => x.poa), before.sectors.map((x) => x.poa));
+  await assert.rejects(mission.suspendSearch(P, "Dark", "u1"), /2 route or containment tasks are still open \(T-01, T-02\)/);
+  await mission.closeTask(P, "t-01", "Nothing seen; boot print at the second bridge reported as R-01", "u1");
+  await assert.rejects(mission.closeTask(P, "T-01", "", "u1"), /already ended/);
+  await assert.rejects(mission.closeTask(P, "T-09", "", "u1"), /No task T-09/);
+  await mission.closeTask(P, "T-02", "", "u1");
+  m = await mission.getMission(P);
+  assert.ok(m.events.some((e) => e.what === "Route task T-01 started: Creek trail from the trailhead to the falls (Team 3)"));
+  assert.ok(m.events.some((e) => /^Route task T-01 ended: Nothing seen/.test(e.what)));
+  assert.match(site.issues.get(t.issueKey).comments.join(" "), /ended this task\. Reported: Nothing seen.*No search credit/);
+  await mission.suspendSearch(P, "Dark", "u1");
+  await assert.rejects(mission.createTask(P, { kind: "route", what: "Ridge trail" }, "u1"), /suspended/);
+  const text = site.text((await mission.createAfterActionReport(P, "u1")).issueKey);
+  assert.match(text, /Route and containment tasks/);
+  assert.match(text, /Hold the road gate/);
+});

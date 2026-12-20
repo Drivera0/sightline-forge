@@ -212,6 +212,23 @@ resolver.define(
     return mission.getMission(projectKey);
   }),
 );
+// Route and containment tasks: tracked and logged, no search credit.
+resolver.define(
+  'createTask',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    const task = await mission.createTask(projectKey, { kind: payload?.kind, what: payload?.what, team: payload?.team }, context.accountId);
+    return { ...(await mission.getMission(projectKey)), newTask: task };
+  }),
+);
+resolver.define(
+  'closeTask',
+  write(async ({ payload, context }) => {
+    const projectKey = projectOf(context);
+    await mission.closeTask(projectKey, payload?.id, payload?.result, context.accountId);
+    return mission.getMission(projectKey);
+  }),
+);
 resolver.define(
   'suspendSearch',
   write(async ({ payload, context }) => {

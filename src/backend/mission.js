@@ -58,6 +58,7 @@ const LABEL_REPORT = 'sightline-report';
 const LABEL_ASSIGNMENT = 'sightline-assignment';
 const LABEL_AAR = 'sightline-after-action';
 const LABEL_VERIFY = 'sightline-verify';
+const LABEL_TASK = 'sightline-task';
 const DECISION_LABELS = {
   confirmed: 'sightline-confirmed',
   dismissed: 'sightline-dismissed',
@@ -630,6 +631,10 @@ async function snapshot(projectKey, { release = false } = {}) {
       { at: x.at, by: x.by ?? null, what: `Search suspended: ${x.reason}`, issueKey: null },
       ...(x.resumedAt ? [{ at: x.resumedAt, by: x.resumedBy ?? null, what: 'Search resumed', issueKey: null }] : []),
     ]),
+    ...(mission.tasks ?? []).flatMap((t) => [
+      { at: t.createdAt, by: t.createdBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} started: ${t.what}${t.team ? ` (${t.team})` : ''}`, issueKey: t.issueKey },
+      ...(t.closedAt ? [{ at: t.closedAt, by: t.closedBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} ended${t.result ? `: ${t.result}` : ''}`, issueKey: t.issueKey }] : []),
+    ]),
     ...(mission.reopenLog ?? []).flatMap((r) => [
       { at: r.foundAt, by: null, what: `Person reported found in sector ${r.sector} (later withdrawn)`, issueKey: null },
       { at: r.at, by: r.by, what: `Find in sector ${r.sector} withdrawn: the search was reopened`, issueKey: null },
@@ -872,6 +877,8 @@ export async function getMission(projectKey, { release = true } = {}) {
     // Who is in charge of a real mission, and the open suspension ({ at, by, reason }) or null.
     lead: leadOf(mission),
     suspended: mission.found ? null : suspendedOf(mission),
+    // Route and containment tasks: tracked beside the sector searches; they never change the map.
+    tasks: (mission.tasks ?? []).map((t) => ({ id: t.id, kind: t.kind, kindLabel: TASK_KINDS[t.kind], what: t.what, team: t.team ?? null, issueKey: t.issueKey, open: !t.closedAt, createdAt: t.createdAt, closedAt: t.closedAt ?? null, result: t.result ?? null })),
     // Confirmed sightings and credible leads: those no team has searched since they were confirmed
     // (the same rule that puts a sector first), and those whose sector a team has searched since.
     leads: (() => {
@@ -2602,6 +2609,96 @@ export async function setTeam(projectKey, ref, input, accountId) {
   return { sector, issueKey, team: { name, type, label: teamLabel(team) } };
 }
 
+/** Tasks that are not an area search of a sector, as they read on the record. */
+export const TASK_KINDS = { route: 'Route', containment: 'Containment', other: 'Other' };
+export const MAX_TASKS = 40;
+const openTasksOf = (m) => (m?.tasks ?? []).filter((t) => !t.closedAt);
+
+/**
+ * Start a task that is not an area search: a route (hasty) search along a trail or drainage, a
+ * containment post (a trailhead, a road junction), or another job. It gets its own Jira issue, a
+ * line in the decision log and a row in the after-action report. It gives no search credit: the
+ * probability map counts only area searches of a sector recorded with a POD. A route team that
+ * searched ground worth counting records that as an incomplete search of the sector.
+ */
+export async function createTask(projectKey, input, accountId) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  if (mission.found) throw new Error(FOUND_MESSAGE);
+  if (suspendedOf(mission)) throw new Error(SUSPENDED_MESSAGE);
+  const kind = String(input?.kind ?? '').trim().toLowerCase();
+  if (!TASK_KINDS[kind]) throw new Error(`Task type must be one of: ${Object.keys(TASK_KINDS).join(', ')}.`);
+  const what = String(input?.what ?? '').replace(/\s+/g, ' ').trim();
+  if (what.length < 3) throw new Error('Say what the task is, for example "Creek trail from the trailhead to the falls" or "Hold the Lynn Valley Road gate".');
+  if (what.length > 200) throw new Error(`Keep the task to 200 characters or fewer (${what.length} given).`);
+  const team = String(input?.team ?? '').replace(/\s+/g, ' ').trim();
+  if (team.length > 60) throw new Error(`Keep the team name to 60 characters or fewer (${team.length} given).`);
+  if ((mission.tasks ?? []).length >= MAX_TASKS) throw new Error(`A mission holds up to ${MAX_TASKS} route and containment tasks. End the mission's finished tasks in Jira, or track further ones as plain Jira issues.`);
+  const issueKey = await jira.createIssue({
+    projectKey,
+    issueTypeId: mission.issueTypeId,
+    summary: `${TASK_KINDS[kind]} task: ${what}`,
+    labels: [LABEL, kindLabel(mission), LABEL_TASK],
+    properties: { [PROPERTY]: propFor(mission, { kind: 'task', task: kind, mission: mission.kind }) },
+    description: {
+      type: 'doc',
+      version: 1,
+      content: [
+        ...(mission.kind === 'training' ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Practice task, no real search.'))] : []),
+        jira.adf.p(jira.adf.strong(`${TASK_KINDS[kind]} task. `), jira.adf.text(`${endStop(what)}${team ? ` Team: ${endStop(team)}` : ''}`)),
+        jira.adf.p(jira.adf.text('This task is tracked on the Sightline mission page and in the decision log. It gives no search credit on the probability map: only an area search of a sector, recorded with a POD, does. End the task on the mission page with what the team reports.')),
+      ],
+    },
+  });
+  const at = new Date().toISOString();
+  let id = null;
+  let stopped = null;
+  const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
+    if (latest.found) return (stopped = FOUND_MESSAGE), {};
+    if (suspendedOf(latest)) return (stopped = SUSPENDED_MESSAGE), {};
+    id = `T-${String((latest.taskCount ?? 0) + 1).padStart(2, '0')}`;
+    return { mission: { ...latest, taskCount: (latest.taskCount ?? 0) + 1, tasks: [...(latest.tasks ?? []), { id, kind, what, ...(team ? { team } : {}), issueKey, createdAt: at, createdBy: accountId ?? null }] } };
+  });
+  if (!w.current || stopped) {
+    await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey}: ${e.message}`));
+    throw new Error(stopped ?? NO_MISSION);
+  }
+  await Promise.all([
+    jira.assign(issueKey, accountId).catch(softJira('task assignee')),
+    jira.transitionToCategory(issueKey, 'indeterminate').catch(softJira('task status')),
+  ]);
+  return { id, issueKey, kind, what, team: team || null };
+}
+
+/** End a route or containment task with what the team reported. Gives no search credit. */
+export async function closeTask(projectKey, id, result, accountId) {
+  const mission = await kvs.get(missionKey(projectKey));
+  if (!mission || mission.resetting) throw new Error(NO_MISSION);
+  const ref = String(id ?? '').trim().toUpperCase();
+  const text = String(result ?? '').replace(/\s+/g, ' ').trim();
+  if (text.length > 300) throw new Error(`Keep the result to 300 characters or fewer (${text.length} given).`);
+  const at = new Date().toISOString();
+  let task = null;
+  let already = false;
+  const w = await inMission(projectKey, missionIdOf(mission), (latest) => {
+    const t = (latest.tasks ?? []).find((x) => x.id === ref);
+    if (!t) return {};
+    if (t.closedAt) return (already = true), {};
+    task = t;
+    return { mission: { ...latest, tasks: latest.tasks.map((x) => (x.id === ref ? { ...x, closedAt: at, closedBy: accountId ?? null, ...(text ? { result: text } : {}) } : x)) } };
+  });
+  if (!w.current) throw new Error(NO_MISSION);
+  if (already) throw new Error(`Task ${ref} has already ended. Refresh to see what was recorded.`);
+  if (!task) throw new Error(`No task ${ref || '(none given)'} in this mission.`);
+  await Promise.all([
+    jira
+      .addComment(task.issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(` ended this task.${text ? ` Reported: ${endStop(text)}` : ''} No search credit is given on the map for it.`))])
+      .catch(softJira('task comment')),
+    jira.transitionToCategory(task.issueKey, 'done').catch(softJira('task status')),
+  ]);
+  return { id: ref, issueKey: task.issueKey };
+}
+
 /**
  * Call one team back before it finished (weather, injury, a better lead elsewhere), with the reason
  * on the record. No search result is recorded, so the map credits nothing, and the sector can be
@@ -2681,11 +2778,13 @@ export async function suspendSearch(projectKey, reason, accountId) {
     if (latest.found || suspendedOf(latest)) return { raced: true };
     const out = (await Promise.all(sectors.map((sec) => kvs.get(asgKey(projectKey, sec))))).map((a, i) => (isTeamOut(a) ? sectors[i] : null)).filter(Boolean);
     if (out.length) return { out };
+    if (openTasksOf(latest).length) return { tasks: openTasksOf(latest).map((t) => t.id) };
     return { mission: { ...latest, suspendLog: [...(latest.suspendLog ?? []), { at, by: accountId ?? null, reason: why }].slice(-20) } };
   });
   if (!w.current) throw new Error(NO_MISSION);
   if (w.raced) throw new Error('The mission changed just now. Refresh to see where it stands.');
   if (w.out) throw new Error(`${w.out.length === 1 ? 'A team is' : `${w.out.length} teams are`} still out (${w.out.join(', ')}). Record ${w.out.length === 1 ? 'its result or recall it' : 'their results or recall them'} before suspending the search.`);
+  if (w.tasks) throw new Error(`${w.tasks.length === 1 ? 'A route or containment task is' : `${w.tasks.length} route or containment tasks are`} still open (${w.tasks.join(', ')}). End ${w.tasks.length === 1 ? 'it' : 'them'} before suspending the search.`);
   return { suspended: { at, reason: why } };
 }
 
@@ -3770,6 +3869,16 @@ async function writeAfterActionReport(projectKey, accountId, via) {
         assignments[sec] ? [issueLink(assignments[sec].issueKey), ...(assignments[sec].team ? [jira.adf.text(` ${teamLabel(assignments[sec].team)},`)] : []), jira.adf.text(assignments[sec].status === 'searched' ? ` searched at ${pct(assignments[sec].pod)}${podNoteSuffix(assignments[sec])}${assignments[sec].debrief ? `. Debrief: ${debriefText(assignments[sec].debrief)}` : ''}` :assignments[sec].status === 'recalled' ? ' recalled' : ' open')] : '-',
       ]),
     ),
+    ...((mission.tasks ?? []).length
+      ? [
+          ADF.heading(2, 'Route and containment tasks'),
+          jira.adf.p(jira.adf.text('Tracked beside the sector searches. They give no search credit on the probability map.')),
+          ADF.table(
+            ['Task', 'Type', 'What', 'Team', 'Started', 'Ended', 'Reported'],
+            mission.tasks.map((t) => [[issueLink(t.issueKey), jira.adf.text(` ${t.id}`)], TASK_KINDS[t.kind], t.what, t.team ?? '—', new Date(t.createdAt).toUTCString(), t.closedAt ? new Date(t.closedAt).toUTCString() : 'still open', t.result ?? '—']),
+          ),
+        ]
+      : []),
     ADF.heading(2, 'Confirmed sightings and credible leads'),
     ...(count('confirmed')
       ? [

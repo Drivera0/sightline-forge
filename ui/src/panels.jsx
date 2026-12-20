@@ -396,6 +396,39 @@ function EffortPod({ effort, setEffort, check, onRecord, disabled }) {
  * The debrief (ICS 204: incomplete search, clues found, not covered or hazards) is optional; left
  * empty, debrief is null and the buttons record exactly what they always did.
  */
+/** Route and containment tasks: open ones first, each with its issue and an End button. */
+export function TaskList({ tasks, free, busy, onEnd }) {
+  const open = tasks.filter((t) => t.open);
+  const done = tasks.filter((t) => !t.open);
+  return (
+    <section className="card tasks" aria-label="Route and containment tasks">
+      <header>
+        <h2>Route and containment tasks</h2>
+        <span className="hint">
+          {open.length} open{done.length ? `, ${done.length} ended` : ''} · no search credit on the map
+        </span>
+      </header>
+      <ul>
+        {[...open, ...done].map((t) => (
+          <li key={t.id} className={t.open ? '' : 'ended'}>
+            <span className="tid">{t.id}</span>
+            <span className="grow">
+              <b>{t.kindLabel}</b>: {t.what}
+              {t.team ? ` (${t.team})` : ''} <IssueLink k={t.issueKey} />
+              {!t.open && <span className="hint"> · ended{t.result ? `: ${t.result}` : ''}</span>}
+            </span>
+            {t.open && (
+              <Btn kind="ghost sm" disabled={!free} busy={busy === `task-${t.id}`} onClick={() => onEnd(t)}>
+                End task
+              </Btn>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Name the team on an open assignment and say what kind it is; shows the saved team until edited. */
 export function TeamNamer({ s, free, busy, onSave }) {
   const saved = s.assignment?.team ?? null;

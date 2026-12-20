@@ -18,6 +18,7 @@ import {
   NeedsNow,
   PodRecorder,
   TeamNamer,
+  TaskList,
   Menu,
   Tabs,
   TabPanel,
@@ -172,6 +173,7 @@ export default function App() {
   const [confirmReopen, setConfirmReopen] = useState(false);
   // Dialogs for a search that changes hands or stops: { reason }, { people, to, note }, { sector, issueKey, reason }.
   const [suspendDlg, setSuspendDlg] = useState(null);
+  const [taskDlg, setTaskDlg] = useState(null);
   const [handDlg, setHandDlg] = useState(null);
   const [recallDlg, setRecallDlg] = useState(null);
   const [lkpDlg, setLkpDlg] = useState(null); // move the last known point: { lat, lon, reason }
@@ -743,6 +745,22 @@ export default function App() {
       toast(mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
     }
   };
+  const addTask = async () => {
+    const t = taskDlg;
+    const r = await run('task', () => call('createTask', { kind: t.kind, what: t.what.trim(), team: t.team.trim() || undefined }), false);
+    if (r) {
+      setTaskDlg(null);
+      toast(`${r.newTask?.id ?? 'Task'} started. It is tracked here and in the log; it gives no search credit on the map.`, r.newTask?.issueKey ? { issueKey: r.newTask.issueKey } : undefined);
+    }
+  };
+  const endTask = async () => {
+    const t = taskDlg;
+    const r = await run(`task-${t.end}`, () => call('closeTask', { id: t.end, result: t.result.trim() || undefined }), false);
+    if (r) {
+      setTaskDlg(null);
+      toast(`Task ${t.end} ended.`);
+    }
+  };
   const suspendSearch = async () => {
     const reason = suspendDlg.reason;
     const r = await run('suspend', () => call('suspendSearch', { reason }), false);
@@ -1015,6 +1033,7 @@ export default function App() {
       : []),
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
+    ...(!found ? [{ label: 'Add a route or containment task', onSelect: () => setTaskDlg({ kind: 'route', what: '', team: '' }), disabled: !free || !!data.suspended, title: data.suspended ? 'The search is suspended. Resume it to send a team.' : 'A trail or drainage to run, or a point to hold: tracked and logged, with no search credit on the map' }] : []),
     ...(!found && !training
       ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '' }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
       : []),
@@ -1309,6 +1328,7 @@ export default function App() {
               </div>
             </section>
           )}
+          {data.tasks?.length > 0 && <TaskList tasks={data.tasks} free={free} busy={busy} onEnd={(t) => setTaskDlg({ end: t.id, what: t.what, result: '' })} />}
           {!found && has('needs-now') && (
             <NeedsNow
               data={data}
@@ -1709,6 +1729,56 @@ export default function App() {
             </Btn>
             <Btn kind="primary" onClick={moveLkp} disabled={!lkpDlg.lat.trim() || !lkpDlg.lon.trim() || lkpDlg.reason.trim().length < 3} busy={busy === 'lkp'}>
               Move the point
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {taskDlg && !taskDlg.end && (
+        <Dialog title="Add a route or containment task" onClose={() => setTaskDlg(null)}>
+          <p>
+            For work that is not an area search of a sector: a team running a trail or drainage, or holding a trailhead or road junction. The task gets its own Jira issue, a line in the decision log and a row in the
+            after-action report. It gives no search credit on the map. If a route team searched ground worth counting, record that as an incomplete search of the sector.
+          </p>
+          <label>
+            Type{' '}
+            <select value={taskDlg.kind} onChange={(e) => setTaskDlg({ ...taskDlg, kind: e.target.value })} aria-label="Task type">
+              <option value="route">Route (trail, drainage, road)</option>
+              <option value="containment">Containment (hold a point)</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <label>
+            What
+            <input type="text" maxLength={200} value={taskDlg.what} onChange={(e) => setTaskDlg({ ...taskDlg, what: e.target.value })} placeholder={taskDlg.kind === 'containment' ? 'Hold the Lynn Valley Road gate' : 'Creek trail from the trailhead to the falls'} />
+          </label>
+          <label>
+            Team (optional)
+            <input type="text" maxLength={60} value={taskDlg.team} onChange={(e) => setTaskDlg({ ...taskDlg, team: e.target.value })} placeholder="Team 3" />
+          </label>
+          <footer>
+            <Btn kind="ghost" onClick={() => setTaskDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="primary" onClick={addTask} disabled={taskDlg.what.trim().length < 3} busy={busy === 'task'}>
+              Start the task
+            </Btn>
+          </footer>
+        </Dialog>
+      )}
+      {taskDlg?.end && (
+        <Dialog title={`End task ${taskDlg.end}?`} onClose={() => setTaskDlg(null)}>
+          <p>{taskDlg.what}</p>
+          <label>
+            What the team reported (optional, goes on the record)
+            <textarea maxLength={300} value={taskDlg.result} onChange={(e) => setTaskDlg({ ...taskDlg, result: e.target.value })} placeholder="Nothing seen; boot print at the second bridge reported separately" />
+          </label>
+          <p className="hint">Report any clue with Report a sighting or clue, so it becomes its own issue. Ending a task gives no search credit on the map.</p>
+          <footer>
+            <Btn kind="ghost" onClick={() => setTaskDlg(null)}>
+              Cancel
+            </Btn>
+            <Btn kind="primary" onClick={endTask} busy={busy === `task-${taskDlg.end}`}>
+              End the task
             </Btn>
           </footer>
         </Dialog>
