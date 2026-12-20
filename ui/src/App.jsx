@@ -1581,10 +1581,10 @@ export default function App() {
               <h1>{data.name}</h1>
               {training && (
                 <span className="badge unsure" title="Training mission: real aerial test photos on a simulated flight path. No real person is missing.">
-                  TRAINING
+                  Training
                 </span>
               )}
-              <span className={`badge state ${found ? 'lead' : data.suspended ? 'review' : 'ok'}`}>{found ? 'PERSON FOUND' : data.suspended ? 'SUSPENDED' : 'SEARCH IN PROGRESS'}</span>
+              <span className={`badge state ${found ? 'lead' : data.suspended ? 'review' : 'ok'}`}>{found ? 'Person found' : data.suspended ? 'Suspended' : 'Search in progress'}</span>
             </div>
             <div className="sub mission-sub">
               {training ? 'Training mission' : 'Search mission'}
