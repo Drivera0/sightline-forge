@@ -91,6 +91,8 @@ modules:
         - After the person is marked found, if teams are still out, offer recall-teams. It records no
           search result and never says a sector was searched. While the search is on, use
           record-search-result for a team that is back instead.
+        - For a team sent along a trail, drainage or road, or posted to hold a trailhead or junction,
+          use add-task. Say that such a task gives no search credit on the map.
         - When one message reports several things (for example a team back at 50% and a clue found),
           do them one at a time: record-search-result first, then report-sighting, each with its own
           approval.
@@ -153,6 +155,7 @@ modules:
         - get-available-searchers
         - report-sighting
         - recall-teams
+        - add-task
         - write-after-action-report
       skills:
         - search-theory
@@ -579,6 +582,32 @@ modules:
           type: string
           required: false
           description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+    - key: add-task
+      name: Add a route or containment task
+      function: add-task-fn
+      actionVerb: CREATE
+      description: Starts a task that is not an area search of a sector, as a Jira issue. Use route for a team following a trail, drainage or road, containment for a team holding a point. It is logged and reported and gives no search credit on the map.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: Key of the Jira project that holds the mission. Leave empty when the user is in that project.
+        kind:
+          title: Type
+          type: string
+          required: true
+          description: "route, containment or other."
+        what:
+          title: What
+          type: string
+          required: true
+          description: The trail, drainage or road to follow, or the point to hold, in 3 to 200 characters.
+        team:
+          title: Team
+          type: string
+          required: false
+          description: Name of the team, at most 60 characters. Leave empty if not given.
     - key: write-after-action-report
       name: Write after-action report
       function: write-aar-fn
@@ -656,6 +685,8 @@ modules:
       handler: index.reportSighting
     - key: recall-teams-fn
       handler: index.recallTeams
+    - key: add-task-fn
+      handler: index.addTask
     - key: write-aar-fn
       handler: index.writeAfterActionReport
     - key: stress-test-fn

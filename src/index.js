@@ -13,6 +13,7 @@ export {
   whatIf,
   reportSighting,
   recallTeams,
+  addTask,
   planTeams,
   planShift,
   markPersonFound,

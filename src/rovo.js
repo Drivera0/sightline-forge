@@ -389,6 +389,20 @@ const recallTeamsVia = (via) =>
   { write: true, name: 'recall-teams' },
 );
 
+const addTaskVia = (via) =>
+  action(
+  async ({ payload, projectKey, accountId }) => {
+    // A route or containment task is tracked and logged; it never changes the probability map.
+    const r = await mission.createTask(projectKey, { kind: payload.kind, what: payload.what, team: payload.team }, accountId, via);
+    return {
+      created: true,
+      ...r,
+      message: `Created ${r.issueKey}: ${r.kind} task ${r.id}, ${r.what}${r.team ? ` (${r.team})` : ''}. It is tracked on the mission page and in the decision log and gives no search credit on the map. It is ended on the mission page with what the team reports.`,
+    };
+  },
+  { write: true, name: 'add-task' },
+);
+
 const writeAfterActionReportVia = (via) =>
   action(
   async ({ projectKey, accountId }) => {
@@ -409,6 +423,7 @@ export const recordSearchResult = recordSearchResultVia('rovo');
 export const markPersonFound = markPersonFoundVia('rovo');
 export const reportSighting = reportSightingVia('rovo');
 export const recallTeams = recallTeamsVia('rovo');
+export const addTask = addTaskVia('rovo');
 export const writeAfterActionReport = writeAfterActionReportVia('rovo');
 
 export { action };

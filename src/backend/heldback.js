@@ -50,6 +50,7 @@ const ACTIONS = {
   'mark-person-found': 'Mark the person found',
   'report-sighting': 'File a report',
   'recall-teams': 'Recall teams',
+  'add-task': 'Add a route or containment task',
   'write-after-action-report': 'Write the after-action report',
 };
 

@@ -632,7 +632,7 @@ async function snapshot(projectKey, { release = false } = {}) {
       ...(x.resumedAt ? [{ at: x.resumedAt, by: x.resumedBy ?? null, what: 'Search resumed', issueKey: null }] : []),
     ]),
     ...(mission.tasks ?? []).flatMap((t) => [
-      { at: t.createdAt, by: t.createdBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} started: ${t.what}${t.team ? ` (${t.team})` : ''}`, issueKey: t.issueKey },
+      { at: t.createdAt, by: t.createdBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} started: ${t.what}${t.team ? ` (${t.team})` : ''}${channelNote(t.via)}`, issueKey: t.issueKey },
       ...(t.closedAt ? [{ at: t.closedAt, by: t.closedBy ?? null, what: `${TASK_KINDS[t.kind]} task ${t.id} ended${t.result ? `: ${t.result}` : ''}`, issueKey: t.issueKey }] : []),
     ]),
     ...(mission.reopenLog ?? []).flatMap((r) => [
@@ -2621,7 +2621,7 @@ const openTasksOf = (m) => (m?.tasks ?? []).filter((t) => !t.closedAt);
  * probability map counts only area searches of a sector recorded with a POD. A route team that
  * searched ground worth counting records that as an incomplete search of the sector.
  */
-export async function createTask(projectKey, input, accountId) {
+export async function createTask(projectKey, input, accountId, via) {
   const mission = await kvs.get(missionKey(projectKey));
   if (!mission || mission.resetting) throw new Error(NO_MISSION);
   if (mission.found) throw new Error(FOUND_MESSAGE);
@@ -2657,7 +2657,7 @@ export async function createTask(projectKey, input, accountId) {
     if (latest.found) return (stopped = FOUND_MESSAGE), {};
     if (suspendedOf(latest)) return (stopped = SUSPENDED_MESSAGE), {};
     id = `T-${String((latest.taskCount ?? 0) + 1).padStart(2, '0')}`;
-    return { mission: { ...latest, taskCount: (latest.taskCount ?? 0) + 1, tasks: [...(latest.tasks ?? []), { id, kind, what, ...(team ? { team } : {}), issueKey, createdAt: at, createdBy: accountId ?? null }] } };
+    return { mission: { ...latest, taskCount: (latest.taskCount ?? 0) + 1, tasks: [...(latest.tasks ?? []), { id, kind, what, ...(team ? { team } : {}), issueKey, createdAt: at, createdBy: accountId ?? null, ...(via ? { via } : {}) }] } };
   });
   if (!w.current || stopped) {
     await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey}: ${e.message}`));

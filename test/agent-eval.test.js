@@ -67,6 +67,7 @@ const BASE_PAYLOADS = (P) => ({
   markPersonFound: { projectKey: P, sector: "B2" },
   writeAfterActionReport: { projectKey: P },
   recallTeams: { projectKey: P },
+  addTask: { projectKey: P, kind: "route", what: "Creek trail to the falls" },
   stressTest: { projectKey: P },
   checkPlan: { projectKey: P },
 });
@@ -264,7 +265,7 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   const P = site.projectKey;
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions } = manifestActions();
-  assert.equal(agentActions.length, 20);
+  assert.equal(agentActions.length, 21);
   // No outside MCP server: writes reach Jira only through Rovo's approval card or the app's buttons.
   assert.doesNotMatch(readFileSync(new URL("../manifest.yml", import.meta.url), "utf8"), /rovo:mcp|automation:actionProvider/);
   assert.deepEqual(Object.keys(actions).sort(), [...agentActions].sort(), "every action module is on the agent");
@@ -432,4 +433,18 @@ test("Recall the teams -> recall-teams is refused while the search is on, and af
     assert.equal(after.sectors.find((x) => x.sector === s).coverage, before.sectors.find((x) => x.sector === s).coverage);
   }
   assert.equal((await rovo.recallTeams({ projectKey: P }, CTX)).recalledCount, 0);
+});
+
+test("Send Team 3 up the creek trail -> add-task creates a logged task marked as asked through Rovo, and the map does not change", async () => {
+  const P = fresh().projectKey;
+  await mission.startLive(P, ME, LIVE);
+  const before = await mission.getMission(P);
+  const r = await rovo.addTask({ projectKey: P, kind: "route", what: "Creek trail to the falls", team: "Team 3" }, CTX);
+  assert.equal(r.created, true);
+  assert.equal(r.id, "T-01");
+  assert.match(r.message, /gives no search credit on the map/);
+  const m = await mission.getMission(P);
+  assert.deepEqual(m.sectors.map((x) => x.poa), before.sectors.map((x) => x.poa));
+  assert.ok(m.events.some((e) => /^Route task T-01 started: Creek trail to the falls \(Team 3\) \(.*Rovo/.test(e.what)), JSON.stringify(m.events.map((e) => e.what)));
+  assert.match((await rovo.addTask({ projectKey: P, kind: "patrol", what: "Ridge" }, CTX)).error, /Task type must be one of/);
 });
