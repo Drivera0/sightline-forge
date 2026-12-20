@@ -88,14 +88,14 @@ test("the status sentence reads as plain parts", () => {
   const c = { toReview: 35, toReviewPhotos: 35, detections: 36, teamsOut: 0, teamsBack: 0, searchedSectors: 1, recalled: 0, sectors: 16, leadsToVerify: 0, leadsSearchedSince: 0, unsure: 0, overallPod: 0.27 };
   assert.deepEqual(
     statusParts(c, { minutes: 15 }).map((p) => p.text),
-    ["15 min in", "nobody out", "27% searched", "35 photos to check"],
+    ["15 min in", "nobody out", "27% search effort", "35 photos to check"],
   );
   const busy = { ...c, teamsOut: 2, teamsBack: 1, toReview: 3, toReviewPhotos: 1, leadsToVerify: 1 };
   const parts = statusParts(busy, { minutes: 70 });
-  assert.deepEqual(parts.map((p) => p.text), ["1 h 10 min in", "2 teams out, 1 back", "27% searched", "3 to check", "1 lead to verify"]);
+  assert.deepEqual(parts.map((p) => p.text), ["1 h 10 min in", "2 teams out, 1 back", "27% search effort", "3 to check", "1 lead to verify"]);
   assert.equal(parts[1].tone, "warn");
   const done = statusParts({ ...c, teamsOut: 1 }, { minutes: 90, found: { sector: "C2" } }).map((p) => p.text);
-  assert.deepEqual(done, ["found after 1 h 30 min", "1 team still out", "27% searched", "found in C2"]);
+  assert.deepEqual(done, ["found after 1 h 30 min", "1 team still out", "27% search effort", "found in C2"]);
 });
 
 test("the hover line names a feature that runs through a sector", () => {

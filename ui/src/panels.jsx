@@ -116,8 +116,8 @@ export function StatusLine({ data, onJump, clock = null, free = null }) {
           <span className="k">No open assignment</span> <b>{free}</b>
         </button>
       )}
-      <button type="button" className="st" onClick={() => onJump('searched')} title="Search effort so far: the chance the person would have been found by now, if the starting map is right. Shows the What was searched layer.">
-        <span className="k">Searched so far</span>{' '}
+      <button type="button" className="st" onClick={() => onJump('searched')} title={`Search effort so far: the chance the person would have been found by now, if the starting map is right. It is not the share of ground searched${c.groundSearched != null ? `, which is ${pct(c.groundSearched)} of the map` : ''}. Shows the What was searched layer.`}>
+        <span className="k">Search effort</span>{' '}
         <b>
           <Num value={c.overallPod} format={pct} ms={1100} />
         </b>

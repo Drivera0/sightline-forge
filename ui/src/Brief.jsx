@@ -61,7 +61,7 @@ export function MissionBrief({ copy, step, total, busy, onAct, quiet = false }) 
 }
 
 /**
- * "15 min in · nobody out · 27% searched · 35 photos to check". Each figure is a button that opens
+ * "15 min in · nobody out · 27% search effort · 35 photos to check". Each figure is a button that opens
  * what the old status chip said in full, with a button to go there.
  */
 export function StatusSentence({ data, onJump, free = null }) {
@@ -117,8 +117,13 @@ export function StatusSentence({ data, onJump, free = null }) {
       case 'searched':
         return (
           <>
-            <b>Searched so far: {pct(c.overallPod)}</b>
+            <b>Search effort so far: {pct(c.overallPod)}</b>
             <p>The chance the searching so far would have found the person, if the starting map is right. It never means an area is empty.</p>
+            {c.groundSearched != null && (
+              <p>
+                Ground searched: <b>{pct(c.groundSearched)}</b> of the map has had at least one search. The two differ because the chance is not spread evenly over the ground.
+              </p>
+            )}
             <div className="pop-acts">
               <Btn kind="ghost sm" onClick={go(close, 'searched')}>
                 Show what was searched

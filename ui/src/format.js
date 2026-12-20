@@ -152,6 +152,7 @@ export function statusCounts(data) {
     leadsSearchedSince: leads.searchedSince,
     unsure: leads.unsure,
     overallPod: data.overallPod ?? 0,
+    groundSearched: data.groundSearched ?? null,
   };
 }
 
@@ -237,7 +238,7 @@ export function groupReviewFirst(items) {
 const nWord = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The status line as one sentence of parts ("15 min in · nobody out · 27% searched · 35 photos to
+ * The status line as one sentence of parts ("15 min in · nobody out · 27% search effort · 35 photos to
  * check"). Each part has a `key` (what its popover explains and where it jumps) and a `tone`. Built
  * from statusCounts(data) only, so the numbers are the ones the old chips showed.
  */
@@ -252,7 +253,7 @@ export function statusParts(c, { minutes = null, found = null, missing = null, s
   else if (c.teamsOut === 0) teams = 'nobody out';
   else teams = `${nWord(c.teamsOut, 'team')} out${c.teamsBack ? `, ${c.teamsBack} back` : ''}`;
   parts.push({ key: 'teams', text: teams, tone: c.teamsBack > 0 || (found && c.teamsOut > 0) ? 'warn' : '' });
-  parts.push({ key: 'searched', text: `${pct(c.overallPod)} searched` });
+  parts.push({ key: 'searched', text: `${pct(c.overallPod)} search effort` });
   if (!found) {
     const photos = c.toReviewPhotos ?? c.toReview;
     const noun = c.toReview === 0 ? null : photos === c.toReview ? (c.toReview === 1 ? 'photo' : 'photos') : photos === 0 ? (c.toReview === 1 ? 'report' : 'reports') : null;

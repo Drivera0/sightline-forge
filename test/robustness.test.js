@@ -432,3 +432,15 @@ test("a team is named and typed on its assignment, and the log and report say wh
   const text = site.text((await mission.createAfterActionReport(P, "u1")).issueKey);
   assert.match(text, /Team 4,/);
 });
+
+test("ground searched is the share of the map touched, separate from search effort", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  assert.equal((await mission.getMission(P)).groundSearched, 0);
+  const a = await mission.createAssignment(P, "C3", "u1");
+  await mission.completeAssignment(P, a.issueKey, 0.7, "u1");
+  const m = await mission.getMission(P);
+  // One of 25 equal sectors.
+  assert.ok(Math.abs(m.groundSearched - 1 / 25) < 0.005, String(m.groundSearched));
+  assert.ok(m.overallPod > m.groundSearched, "the middle sector holds more of the chance than of the ground");
+});

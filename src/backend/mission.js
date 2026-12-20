@@ -924,6 +924,9 @@ export async function getMission(projectKey, { release = true } = {}) {
     // Chance that the searching done so far would have found the person, wherever the starting map
     // put them. It can never reach 100%: some probability is outside the map.
     overallPod: s.overallPod,
+    // Share of the map's ground that any recorded search has touched, however thoroughly. A different
+    // question from overallPod: a little ground can hold much of the chance.
+    groundSearched: s.map.missed.length ? s.map.missed.filter((v) => v < 1).length / s.map.missed.length : 0,
     // The team searches so far against the same searches in map order; null before the first one.
     outcome: s.outcome,
     // Training only: a simulated radio call from a team that reached a confirmed person; else null.
