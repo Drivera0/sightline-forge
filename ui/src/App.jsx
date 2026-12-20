@@ -1665,7 +1665,7 @@ export default function App() {
           <p>
             Use this when new evidence puts the person somewhere else: a confirmed sighting, a phone ping, a clue that is surely theirs. The starting chances are rebuilt around the new point and every recorded search
             and review is applied again on top. The sectors do not move, so no search loses the ground it covered. The point must be on this map; the move and its reason go in the decision log. A UTM or MGRS / USNG
-            grid reference pasted into the latitude box fills both boxes.
+            grid reference typed or pasted into the latitude box fills both boxes.
           </p>
           {data.detections.some((d) => d.lat != null && d.lon != null) && (
             <label>
