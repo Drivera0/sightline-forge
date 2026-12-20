@@ -847,3 +847,22 @@ test("the after-action report lists each operational period with its objectives 
   const first = cells.indexOf("none recorded");
   assert.equal(cells[first + 1], "1", "one search was recorded in period 1");
 });
+
+test("many check-ins do not push the rest off the page's log, and a period alone adds no briefing section to the report", async () => {
+  const site = install(P);
+  await mission.startLive(P, "u1", LIVE);
+  await mission.startPeriod(P, "u1", { objectives: "Hold the gate" });
+  const a = await mission.createAssignment(P, "B2", "u1");
+  for (let i = 0; i < 45; i++) await mission.recordContact(P, "B2", "u1");
+  const m = await mission.getMission(P);
+  const checks = m.events.filter((e) => /^Check-in logged with/.test(e.what));
+  assert.equal(checks.length, 10, "only the newest ten check-ins are on the page");
+  assert.ok(m.events.some((e) => /^Mission started/.test(e.what)), "the mission start is still listed");
+  assert.ok(m.events.some((e) => /^Operational period 2 started/.test(e.what)), "the period is still listed");
+  for (let i = 1; i < m.events.length; i++) assert.ok(m.events[i - 1].at >= m.events[i].at, "newest first");
+  const { issueKey } = await mission.createAfterActionReport(P, "u1");
+  const desc = JSON.stringify(site.issues.get(issueKey).description);
+  assert.match(desc, /Operational periods/);
+  assert.doesNotMatch(desc, /Team briefing notes/);
+  void a;
+});

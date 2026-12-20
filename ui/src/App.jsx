@@ -1075,7 +1075,7 @@ export default function App() {
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
     ...(!found ? [{ label: 'Add a route or containment task', onSelect: () => setTaskDlg({ kind: 'route', what: '', team: '' }), disabled: !free || !!data.suspended, title: data.suspended ? 'The search is suspended. Resume it to send a team.' : 'A trail or drainage to run, or a point to hold: tracked and logged, with no search credit on the map' }] : []),
     { label: 'Add a log entry', onSelect: () => setNoteDlg({ text: '' }), disabled: !free, title: 'Radio traffic, a phone call, anything worth a time stamp: it goes in the decision log and the after-action report' },
-    ...(!found ? [{ label: 'Start a new operational period', onSelect: () => setPeriodDlg({ objectives: '' }), disabled: !free, title: 'A new shift or day: number it, set its objectives, and put both on every assignment and task issued in it' }] : []),
+    ...(!found ? [{ label: 'Start a new operational period', onSelect: () => setPeriodDlg({ objectives: '' }), disabled: !free || (data.period?.n ?? 1) >= 30, title: (data.period?.n ?? 1) >= 30 ? 'This mission is in period 30, the most it keeps' : 'A new shift or day: number it, set its objectives, and put both on every assignment and task issued in it' }] : []),
     ...(!found ? [{ label: 'Subject and briefing notes', onSelect: openBrief, disabled: !free, title: 'Who the teams are looking for, the hazards and the radio channel: they go on every assignment and task' }] : []),
     ...(!found && !training
       ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '', recentre: true }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
@@ -1617,7 +1617,9 @@ export default function App() {
       {!found && data.period?.n > 1 && (
         <p className="brief-line">
           <span>
-            <b>Operational period {data.period.n}</b> since {new Date(data.period.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            <b>Operational period {data.period.n}</b> since{' '}
+            {new Date(data.period.startedAt).toDateString() === new Date().toDateString() ? '' : `${new Date(data.period.startedAt).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, `}
+            {new Date(data.period.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
           {data.period.objectives && (
             <span>
@@ -2162,7 +2164,7 @@ export default function App() {
                 </p>
                 <h3>What happened ({d.events.length})</h3>
                 <ul className="handover-log">
-                  {d.events.slice(-30).map((e, i) => (
+                  {d.events.filter((e) => !/^Check-in logged with/.test(e.what)).slice(-30).map((e, i) => (
                     <li key={i}>
                       <span className="hint">{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> {e.what} {e.issueKey && <IssueLink k={e.issueKey} />}
                     </li>

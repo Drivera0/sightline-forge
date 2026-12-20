@@ -651,7 +651,7 @@ async function snapshot(projectKey, { release = false } = {}) {
       what: x.withdrawn ? `Later last known point at ${x.from.lat.toFixed(5)}, ${x.from.lon.toFixed(5)} withdrawn: ${x.reason}. The planning point is the last known point again${channelNote(x.via)}` : x.recentred === false ? `Last known point recorded at ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}, ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} of the point before: ${x.reason}. The starting chances stay centred on the planning point${channelNote(x.via)}` : `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
       issueKey: null,
     })),
-    ...(mission.contactLog ?? []).map((x) => ({ at: x.at, by: x.by ?? null, what: `${endStop(`Check-in logged with ${x.who}`)}${channelNote(x.via)}`, issueKey: x.issueKey ?? null })),
+    ...(mission.contactLog ?? []).map((x) => ({ at: x.at, by: x.by ?? null, what: `${endStop(`Check-in logged with ${x.who}`)}${channelNote(x.via)}`, issueKey: x.issueKey ?? null, checkIn: true })),
     ...(mission.notes ?? []).map((n) => ({ at: n.at, by: n.by ?? null, what: `Log entry: ${endStop(n.text)}${channelNote(n.via)}`, issueKey: null })),
     ...(mission.periods ?? []).map((x, i) => ({ at: x.at, by: x.by ?? null, what: `${endStop(`Operational period ${i + 2} started${x.objectives ? `. Objectives: ${x.objectives}` : ''}`)}${channelNote(x.via)}`, issueKey: null })),
     ...(mission.briefingLog ?? []).map((b) => ({
@@ -977,7 +977,9 @@ export async function getMission(projectKey, { release = true } = {}) {
     radio: s.radio,
     queueIds: pendingList.map((d) => d.id),
     recommendations: s.ranked.slice(0, 3).map((r) => ({ sector: r.sector, poa: r.poa, pos: r.pos, coverage: r.coverage, confirmedSighting: r.confirmedSighting, tiedWith: r.tiedWith, tiedSectors: r.tiedWith ? s.ranked.filter((x) => x.tieGroup === r.tieGroup).map((x) => x.sector) : [], tieNote: r.confirmedSighting ? null : tieNote(r, s.ranked), reason: reasonFor(r, s.ranked) })),
-    events: s.events.slice(0, 40),
+    // The newest 40 entries, plus at most the newest 10 check-ins: routine radio checks must not push
+    // assignments, results and decisions off the page. The report carries every entry.
+    events: [...s.events.filter((e) => !e.checkIn).slice(0, 40), ...s.events.filter((e) => e.checkIn).slice(0, 10)].sort((a, b) => (a.at < b.at ? 1 : -1)),
     // Insights > Agent log: every write made through the Rovo agent (who approved it, when, what it
     // changed, the issue), and the channel counts the after-action report's accountability section uses.
     agentLog: (() => {
@@ -1873,8 +1875,8 @@ export async function recordContact(projectKey, ref, accountId, via) {
     jira
       .addComment(issueKey, [jira.adf.p(jira.adf.strong('Sightline: '), ...(accountId ? [jira.adf.mention(accountId)] : [jira.adf.text('Someone')]), jira.adf.text(` logged a check-in with this team${viaPhrase(via) ?? ''}. Its check-in clock starts again.`))])
       .catch(softJira('check-in comment'));
-  // Every check-in is kept with the mission (the last 300), so the decision log and the report show them.
-  const withCheckIn = (m, who, issueKey) => [...(m.contactLog ?? []), { at, by: accountId ?? null, who, issueKey: issueKey ?? null, ...(via ? { via } : {}) }].slice(-300);
+  // Check-ins are kept with the mission (the newest MAX_CHECK_INS), so the decision log and the report show them.
+  const withCheckIn = (m, who, issueKey) => [...(m.contactLog ?? []), { at, by: accountId ?? null, who, issueKey: issueKey ?? null, ...(via ? { via } : {}) }].slice(-MAX_CHECK_INS);
   const task = /^T-\d+$/.test(given) ? (mission.tasks ?? []).find((t) => t.id === given) : null;
   if (/^T-\d+$/.test(given)) {
     if (!task) throw new Error(`There is no task ${given} on this mission.`);
@@ -1912,6 +1914,8 @@ export async function recordContact(projectKey, ref, accountId, via) {
  * its objectives go on every assignment and task issued in it, and each start is in the decision log.
  */
 export const MAX_PERIODS = 30;
+/** Check-ins kept with the mission; each also stays as a comment on the team's issue. */
+export const MAX_CHECK_INS = 200;
 export const periodOf = (mission) => {
   const list = mission?.periods ?? [];
   const last = list[list.length - 1];
@@ -4158,7 +4162,7 @@ async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
             `Nobody has marked the person found. ${Math.max(0, Math.round((Date.parse(now) - Date.parse(mission.startedAt)) / 60000))} minutes into the mission, ${s.teamsSent} team${s.teamsSent === 1 ? ' has' : 's have'} been sent and the searching recorded has a ${pct(s.overallPod)} chance of having found the person, wherever the starting map put them.`,
           ),
         ),
-    ...(briefingRows(mission).length ? [ADF.heading(2, 'Team briefing notes'), jira.adf.p(jira.adf.text('As they stood when this report was written. Every change is in the decision log.')), ADF.table(['Field', 'Value'], briefingRows(mission))] : []),
+    ...(briefingRows(mission).filter(([k]) => k !== 'Operational period').length ? [ADF.heading(2, 'Team briefing notes'), jira.adf.p(jira.adf.text('As they stood when this report was written. Every change is in the decision log.')), ADF.table(['Field', 'Value'], briefingRows(mission).filter(([k]) => k !== 'Operational period'))] : []),
     // Each operational period with when it started and what it set out to do; searches recorded in it.
     ...((mission.periods ?? []).length
       ? [
@@ -4168,7 +4172,7 @@ async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
             [{ at: mission.startedAt, objectives: '' }, ...mission.periods].map((p, i, all) => {
               const from = Date.parse(p.at);
               const to = all[i + 1] ? Date.parse(all[i + 1].at) : Infinity;
-              const n = Object.values(assignments).reduce((sum, a) => sum + searchesOf(a).filter((x) => Date.parse(x.searchedAt ?? 0) >= from && Date.parse(x.searchedAt ?? 0) < to).length, 0);
+              const n = Object.values(assignments).reduce((sum, a) => sum + searchesOf(a).filter((x) => Date.parse(x.searchedAt ?? mission.startedAt) >= from && Date.parse(x.searchedAt ?? mission.startedAt) < to).length, 0);
               return [String(i + 1), stamp(p.at), p.objectives || 'none recorded', String(n)];
             }),
           ),
@@ -4244,6 +4248,7 @@ async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
       : []),
     ADF.heading(2, 'Decision log'),
     ...(earlierLog.length ? [jira.adf.p(jira.adf.text(`The newest ${AAR_LOG_INLINE} of ${s.events.length} entries. The ${earlierLog.length} earlier ${earlierLog.length === 1 ? 'entry follows' : 'entries follow'} in the comments on this issue, oldest first, so the whole log is kept.`))] : []),
+    ...((mission.contactLog ?? []).length >= MAX_CHECK_INS ? [jira.adf.p(jira.adf.text(`Team check-ins: the log holds the newest ${MAX_CHECK_INS}. Earlier check-ins are not listed here; each one is a comment on its team's assignment or task issue.`))] : []),
     ADF.bullets(wholeLog.slice(-AAR_LOG_INLINE).map(logLine)),
     ...accountabilitySection(accountability),
     ADF.heading(2, 'Method and limits'),
