@@ -215,6 +215,25 @@ test("someone who can only view the project is not given the list of people", as
   assert.ok(site);
 });
 
+test("a sector record with several very long GPS tracks stays inside the storage limit", () => {
+  const cells = Array.from({ length: 6400 }, (_, i) => [i, 0.1234]);
+  const line = [Array.from({ length: 400 }, (_, i) => [49.3 + i * 1e-4, -122.9])];
+  const search = (n) => ({ issueKey: `SAR-${n}`, pod: 0.4, track: { sweepWidthM: 25, lengthM: 9000, touchedShare: 1, cells, line } });
+  const rec = { issueKey: "SAR-9", status: "searched", pod: 0.5, track: search(9).track, earlier: [search(1), search(2), search(3)] };
+  assert.ok(Buffer.byteLength(JSON.stringify(rec)) > mission.ASG_RECORD_MAX_BYTES, "the fixture is over the limit");
+  const fit = mission.fitRecord(rec);
+  assert.ok(Buffer.byteLength(JSON.stringify(fit)) <= mission.ASG_RECORD_MAX_BYTES);
+  // The newest search keeps its track; the oldest gave up its cell credit first and keeps its POD.
+  assert.equal(fit.track.cells.length, 6400);
+  assert.equal(fit.earlier[0].track.cells.length, 0);
+  assert.equal(fit.earlier[0].track.cellsDropped, true);
+  assert.equal(fit.earlier[0].pod, 0.4);
+  assert.equal(rec.earlier[0].track.cells.length, 6400, "the input is not changed");
+  // A record inside the limit is returned as it is.
+  const small = { issueKey: "SAR-1", status: "open", earlier: [{ issueKey: "SAR-0", pod: 0.3 }] };
+  assert.equal(mission.fitRecord(small), small);
+});
+
 test("after a partial import only the skipped entries stay in the box", () => {
   const text = "lat, lon, confidence, note\n49.37, -122.94, 0.8, a\nbad row\n49.38, -122.95, 0.7, c";
   assert.equal(keepSkipped(text, [{ line: 3, reason: "x" }]), "bad row");

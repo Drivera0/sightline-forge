@@ -375,6 +375,28 @@ export function debriefText(d) {
 const debriefOf = (a) => (a?.debrief ? { debrief: a.debrief } : {});
 /** A search recorded from the team's GPS track: credit per cell along the path (src/lib/track.js). */
 const trackOf = (a) => (a?.track ? { track: a.track } : {});
+/** A sector's record must stay well inside the storage limit for one value (240 KiB). */
+export const ASG_RECORD_MAX_BYTES = 180000;
+/**
+ * Keep a sector's record inside the storage limit. Each GPS track holds a credit for every cell it
+ * touched, and a sector searched again keeps its earlier searches, so several long tracks on one
+ * large segment can outgrow one value. When that happens the oldest tracks give up their cell-by-cell
+ * credit (and then their drawn line): that search is then credited across the whole sector at its
+ * recorded POD, as a search with no track is. The newest search always keeps its track.
+ */
+export function fitRecord(rec) {
+  const size = (r) => Buffer.byteLength(JSON.stringify(r), 'utf8');
+  if (!rec?.earlier?.length || size(rec) <= ASG_RECORD_MAX_BYTES) return rec;
+  const earlier = rec.earlier.map((e) => ({ ...e }));
+  const out = { ...rec, earlier };
+  for (const step of ['cells', 'line']) {
+    for (const e of earlier) {
+      if (size(out) <= ASG_RECORD_MAX_BYTES) return out;
+      if (e.track?.[step]?.length) e.track = { ...e.track, [step]: [], ...(step === 'cells' ? { cellsDropped: true } : {}) };
+    }
+  }
+  return out;
+}
 const km1 = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 /** "GPS track: 2.4 km walked, sweep width 25 m, 58% of the sector's cells covered", or null. */
 export const trackNote = (a) =>
@@ -2196,7 +2218,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
       foundMeanwhile = true;
       return;
     }
-    await kvs.set(asgKey(projectKey, sec), {
+    await kvs.set(asgKey(projectKey, sec), fitRecord({
       issueKey,
       status: 'open',
       createdBy: accountId,
@@ -2205,7 +2227,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
       poaAtAssign: poa,
       ...(via ? { via } : {}),
       ...(earlier.length ? { earlier } : {}),
-    });
+    }));
   });
   if (foundMeanwhile) {
     await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey} after the find: ${e.message}`));
@@ -3289,7 +3311,7 @@ async function completeAssignmentClaimed(projectKey, issueKey, pod, accountId, v
   const w = await inMission(projectKey, missionIdOf(current), async () => {
     const now = await kvs.get(key);
     if (!now || now.issueKey !== issueKey || !isTeamOut(now)) return { stale: now?.status ?? 'gone' };
-    await kvs.set(key, { ...now, status: 'searched', pod, ...cross, ...(debrief ? { debrief } : {}), searchedBy: accountId, searchedAt: at, resultId: token, ...(via ? { searchedVia: via } : {}) });
+    await kvs.set(key, fitRecord({ ...now, status: 'searched', pod, ...cross, ...(debrief ? { debrief } : {}), searchedBy: accountId, searchedAt: at, resultId: token, ...(via ? { searchedVia: via } : {}) }));
     return {};
   });
   if (!w.current) throw new Error('This assignment belongs to a mission that has ended or was reset.');
