@@ -221,6 +221,12 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
                 <input type="text" inputMode="decimal" value={form.lastSeenHoursAgo} onChange={set('lastSeenHoursAgo')} placeholder="3.5" />
               </label>
             </div>
+            {!usingSegments && Number(form.radiusM) >= 4000 && Number(form.radiusM) <= 10000 && (
+              <p className="hint warn-text" role="note">
+                At this radius each of the 25 sectors is about {(((2 * Number(form.radiusM)) / 5 / 1000) ** 2).toFixed(1)} km², more than one ground team can search in a shift, so a POD reported for a whole sector
+                would mean little. For an area this size, import search segments from CalTopo or SARTopo below: each segment is then a size a team can cover.
+              </p>
+            )}
             <label className="lpb-pick">
               Who is missing? Rings from published lost-person statistics
               <select value={form.category} onChange={set('category')}>
