@@ -577,9 +577,35 @@ export default function MapView({
         <g transform={`translate(${lx * 1000} ${ly * 1000})`}>
           <path d="M0 -17 L15 12 L-15 12 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />
           <text x="20" y="9" fontSize="21" fontWeight="700">
-            Last seen
+            {data.lkpNow ? 'Planning point' : 'Last seen'}
           </text>
         </g>
+        {/* Where the mission started, after the chances were re-centred on a later point. */}
+        {data.ipp &&
+          (() => {
+            const [ix, iy] = toXY(grid, data.ipp.lat, data.ipp.lon);
+            return (
+              <g transform={`translate(${ix * 1000} ${iy * 1000})`}>
+                <path d="M0 -12 L10 8 L-10 8 Z" fill="none" stroke="var(--map-ink)" strokeWidth="3" />
+                <text x="15" y="7" fontSize="17" fontWeight="600">
+                  Initial planning point
+                </text>
+              </g>
+            );
+          })()}
+        {/* A later known point recorded without re-centring the chances. */}
+        {data.lkpNow &&
+          (() => {
+            const [nx, ny] = toXY(grid, data.lkpNow.lat, data.lkpNow.lon);
+            return (
+              <g transform={`translate(${nx * 1000} ${ny * 1000})`}>
+                <circle r="11" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />
+                <text x="17" y="7" fontSize="19" fontWeight="700">
+                  Last known
+                </text>
+              </g>
+            );
+          })()}
         {data.detections.map((d) => {
           const [fx, fy] = toXY(grid, d.lat, d.lon);
           const x = fx * 1000;

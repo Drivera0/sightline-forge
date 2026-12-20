@@ -750,12 +750,12 @@ export default function App() {
     if (r) toast(`${name} taken off ${s.sector}.`);
   };
   const moveLkp = async () => {
-    const { lat, lon, reason } = lkpDlg;
-    const r = await run('lkp', () => call('moveLastKnownPoint', { lat, lon, reason }), false);
+    const { lat, lon, reason, recentre } = lkpDlg;
+    const r = await run('lkp', () => call('moveLastKnownPoint', { lat, lon, reason, recentre: recentre !== false }), false);
     if (r) {
       setLkpDlg(null);
       const mv = r.lkpMove;
-      toast(mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
+      toast(mv?.recentred === false ? `Last known point recorded. ${mv.notes.join(' ')}` : mv ? `Last known point moved ${mv.movedM >= 1000 ? `${(mv.movedM / 1000).toFixed(1)} km` : `${mv.movedM} m`} ${mv.bearing}. ${mv.notes.join(' ')}` : 'Last known point moved.');
     }
   };
   const openBrief = () => setBriefDlg({ subject: data.briefing?.subject ?? '', hazards: data.briefing?.hazards ?? '', radio: data.briefing?.radio ?? '', checkInMin: String(data.checkInMin ?? 30) });
@@ -1069,7 +1069,7 @@ export default function App() {
     { label: 'Add a log entry', onSelect: () => setNoteDlg({ text: '' }), disabled: !free, title: 'Radio traffic, a phone call, anything worth a time stamp: it goes in the decision log and the after-action report' },
     ...(!found ? [{ label: 'Subject and briefing notes', onSelect: openBrief, disabled: !free, title: 'Who the teams are looking for, the hazards and the radio channel: they go on every assignment and task' }] : []),
     ...(!found && !training
-      ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '' }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
+      ? [{ label: 'Move the last known point', onSelect: () => setLkpDlg({ lat: '', lon: '', reason: '', recentre: true }), disabled: !free, title: 'New evidence (a confirmed sighting, a phone ping): rebuild the starting chances around a new point' }]
       : []),
     ...(!found && !training
       ? [
@@ -1844,12 +1844,19 @@ export default function App() {
             Reason (goes on the record)
             <textarea maxLength={500} value={lkpDlg.reason} onChange={(e) => setLkpDlg({ ...lkpDlg, reason: e.target.value })} placeholder="Phone ping at 14:20 placed the phone near the north trailhead" />
           </label>
+          <label className="check">
+            <input type="checkbox" checked={lkpDlg.recentre !== false} onChange={(e) => setLkpDlg({ ...lkpDlg, recentre: e.target.checked })} /> Rebuild the starting chances around the new point
+          </label>
+          <p className="hint">
+            Untick to record the point only. The map then keeps its chances centred on the planning point, as the distance statistics are measured from where the person was first known to be, and shows the new point
+            as a marker.
+          </p>
           <footer>
             <Btn kind="ghost" onClick={() => setLkpDlg(null)}>
               Cancel
             </Btn>
             <Btn kind="primary" onClick={moveLkp} disabled={!lkpDlg.lat.trim() || !lkpDlg.lon.trim() || lkpDlg.reason.trim().length < 3} busy={busy === 'lkp'}>
-              Move the point
+              {lkpDlg.recentre !== false ? 'Move the point' : 'Record the point'}
             </Btn>
           </footer>
         </Dialog>

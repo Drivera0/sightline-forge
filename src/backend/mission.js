@@ -646,7 +646,7 @@ async function snapshot(projectKey, { release = false } = {}) {
     ...(mission.lkpLog ?? []).map((x) => ({
       at: x.at,
       by: x.by ?? null,
-      what: `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
+      what: x.recentred === false ? `Last known point recorded at ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}, ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} of the point before: ${x.reason}. The starting chances stay centred on the planning point${channelNote(x.via)}` : `Last known point moved ${km(distanceM(x.from, x.to))} ${bearing(x.from, x.to).word} to ${x.to.lat.toFixed(5)}, ${x.to.lon.toFixed(5)}: ${x.reason}. The starting chances were rebuilt around it and every recorded search reapplied${channelNote(x.via)}`,
       issueKey: null,
     })),
     ...(mission.notes ?? []).map((n) => ({ at: n.at, by: n.by ?? null, what: `Log entry: ${endStop(n.text)}${channelNote(n.via)}`, issueKey: null })),
@@ -875,6 +875,10 @@ export async function getMission(projectKey, { release = true } = {}) {
     simulatedPath: !!scn.simulatedPath,
     attribution: scn.kind === 'training' ? scn.attribution : null,
     lkp: scn.lkp,
+    // The point the mission started from, once the chances have been re-centred away from it; and a
+    // later known point that was recorded without re-centring them.
+    ipp: mission.kind === 'live' && mission.geo?.moved ? { lat: mission.geo.lat, lon: mission.geo.lon } : null,
+    lkpNow: mission.kind === 'live' && mission.geo?.lkpNow ? mission.geo.lkpNow : null,
     // A real mission's consensus starting chances, if the planners set them: who rated, who set it and when.
     consensus: mission.geo?.consensus ? { planners: mission.geo.consensus.planners, setBy: mission.geo.consensus.setBy, setAt: mission.geo.consensus.setAt } : null,
     // Whether the starting map follows walking time over the terrain (real missions), who set it and when.
@@ -1748,7 +1752,10 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
   if (cellAt(scn0.grid, to.lat, to.lon) < 0) {
     throw new Error(`That point is outside this mission's map (${km(distanceM(scn0.lkp, to))} from the current last known point). The map cannot grow during a mission. Write the after-action report, end this mission, and start a new one around the new point.`);
   }
-  const movedM = distanceM(scn0.lkp, to);
+  // recentre: false records the new point and leaves the starting chances centred where they are
+  // (the initial planning point), as search practice keeps it. The default rebuilds them round the point.
+  const recentre = input?.recentre !== false;
+  const movedM = distanceM(recentre ? scn0.lkp : mission.geo.lkpNow ?? scn0.lkp, to);
   if (movedM < 1) throw new Error('That is where the last known point already is.');
   const at = new Date().toISOString();
   let hadWalk = false;
@@ -1757,10 +1764,15 @@ export async function moveLastKnownPoint(projectKey, accountId, input, via) {
     const { walk: oldWalk, ...geo } = latest.geo;
     hadWalk = !!oldWalk;
     const from = scenarioOf(latest).lkp;
-    const entry = { at, by: accountId ?? null, from, to, reason: why, ...(via ? { via } : {}) };
-    return { mission: { ...latest, geo: { ...geo, moved: to }, lkpLog: [...(latest.lkpLog ?? []), entry].slice(-20) } };
+    const entry = { at, by: accountId ?? null, from: recentre ? from : latest.geo.lkpNow ?? from, to, reason: why, ...(recentre ? {} : { recentred: false }), ...(via ? { via } : {}) };
+    const log = [...(latest.lkpLog ?? []), entry].slice(-20);
+    // Recorded only: the map's centre, the walking times and the planners' ratings all stay as they are.
+    if (!recentre) return { mission: { ...latest, geo: { ...latest.geo, lkpNow: to }, lkpLog: log } };
+    const { lkpNow: _was, ...rest } = geo;
+    return { mission: { ...latest, geo: { ...rest, moved: to }, lkpLog: log } };
   });
   if (!r.current) throw new Error('This mission ended while the last known point was being moved. Nothing was changed.');
+  if (!recentre) return { moved: true, recentred: false, at, to, movedM: Math.round(movedM), bearing: bearing(mission.geo.lkpNow ?? scn0.lkp, to).word, notes: ['The starting chances stay centred on the planning point. Nothing on the map changed but the marker.'] };
   const notes = [
     'The sectors did not move, and every recorded search and review still counts where it was made.',
     ...(hadWalk ? ['Walking times were measured from the old point, so the map is back on straight-line distance until they are measured again.'] : []),

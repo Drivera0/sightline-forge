@@ -731,3 +731,29 @@ test("a free-text log entry is in the decision log and the report, and report ti
   assert.match(mission.stampIn("Not/AZone")("2026-12-20T02:00:00Z"), /GMT$/);
   assert.match(mission.stampIn("Asia/Tokyo")("2026-12-20T02:00:00Z"), /^20 Dec 2026, 11:00 (JST|GMT\+9)$/);
 });
+
+test("a new last known point can be recorded without re-centring the chances, and a re-centring keeps the initial planning point", async () => {
+  install(P);
+  await mission.startLive(P, "u1", LIVE);
+  const m0 = await mission.getMission(P);
+  assert.equal(m0.ipp, null);
+  assert.equal(m0.lkpNow, null);
+  const to = { lat: m0.lkp.lat + 0.002, lon: m0.lkp.lon + 0.002 };
+  const poa0 = Object.fromEntries(m0.sectors.map((s) => [s.sector, s.poa]));
+  // Recorded only: every sector's chance is unchanged, the centre is where it was.
+  const r = await mission.moveLastKnownPoint(P, "u1", { ...to, reason: "Phone ping at 14:20", recentre: false });
+  assert.equal(r.recentred, false);
+  const m1 = await mission.getMission(P);
+  assert.deepEqual(m1.lkp, m0.lkp);
+  assert.ok(Math.abs(m1.lkpNow.lat - to.lat) < 1e-6);
+  for (const s of m1.sectors) assert.ok(Math.abs(s.poa - poa0[s.sector]) < 1e-12, `${s.sector} unchanged`);
+  assert.ok(m1.events.some((e) => /Last known point recorded at .*Phone ping at 14:20\. The starting chances stay centred on the planning point/.test(e.what)));
+  await assert.rejects(mission.moveLastKnownPoint(P, "u1", { ...to, reason: "Same again", recentre: false }), /already is/);
+  // Re-centring on it: the chances change, the recorded marker goes, the initial point stays marked.
+  await mission.moveLastKnownPoint(P, "u1", { ...to, reason: "Confirmed by a second ping" });
+  const m2 = await mission.getMission(P);
+  assert.ok(Math.abs(m2.lkp.lat - to.lat) < 1e-6);
+  assert.equal(m2.lkpNow, null);
+  assert.deepEqual(m2.ipp, m0.lkp);
+  assert.ok(m2.sectors.some((s) => Math.abs(s.poa - poa0[s.sector]) > 1e-4), "the chances were rebuilt");
+});
