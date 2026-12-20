@@ -4953,3 +4953,13 @@ button.linklike {
 .brief-line.none {
   color: var(--text-3);
 }
+/* A one-line box in a dialog (the radio channel) stays one line tall, so the buttons stay in view. */
+.dialog textarea[rows='1'] {
+  min-height: 0;
+  height: 38px;
+  resize: none;
+}
+.dialog textarea[rows='2'] {
+  min-height: 0;
+  height: 58px;
+}
