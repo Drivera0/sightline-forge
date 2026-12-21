@@ -110,12 +110,18 @@ const newToken = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 /** For Jira calls made after the record is stored: the write stands, so a failure is logged, not thrown. */
 const softJira = (what) => (e) => (console.warn(`${what} not written to Jira: ${e?.message ?? e}`), null);
 
+/** Does this storage error say the key is taken? Forge: "Provided key already exists and cannot be overwritten". */
+const isKeyTaken = (e) => /already[ _]exists/i.test(`${e?.code ?? ''} ${e?.message ?? ''}`);
+
 async function claimKey(key, value) {
   try {
     await kvs.set(key, value, { keyPolicy: 'FAIL_IF_EXISTS' });
     return true;
   } catch (e) {
-    // Whatever code the storage uses for "already exists": if the key now holds a value, it was taken.
+    // Taken when we asked. Its holder may have let go since, so a look at the key now can find nothing:
+    // the storage's own answer decides, and the caller tries again.
+    if (isKeyTaken(e)) return false;
+    // Any other wording: if the key now holds a value, it was taken.
     if ((await kvs.get(key)) !== undefined) return false;
     throw e;
   }
@@ -132,7 +138,9 @@ async function takeClaim(key, ttlMs, extra = {}, live = (held) => Date.now() - D
   if (await claimKey(key, value)) return token;
   const held = await kvs.get(key);
   if (held && live(held)) return null;
-  await kvs.delete(key);
+  // Delete only a stale claim that was seen. With nothing there, the holder let go a moment ago, and a
+  // delete could remove the claim someone else has just taken.
+  if (held) await kvs.delete(key);
   return (await claimKey(key, value)) ? token : null;
 }
 
@@ -211,10 +219,22 @@ async function inMission(projectKey, missionId, fn) {
  * Store the record of an issue the app has just created, only if its mission is still running. If
  * the mission was reset or ended while the issue was being created, nothing is stored and the new
  * issue (made by the app moments ago, recorded nowhere) is deleted, so a late write can never bring
- * a reset mission's data back. Returns true if the record was stored.
+ * a reset mission's data back. The issue is also deleted when the mission lock could not be had, so
+ * that trying again does not leave two. Once `write` has begun the issue is kept, whatever happens:
+ * the record may already name it. Returns the result of `inMission` if the record was stored.
  */
 async function recordNewIssue(projectKey, mission, issueKey, write) {
-  const r = await inMission(projectKey, missionIdOf(mission), write);
+  let begun = false;
+  let r;
+  try {
+    r = await inMission(projectKey, missionIdOf(mission), (latest) => {
+      begun = true;
+      return write(latest);
+    });
+  } catch (e) {
+    if (!begun) await jira.deleteIssue(issueKey).catch((x) => console.warn(`could not delete ${issueKey}, which was never recorded: ${x.message}`));
+    throw e;
+  }
   if (r.current) return r;
   await jira.deleteIssue(issueKey).catch((e) => console.warn(`could not delete ${issueKey} after the mission ended: ${e.message}`));
   throw new Error('The mission was reset or ended while Sightline was creating this issue, so it was removed again. Nothing was recorded.');

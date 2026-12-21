@@ -3,6 +3,7 @@
  * mission record tabs (sectors, detections, decision log), insights tabs, and small primitives (menu,
  * tabs, disclosure).
  */
+import { eventKind } from './event-kind.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames, call, assignees } from './api.js';
 import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst, teamOut, ordinal } from './format.js';
@@ -1593,9 +1594,6 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
   );
 }
 
-/** Which filter of the compact decision log an event belongs to, from its wording. */
-const eventKind = (what = '') =>
-  /assign|searched|recall|team|POD|shift/i.test(what) ? 'teams' : /person|dismiss|unsure|credible|detection|report|lead|sighting|clue/i.test(what) ? 'review' : 'other';
 const EVENT_FILTERS = [
   ['all', 'All'],
   ['teams', 'Teams'],
