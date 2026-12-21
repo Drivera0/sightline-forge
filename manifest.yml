@@ -170,6 +170,23 @@ modules:
           - get-probability-map
           - what-if
           - record-search-result
+  rovo:mcp:
+    - key: sightline-mcp
+      name: Sightline search tools
+      tools:
+        - get-situation
+        - get-detections
+        - get-probability-map
+        - propose-assignment
+        - plan-teams
+        - plan-shift
+        - stress-test
+        - check-plan
+        - get-available-searchers
+        - brief-team
+        - get-handover
+        - get-next-steps
+        - what-if
   llm:
     - key: field-report-reader
       model:

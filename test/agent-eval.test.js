@@ -267,8 +267,13 @@ test("Writes need Rovo's approval card -> every write action is CREATE or UPDATE
   await mission.startLive(P, ME, LIVE);
   const { actions, agentActions } = manifestActions();
   assert.equal(agentActions.length, 22);
-  // No outside MCP server: writes reach Jira only through Rovo's approval card or the app's buttons.
-  assert.doesNotMatch(readFileSync(new URL("../manifest.yml", import.meta.url), "utf8"), /rovo:mcp|automation:actionProvider/);
+  // The outside MCP server offers read actions only: writes reach Jira only through Rovo's approval card or the app's buttons.
+  const manifestText = readFileSync(new URL("../manifest.yml", import.meta.url), "utf8").replace(/\r/g, "");
+  assert.doesNotMatch(manifestText, /automation:actionProvider/);
+  const mcpBlock = /\n  rovo:mcp:\n([\s\S]*?)\n  \w[\w:]*:\n/.exec(manifestText)[1];
+  const mcpTools = [...mcpBlock.split(/\n\s+tools:\n/)[1].matchAll(/- ([\w-]+)/g)].map((m) => m[1]);
+  assert.ok(mcpTools.length > 0);
+  for (const t of mcpTools) assert.equal(actions[t]?.verb, "GET", `${t} is on the MCP server, so it must be a read action`);
   assert.deepEqual(Object.keys(actions).sort(), [...agentActions].sort(), "every action module is on the agent");
   const handlers = Object.values(actions).map((a) => a.handler);
   assert.deepEqual([...handlers].sort(), Object.keys(PAYLOADS(P)).sort(), "every action maps to a function in src/rovo.js");

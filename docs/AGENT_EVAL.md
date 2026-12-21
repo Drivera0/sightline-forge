@@ -50,8 +50,8 @@ Every test runs on a real (not training) mission started from a last known point
   phrasing, and whether it repeats the numbers faithfully, is only checked live.
 - Rovo's approval card is drawn by Rovo for actions declared with the CREATE or UPDATE verb. The tests
   check that every write action is declared that way and that the app checks the user's Create issues
-  permission; they cannot show the card. The app offers no outside MCP server or Automation action, so
-  every agent write goes through that card (unit: the row 10 test checks the manifest has neither).
+  permission; they cannot show the card. The app's outside MCP server (`rovo:mcp`) offers read actions only and the app has no Automation action, so
+  every agent write goes through that card (unit: the row 10 test checks every MCP tool is a GET action and the manifest has no Automation action).
 - Checked live on Dec 18, 2026, on the demo site: rows 1, 3, 8, 10, 13, 14 and 15 (rows 1, 8 and 10 in a
   fresh team-managed project), the record half of row 2 (approval card, then B2 recorded at 70% and its chance moved from 8.8% to 2.8%), the follow-up
   questions the agent suggests after each answer, and the **Ask the Coordinator** button opening this
