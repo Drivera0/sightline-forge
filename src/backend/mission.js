@@ -1441,6 +1441,9 @@ export async function receipt(projectKey, sectorIn) {
   return sectorReceipt(s, sector);
 }
 
+/** The next two sectors after the first of a ranking, each with its reason, for the agent to quote. */
+const alternativesOf = (ranked) => ranked.slice(1, 3).map((r) => ({ sector: r.sector, reason: reasonFor(r, ranked) }));
+
 export async function proposal(projectKey, teamPod) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
@@ -1448,7 +1451,7 @@ export async function proposal(projectKey, teamPod) {
   const tp = Number.isFinite(teamPod) && teamPod > 0 && teamPod <= 0.95 ? teamPod : TEAM_POD_DEFAULT;
   // Ranked again at the team's own POD: near the POD ceiling the chance of a find is not simply POA x POD.
   const ranked = tp === TEAM_POD_DEFAULT ? s.ranked : rankFor(s, tp);
-  const [first, ...rest] = ranked;
+  const [first] = ranked;
   if (!first) return { message: 'Every sector already has an open assignment. Record the results of those searches first.' };
   return {
     mission: s.mission.name ?? s.scn.name,
@@ -1457,7 +1460,7 @@ export async function proposal(projectKey, teamPod) {
     ...receiptForAgent(sectorReceipt(s, first.sector)),
     ...(first.tiedWith ? { tiedWith: first.tiedWith } : {}),
     centre: `${first.centre.lat.toFixed(5)}, ${first.centre.lon.toFixed(5)}`,
-    alternatives: rest.slice(0, 2).map((r) => ({ sector: r.sector, reason: reasonFor(r, ranked) })),
+    alternatives: alternativesOf(ranked),
     sectorsWithOpenAssignments: s.openSectors,
     nextStep: `To dispatch a team, ask to create the assignment for sector ${first.sector}. A person must approve it.`,
   };
@@ -3696,7 +3699,7 @@ export async function nextSteps(projectKey, overdueHoursIn) {
   // to work through them, not a claim about how much each decision would move the map (plan-shift says that).
   if (strong.length) steps.push({ priority: 3, what: `${strong.length} strong detection${strong.length > 1 ? 's' : ''} or report${strong.length > 1 ? 's' : ''} not reviewed yet. In Review order (reports, then most confident first): ${strong.slice(0, 3).map((d) => d.id).join(', ')}.`, order: 'most confident first', issueKey: strong[0].issueKey, action: 'record-decision' });
   const top = s.ranked[0];
-  if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top, s.ranked)}`, sector: top.sector, action: 'create-assignment' });
+  if (top) steps.push({ priority: 4, what: `Next sector to search: ${top.sector}. ${reasonFor(top, s.ranked)}`, sector: top.sector, alternatives: alternativesOf(s.ranked), action: 'create-assignment' });
   // When the top two are tied, the cheapest search that would settle pick 1 is worth doing first.
   if (top && s.ranked[1] && !s.confirmedSectors.size) {
     const c = cheapestSearch(planContextOf(s), s.map.looks, { map: { state: s.map.state, missed: s.map.missed } });

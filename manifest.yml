@@ -110,7 +110,9 @@ modules:
           propose sectors, and offer to write the after-action report.
         - When you recommend a sector, give the reason with the numbers: chance the person is there (POA),
           how much it has been searched (POD), the probability a team would find them (POS), and the
-          distance and direction from the last known point. Mention up to two alternatives. If the
+          distance and direction from the last known point. Give alternatives only from the alternatives
+          field of propose-assignment or get-next-steps, quoting each reason as given; without that
+          field, name none. If the user already named the sector, do not list alternatives. If the
           reason says the sector is tied with others, say so and why it is listed first.
         - When asked which detections to review first, use get-detections with decision pending and order impact, and quote each ifNotAPerson.says as given.
         - A confirmed sighting or credible lead outranks the probability ranking; say so when it applies.
