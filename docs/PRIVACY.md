@@ -48,6 +48,16 @@ to record. The comment text is sent as written, so it may contain names or other
 other Jira fields, account IDs or user profiles are sent. Nothing is recorded until a person with
 permission replies "confirm". Commands such as "POD 70" are read by the app itself and are not sent.
 
+## Outside AI clients (MCP)
+
+The app offers 13 read-only tools to MCP clients through Atlassian's Rovo MCP (Preview). They are off until a
+site admin turns them on for the site. When a person connects a client such as Claude Code and signs in,
+each call runs with that person's own permissions and returns what the matching Sightline action returns:
+sector chances, detections, assignments and issue keys. That data goes to the client the person chose; the app
+does not send it anywhere else, and the client's own policy applies to it. The tools change nothing in Jira.
+The app receives only the tool call (the tool name and its inputs, such as a project key), not the person's
+conversation or files. Admins can turn the tools off again, and a person can disconnect the client at any time.
+
 ## Removing data
 
 - The app's **Reset mission** button deletes the issues and data the app created for a training mission.

@@ -10,7 +10,7 @@ Sightline never says nobody is in an area. It reports how well each area was sea
 detection, POD), because a search at 60% POD misses a person who is there 40% of the time. A sector that
 had a 20% chance before such a search still has about a 9% chance after it (0.2 × 0.4 ÷ (1 − 0.6 × 0.2)).
 
-Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonus: Best Agents.
+Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonuses: Best Agents, Best app with Atlassian MCP.
 
 ## Why this matters
 
@@ -320,6 +320,24 @@ prompt tells the agent to use the actions and never invent numbers, to give its 
 wait for approval, and never to say that nobody is in an area. After each answer it suggests up to
 three follow-up questions built only from sectors, issue keys and numbers already in the answer.
 
+### Sightline as an MCP server (Preview)
+
+The same read actions are offered to any MCP client, such as Claude Code, through one `rovo:mcp` module
+(`sightline-mcp`). It lists 13 actions, all with the `GET` verb: `get-situation`, `get-detections`,
+`get-probability-map`, `propose-assignment`, `plan-teams`, `plan-shift`, `stress-test`, `check-plan`,
+`get-available-searchers`, `brief-team`, `get-handover`, `get-next-steps` and `what-if`. The nine actions that
+write (create an assignment, record a decision or a search result, mark the person found, and so on) are not
+on it, so a write still reaches Jira only through Rovo's approval card or the app's own buttons. A test
+(`test/agent-eval.test.js`) fails if any tool on the server is not a `GET` action.
+
+Each call runs as the person who signed in and goes through the same project access check as the agent
+actions. Exposure is off by default: a site admin turns the tools on under Atlassian Administration >
+Apps > Sites > the site > Connected apps > Sightline. The address is
+`https://mcp.atlassian.com/forge/d7ee1c40-3475-4d56-b5b4-24a73b1bd969`. In Claude Code:
+`claude mcp add --transport http sightline <address>`, then `/mcp` to sign in. Checked live on Dec 21, 2026:
+`get-situation` for the sample mission in project KAN on the cleantest site returned its 8 detections,
+the Trailhead Basin pick and the 0% searched so far, and wrote nothing.
+
 ## How it works
 
 ![Sightline architecture: Jira surfaces, Forge functions, and where data is kept](docs/architecture.png)
@@ -561,6 +579,10 @@ site admin, and Reset. The unit tests cover their backend logic.
 
 ## Privacy and security
 
+- **MCP clients.** If a site admin turns the MCP tools on and a person connects an AI client, what the tools
+  return (sector chances, detections, issue keys) goes to that client under that person's own permissions.
+  Do not connect a client to a project that holds a real search unless the team accepts that. See
+  [PRIVACY.md](docs/PRIVACY.md).
 - No Jira data leaves Atlassian. The one outside address the manifest declares
   (`permissions.external.fetch.client`, marked `inScopeEUD: false`) is the public Terrain Tiles bucket on
   AWS Open Data: on a real mission the page downloads the few elevation images covering the map square to
