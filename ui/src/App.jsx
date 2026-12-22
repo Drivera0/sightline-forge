@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { call, seedCrop, crop, subscribeLive } from './api.js';
-import { pct, coord, ago, duration, needsNow, mapMovedText } from './format.js';
+import { pct, coord, ago, duration, needsNow, mapMovedText, reportInForce } from './format.js';
 import { missionGeoJSON } from './geojson.js';
 import { podNote } from '../../src/lib/coverage.js';
 import { gridBox } from '../../src/lib/coords.js';
@@ -628,7 +628,7 @@ export default function App() {
     // The quick start just finished here: Focus mode has nothing left to point at, so say so once.
     if (was?.active && now && !now.active && now.finished && !readLoopShown()) {
       writeLoopShown();
-      toast("You've seen the core loop: review, assign, record a search result, plan, mark found, report. Focus mode is off and every panel is open.");
+      toast("You've seen the core loop: review, assign, record a search result, plan, mark found, report. The guide is finished and every panel is open.");
     }
   });
   // Mission Brief: a panel that just joined the brief gets a short "New" mark (data-unlocked, removed
@@ -1855,7 +1855,7 @@ export default function App() {
       <Toasts items={toasts} dismiss={dismiss} />
       <div className="alerts">
 
-      {found && <FoundBanner found={found} report={data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount + (data.tasks ?? []).filter((t) => t.open).length} onRecall={recallTeams} training={training} onClose={() => setConfirmEnd(true)} canClose={free} />}
+      {found && <FoundBanner found={found} report={reportInForce(data)} earlier={reportInForce(data) ? null : data.report} busy={busy} onReport={writeReport} teamsOut={teamsOutCount + (data.tasks ?? []).filter((t) => t.open).length} onRecall={recallTeams} training={training} onClose={() => setConfirmEnd(true)} canClose={free} />}
       {!found && data.suspended && (
         <section className="suspended" role="status">
           <div className="grow">

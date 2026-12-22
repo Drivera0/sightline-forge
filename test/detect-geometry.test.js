@@ -157,3 +157,10 @@ test("EXIF GPS: read from a JPEG that has it, null for one without or for junk",
   assert.equal(readExifGps(new Uint8Array([1, 2, 3]).buffer), null);
   assert.equal(readExifGps(new ArrayBuffer(0)), null);
 });
+
+test("a paste with no detections in it is refused with the format to use, not reported as created 0", () => {
+  for (const text of ["hello world", "lat, lon, confidence, note", "# a comment", "[]"]) {
+    assert.throws(() => parseDetections(text), /No detections found in that text\. Paste one per line as lat, lon, confidence, note\./, text);
+  }
+  assert.equal(parseDetections("lat,lon,confidence\n49.1,-123.1,0.8").rows.length, 1);
+});

@@ -6,8 +6,9 @@
 import { eventKind } from './event-kind.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { openIssue, crop, userNames, call, assignees } from './api.js';
-import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst, teamOut, ordinal } from './format.js';
-import { Num } from './motion.js';
+import { pct, pct1, ago, duration, decisionInfo, avatarColor, initials, statusCounts, groupReviewFirst, teamOut, ordinal, reportInForce } from './format.js';
+import { Num, useHiddenBelow } from './motion.js';
+import { useRovo } from './AskCoordinator.jsx';
 import { podFromEffort } from '../../src/lib/searchmap.js';
 import TrackPod from './TrackPod.jsx';
 
@@ -729,6 +730,7 @@ function AltRow({ r, busy, free, onAssign, onHover, grouped = false }) {
 export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, onPlan, onAssignPlan, onClearPlan, shift, onShift, onAssignShift, onClearShift, callout, who, ask, openPlan = 0, calm = false, guided = false }) {
   const [top, ...rest] = data.recommendations;
   const [teams, setTeams] = useState(3);
+  const rovoOn = useRovo();
   // Optional, as the agent's teamNotes and hoursAvailable: "Team A 4 people, Team B 2 people", and hours.
   const [teamSizes, setTeamSizes] = useState('');
   const [hours, setHours] = useState('');
@@ -742,7 +744,9 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
   const note = callout ? (
     <div className="callout" role="status" key={callout.id}>
       Nobody found in <b>{callout.sector}</b> at {pct(callout.pod)}: {callout.sector} now <b>{pct(callout.poa)}</b>
-      {callout.next ? (
+      {callout.next === callout.sector ? (
+        ', still the best place to search'
+      ) : callout.next ? (
         <>
           , next best <b>{callout.next}</b>
         </>
@@ -771,7 +775,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
       </header>
       {note}
       <div className="body move" key={top.sector}>
-        <div className="rank" role="table" aria-label="Sectors ranked by the chance a team finds the person">
+        <div className={`rank${data.map?.sectorsPerSide === null ? ' named' : ''}`} role="table" aria-label="Sectors ranked by the chance a team finds the person">
           <div className="rank-head" role="row">
             <span role="columnheader">Sector</span>
             <span role="columnheader" title="Chance the person is here">Chance</span>
@@ -914,7 +918,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </>
           )}
         </div>
-        <p className="note-line" title="For example: “I have three teams. Where should they go?” or “Plan the next shift for 3 teams”.">Also in Rovo chat: ask the Search Coordinator.</p>
+        {rovoOn && <p className="note-line" title="For example: “I have three teams. Where should they go?” or “Plan the next shift for 3 teams”.">Also in Rovo chat: ask the Search Coordinator.</p>}
         </Disclosure>
         </div>
         {ask}
@@ -1356,7 +1360,10 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
                       {s.sector}
                     </button>
                     <div className="team-text">
-                      <div className="team-who">{names[a.issueKey] ?? <span className="muted">Team</span>}</div>
+                      <div className="team-who" title={[a.team?.label, names[a.issueKey]].filter(Boolean).join(' · ') || undefined}>
+                        {a.team?.label ?? names[a.issueKey] ?? <span className="muted">Team</span>}
+                        {a.team?.label && names[a.issueKey] ? <span className="muted"> · {names[a.issueKey]}</span> : null}
+                      </div>
                       <div className="team-meta">
                         <span className={`st-chip ${back ? 'review' : 'info'}`}>{data.found ? 'Still out · recall' : back ? 'Back · result needed' : 'Searching'}</span>
                         {sentAt(data.events, a.issueKey) && (
@@ -1788,7 +1795,7 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
       more: 'Questions to the agent are not stored, so this ticks once you approve a change the agent proposes (for example an assignment), or when you open the Full to-do list.',
     },
     { go: 'found', label: 'Mark the person found', done: !!data.found, hint: 'Click Person found at the top, or Mark the person found here on a confirmed lead.' },
-    { go: 'report', label: 'Write the after-action report', done: !!(wroteReport || data.report), hint: 'Click Write after-action report on the banner.' },
+    { go: 'report', label: 'Write the after-action report', done: data.report ? !!reportInForce(data) : !!wroteReport, hint: 'Click Write after-action report on the banner.' },
   ];
   // The tip step only leads while nothing after it is done, so skipping it never stalls the guide.
   // Once the person is found the search is over: the only step left is the report, whatever was skipped.
@@ -1796,7 +1803,7 @@ export function quickStart(data, { wroteReport, planned, askedTodo, hidden }) {
     ? steps.findIndex((s) => s.go === 'report' && !s.done)
     : steps.findIndex((s, i) => !s.done && !(s.tip && steps.slice(i + 1).some((x) => x.done)));
   const doneCount = steps.filter((s) => s.done).length;
-  const finished = !!data.found && !!(wroteReport || data.report);
+  const finished = !!data.found && (data.report ? !!reportInForce(data) : !!wroteReport);
   return { steps, next, doneCount, finished, active: !hidden && !finished && next !== -1 };
 }
 
@@ -1889,8 +1896,9 @@ export function Folded({ id, title, what, onOpen }) {
 }
 
 export function Toasts({ items, dismiss }) {
+  const hidden = useHiddenBelow(items.length > 0);
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div className="toasts" role="status" aria-live="polite" style={{ bottom: hidden + 20 }}>
       {items.map((t) => (
         <div key={t.id} className={`toast${t.error ? ' error' : t.warn ? ' warn' : ''}`} role={t.error ? 'alert' : undefined}>
           <div className="grow">
@@ -1951,7 +1959,7 @@ export function Dialog({ title, children, onClose }) {
 }
 
 /** Shown once someone marks the person found: the outcome and how the search went. */
-export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRecall, training = false, onClose = null, canClose = true }) {
+export function FoundBanner({ found, report, earlier = null, busy, onReport, teamsOut = 0, onRecall, training = false, onClose = null, canClose = true }) {
   const took = duration(found.minutesFromStart);
   const st = found.story;
   return (
@@ -2013,7 +2021,7 @@ export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRec
           </span>
         )}
         <Btn data-qs="report" kind={report || teamsOut > 0 ? undefined : 'primary'} busy={busy === 'aar'} disabled={!!busy} onClick={onReport}>
-          {report ? 'Write it again' : 'Write after-action report'}
+          {report || earlier ? 'Write it again' : 'Write after-action report'}
         </Btn>
       </div>
       <div className="found-next">
@@ -2029,6 +2037,10 @@ export function FoundBanner({ found, report, busy, onReport, teamsOut = 0, onRec
               {report ? (
                 <>
                   Written: <IssueLink k={report.issueKey} />. It can be written again after a change.
+                </>
+              ) : earlier ? (
+                <>
+                  <IssueLink k={earlier.issueKey} /> was written before the find. Write it again so the find is in it.
                 </>
               ) : (
                 'One Jira issue with the timeline, every search and the decision log.'

@@ -53,3 +53,33 @@ export function Num({ value, format = (v) => String(Math.round(v)), ms }) {
   const v = useTween(value, ms);
   return format(v);
 }
+
+/**
+ * How many pixels of the app's frame are out of sight below the visible part of the Jira page. The
+ * frame is taller than what Jira shows of it, so "fixed to the bottom" can be off the screen. The page
+ * around the frame is another origin and cannot be measured, but an IntersectionObserver reports what
+ * is really visible. Watches only while `on`, and follows scrolling. Falls back to 72 px.
+ */
+export function useHiddenBelow(on) {
+  const [hidden, setHidden] = useState(72);
+  useEffect(() => {
+    if (!on || typeof IntersectionObserver === 'undefined') return undefined;
+    const probe = document.createElement('div');
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:-1';
+    document.body.appendChild(probe);
+    const io = new IntersectionObserver(
+      (entries) => {
+        const e = entries[entries.length - 1];
+        if (e.isIntersecting) setHidden(Math.max(0, Math.round(e.boundingClientRect.bottom - e.intersectionRect.bottom)));
+      },
+      { threshold: Array.from({ length: 101 }, (_, i) => i / 100) },
+    );
+    io.observe(probe);
+    return () => {
+      io.disconnect();
+      probe.remove();
+    };
+  }, [on]);
+  return hidden;
+}

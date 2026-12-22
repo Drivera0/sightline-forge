@@ -216,6 +216,7 @@ export default function MapView({
 
   // When a sector's chance changes, float the change over it for a moment ("−5.2 pts").
   const lastPoa = useRef(null);
+  const wasReplaying = useRef(false);
   const deltaTimer = useRef(null);
   const [deltas, setDeltas] = useState({});
   useEffect(() => {
@@ -223,6 +224,10 @@ export default function MapView({
     const before = lastPoa.current;
     lastPoa.current = now;
     if (!before) return;
+    // Moving through the replay, or back to live, is not a search moving the map: no change to float.
+    const scrubbed = data.replaying || wasReplaying.current;
+    wasReplaying.current = !!data.replaying;
+    if (scrubbed) return setDeltas({});
     const moved = {};
     const stamp = Date.now();
     for (const [sec, v] of Object.entries(now)) {
@@ -576,8 +581,9 @@ export default function MapView({
         {/* Last known point */}
         <g transform={`translate(${lx * 1000} ${ly * 1000})`}>
           <path d="M0 -17 L15 12 L-15 12 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />
-          {/* On a segment map above the point: the segment labels sit beside it and would cover the words. */}
-          <text {...(shapes ? { x: 0, y: -26, textAnchor: 'middle' } : { x: 20, y: 9 })} fontSize="21" fontWeight="700">
+          {/* Where no sector label covers the words: above the point on a segment map, and to its left on a
+              grid, whose labels sit in each square's top left corner (so to the right of a point on a line). */}
+          <text {...(shapes ? { x: 0, y: -26, textAnchor: 'middle' } : lx > 0.15 ? { x: -20, y: 17, textAnchor: 'end' } : { x: 20, y: 9 })} fontSize="21" fontWeight="700">
             {data.lkpNow ? 'Planning point' : 'Last seen'}
           </text>
         </g>
@@ -673,6 +679,10 @@ export default function MapView({
               const h = status ? 74 : 54;
               const [cx, cy] = [g.centre[0] * 1000, g.centre[1] * 1000];
               const d = deltas[s.sector];
+              // The change badge sits centred under the label (above it at the map's lower edge): beside the
+              // label it would cover the next segment's name.
+              const dw = d ? fmtDelta(d.d).length * 12 + 20 : 0;
+              const dy = cy - 30 + h + 38 > 996 ? cy - 68 : cy - 30 + h + 4;
               return (
                 <g key={s.sector}>
                   <rect className="label-back" x={cx - w / 2} y={cy - 30} width={w} height={h} rx="4" />
@@ -690,13 +700,13 @@ export default function MapView({
                   {d &&
                     (d.d < 0 ? (
                       <g key={`d-${d.id}`} className={`delta-pill${drained === s.sector ? ' main' : ''}`}>
-                        <rect x={cx + w / 2 + 4} y={cy - 30} width={fmtDelta(d.d).length * 12 + 20} height="34" rx="17" />
-                        <text x={cx + w / 2 + 14} y={cy - 6} fontSize="20" fontWeight="700">
+                        <rect x={cx - dw / 2} y={dy} width={dw} height="34" rx="17" />
+                        <text x={cx} y={dy + 24} textAnchor="middle" fontSize="20" fontWeight="700">
                           {fmtDelta(d.d)}
                         </text>
                       </g>
                     ) : (
-                      <text key={`d-${d.id}`} className="delta up" x={cx + w / 2 + 6} y={cy - 6} fontSize="18" fontWeight="700">
+                      <text key={`d-${d.id}`} className="delta up" x={cx} y={dy + 22} textAnchor="middle" fontSize="18" fontWeight="700">
                         {fmtDelta(d.d)}
                       </text>
                     ))}

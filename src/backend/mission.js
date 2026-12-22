@@ -2283,6 +2283,8 @@ export function parseDetections(text) {
         return { line: i + 1, lat, lon, confidence, note: rest.join(', ') };
       });
   }
+  // Only a header row, a comment or plain text: say so instead of reporting "created 0".
+  if (!raw.length) throw new Error('No detections found in that text. Paste one per line as lat, lon, confidence, note.');
   const rows = [];
   const skipped = [];
   for (const r of raw) {

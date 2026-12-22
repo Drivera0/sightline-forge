@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { briefStep, briefPanels, newlyUnlocked, FOCUS_PANELS } from "../ui/src/focus.js";
-import { briefCopy, statusParts, sectorFeatureWords, missionStages } from "../ui/src/format.js";
+import { briefCopy, statusParts, sectorFeatureWords, missionStages, reportInForce } from "../ui/src/format.js";
 
 const GOS = ["review", "assign", "pod", "plan", "ask", "found", "report"];
 const qsWith = (doneGos) => ({ steps: GOS.map((go) => ({ go, label: go, done: doneGos.includes(go), tip: go === "ask" })) });
@@ -171,4 +171,20 @@ test("the stage tracker marks what needs doing now, and walks to the end after a
   const p = statusParts({ toReview: 2, toReviewPhotos: 2, teamsOut: 1, teamsBack: 0, tasksOpen: 0, overallPod: 0.09, leadsToVerify: 0 }, { minutes: 70 });
   assert.deepEqual(p.map((x) => x.label), ["Mission clock", "Teams", "Search effort", "To check"]);
   assert.deepEqual(p.map((x) => x.value), ["1 h 10 min", "1 team out", "9%", "2 photos"]);
+});
+
+test("a report written before the find does not count as the final one", () => {
+  const found = { sector: "B2", at: "2026-12-21T19:00:00.000Z" };
+  const early = { issueKey: "X-1", at: "2026-12-21T18:00:00.000Z" };
+  const late = { issueKey: "X-2", at: "2026-12-21T19:05:00.000Z" };
+  assert.equal(reportInForce({ found: null, report: early }), early, "while the search runs, any report counts");
+  assert.equal(reportInForce({ found, report: early }), null);
+  assert.equal(reportInForce({ found, report: late }), late);
+  assert.equal(reportInForce({ found, report: null }), null);
+  const data = (report) => ({ started: true, found, report, sectors: [], detections: [], recommendations: [], queueIds: [] });
+  const stage = (report, key) => missionStages(data(report)).find((s) => s.key === key);
+  assert.deepEqual([stage(early, "report").state, stage(early, "report").note], ["now", "write it again"]);
+  assert.equal(stage(early, "close").state, "todo");
+  assert.equal(stage(late, "report").state, "done");
+  assert.equal(stage(late, "close").state, "now");
 });

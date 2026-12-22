@@ -55,6 +55,7 @@ export function replayData(data, snap) {
   return {
     ...data,
     ...snap.marks,
+    replaying: true,
     map: { ...map, tracks: (data.map.tracks ?? []).filter((t) => snap.tracks.includes(t.issueKey ?? t.sector)) },
     sectors: data.sectors.map((s) => ({ ...s, ...then[s.sector] })),
     detections: data.detections.filter((d) => d.id in snap.decisions).map((d) => ({ ...d, decision: snap.decisions[d.id] })),

@@ -56,6 +56,7 @@ test("replaying shows the figures, teams, answers and tracks of that moment, not
   assert.deepEqual(r.sectors.map((s) => [s.poa, s.coverage, s.assignment?.status ?? null]), [[0.4, 0, "assigned"], [0.6, 0, null]]);
   assert.deepEqual(r.detections, [{ id: "I-01", decision: "pending", confidence: 0.8 }], "a detection that had not arrived is left out");
   assert.equal(r.found, null);
+  assert.equal(r.replaying, true, "so the map does not float the difference as if a search had moved it");
   assert.deepEqual([r.lkp, r.lkpNow], [{ lat: 1, lon: 1 }, null]);
   assert.equal(replayData(now, null), now, "live is untouched");
   assert.equal(replayData(now, { cells: [0.5, 0.5], missed: [1, 1] }).sectors, now.sectors, "an older snapshot changes only the cells");

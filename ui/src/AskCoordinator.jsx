@@ -21,6 +21,19 @@ export function rovoEnabled() {
   return enabledOnce;
 }
 
+/** True once Rovo is known to be on for this site, so nothing on the page points at a chat that is not there. */
+export function useRovo() {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let live = true;
+    rovoEnabled().then((on) => live && setEnabled(on));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return enabled;
+}
+
 /**
  * @param {object} props
  * @param {string|(() => string)} props.prompt what to ask; a function is called on click, so it can read current state
@@ -30,16 +43,8 @@ export function rovoEnabled() {
  * @param {(prompt: string) => void} [props.onOpened] called after Rovo chat opens
  */
 export default function AskCoordinator({ prompt, children = 'Ask the Coordinator', kind = '', title, onOpened }) {
-  const [enabled, setEnabled] = useState(false);
+  const enabled = useRovo();
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    rovoEnabled().then((on) => live && setEnabled(on));
-    return () => {
-      live = false;
-    };
-  }, []);
 
   if (!enabled) return null;
   const open = async () => {

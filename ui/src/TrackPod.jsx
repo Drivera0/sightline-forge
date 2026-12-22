@@ -29,6 +29,7 @@ export default function TrackPod({ s, grid, free, busy, onRecord }) {
     try {
       const segs = parseTrack(file.text);
       const r = trackCredit(grid, segs, { sweepWidthM: Number(sweep) });
+      if (!(r.onMapM > 0)) throw new Error("This track is not on the mission's map. Check that it is this team's track.");
       check = { lengthM: r.lengthM, offMapM: Math.max(0, r.lengthM - r.onMapM), gapsM: r.gapsM };
     } catch (e) {
       check = { error: e.message };
@@ -37,6 +38,7 @@ export default function TrackPod({ s, grid, free, busy, onRecord }) {
 
   const readFile = async (f) => {
     setError(null);
+    setFile(null); // a refused file must not leave the last one ready to record
     if (!f) return;
     if (f.size > TRACK_LIMITS.maxChars) {
       setError(`The file is too large (${Math.round(f.size / 1000)} KB). Export one team's track.`);

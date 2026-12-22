@@ -165,6 +165,10 @@ button {
   font-family: var(--mono);
   font-size: var(--fs-small);
 }
+/* an issue key never breaks at its hyphen */
+a.mono {
+  white-space: nowrap;
+}
 .muted {
   color: var(--text-3);
 }
@@ -3137,7 +3141,7 @@ button.linklike:disabled {
   color: var(--text-3);
 }
 .plan-insights .pi-foot {
-  margin-top: calc(-1 * 4px);
+  margin-top: 8px;
 }
 .plan-insights .pi-list {
   margin: 0;
@@ -4273,7 +4277,7 @@ html[data-color-mode='dark'] .menu button.danger {
 .toasts {
   position: fixed;
   right: 20px;
-  /* The app's frame runs a little past the bottom of the Jira page, so stay well clear of its edge. */
+  /* Raised further by useHiddenBelow (motion.js) while part of the frame is off the screen. */
   bottom: 72px;
   z-index: 30;
   display: grid;
@@ -5550,6 +5554,31 @@ button.stage-btn:hover .stage-t {
 }
 .rank-act {
   justify-self: end;
+}
+/* Named segments in a narrow column: the name takes its own line above its figures, never "No...". */
+.rank.named {
+  container: rank / inline-size;
+}
+@container rank (max-width: 360px) {
+  .rank.named .rank-head,
+  .rank.named .rank-row {
+    grid-template-columns: 64px 56px 56px minmax(0, 1fr);
+  }
+  .rank.named .rank-row {
+    row-gap: 4px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .rank.named .rank-sector {
+    grid-column: 1 / -1;
+  }
+  .rank.named .rank-head > :first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 /* ---------- Inbox: what needs a person, one row each ---------- */

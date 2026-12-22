@@ -30,20 +30,27 @@ export function loadDetector({ onProgress } = {}) {
       return { ort, session, input: session.inputNames[0], output: session.outputNames[0], loadMs: Math.round(performance.now() - t0) };
     })().catch((e) => {
       loading = null; // let the next try load again
-      throw e;
+      console.warn(`Detector did not load: ${e?.message ?? e}`);
+      throw new Error('The person detector did not load in this browser. Check the connection and try again, or import detections instead.');
     });
   }
   return loading;
 }
 
-// Yield so the page can paint between tiles. requestAnimationFrame does not fire in a hidden tab,
-// so a timer also ends the wait there and the run keeps going.
+// Yield so the page can paint and follow a size change between tiles. An animation frame callback runs
+// before the paint, so the wait goes on in a task after it; carrying straight on would hold the paint
+// back until the next tile is scored and leave the frame blank. requestAnimationFrame does not fire in
+// a hidden tab, so a timer ends the wait there and the run keeps going.
+const AFTER_PAINT_MS = 20;
+const HIDDEN_TAB_MS = 400;
 const frame = () =>
   new Promise((resolve) => {
-    let done = false;
-    const go = () => !done && ((done = true), resolve());
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
-    setTimeout(go, 50);
+    const late = setTimeout(resolve, HIDDEN_TAB_MS);
+    if (typeof requestAnimationFrame !== 'function') return;
+    requestAnimationFrame(() => {
+      clearTimeout(late);
+      setTimeout(resolve, AFTER_PAINT_MS);
+    });
   });
 
 function abortError() {

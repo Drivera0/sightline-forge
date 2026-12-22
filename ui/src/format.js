@@ -158,6 +158,17 @@ export function statusCounts(data) {
 }
 
 /**
+ * The after-action report that counts at this point, or null. A report may be written while the search
+ * runs; once the person is found, one from before the find no longer tells the whole mission, so it has
+ * to be written again.
+ */
+export function reportInForce(data) {
+  const r = data?.report ?? null;
+  if (!r || !data.found?.at || !r.at) return r;
+  return Date.parse(r.at) >= Date.parse(data.found.at) ? r : null;
+}
+
+/**
  * Where a mission stands, as the six stages a search runs through. Each stage is 'done', 'now'
  * (something there needs doing), 'todo', or 'skip' (the person was found before it happened), with a
  * short note of the figure behind it. Review, sending teams and recording results repeat for as long
@@ -166,7 +177,7 @@ export function statusCounts(data) {
 export function missionStages(data, { training = false } = {}) {
   const c = statusCounts(data);
   const found = data.found ?? null;
-  const report = data.report ?? null;
+  const report = reportInForce(data);
   const sweeping = (data.totalWaves ?? 0) > (data.wavesReleased ?? 0);
   const out = c.teamsOut + c.tasksOpen;
   const sent = out > 0 || c.searchedSectors + c.recalled > 0 || (data.tasks ?? []).length > 0;
@@ -176,7 +187,7 @@ export function missionStages(data, { training = false } = {}) {
     { key: 'assign', title: 'Send teams', note: out ? `${out} out` : sent ? 'none out now' : 'none sent yet', state: before(out === 0 && !data.suspended, sent) },
     { key: 'search', title: 'Record results', note: c.teamsBack ? `${c.teamsBack} back, waiting` : `${c.searchedSectors} of ${c.sectors} sectors`, state: before(c.teamsBack > 0, c.searchedSectors > 0) },
     { key: 'found', title: 'Person found', note: found ? `in ${found.sector}` : 'not yet', state: found ? 'done' : 'todo' },
-    { key: 'report', title: 'Report', note: report ? report.issueKey ?? 'written' : 'not written', state: report ? 'done' : found && out === 0 ? 'now' : 'todo' },
+    { key: 'report', title: 'Report', note: report ? report.issueKey ?? 'written' : data.report ? 'write it again' : 'not written', state: report ? 'done' : found && out === 0 ? 'now' : 'todo' },
     { key: 'close', title: training ? 'Reset' : 'End mission', note: found ? (out > 0 ? 'after the recall' : report ? 'ready' : 'after the report') : 'after the find', state: found && report && out === 0 ? 'now' : 'todo' },
   ];
 }
