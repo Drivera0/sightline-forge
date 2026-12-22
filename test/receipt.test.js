@@ -153,6 +153,20 @@ test("a sector with nothing recorded gives a one-line receipt", async () => {
   close(u.now, untouched.poa);
   assert.deepEqual(u.issueKeys, []);
   assert.deepEqual(u.elsewhereIssueKeys, [a.issueKey]);
+
+  // A GPS track that also grazes the next sector: that sector's line names the sector searched and
+  // does not quote its POD as this one's.
+  const b = await mission.createAssignment(P, untouched.sector, ME);
+  const t = await mission.sampleTrack(P, untouched.sector);
+  await mission.completeAssignment(P, b.issueKey, null, ME, null, { track: { text: t.gpx, sweepWidthM: t.sweepWidthM } });
+  const lineOf = async (sec) => (await mission.receipt(P, sec)).lines.find((l) => l.issueKey === b.issueKey);
+  assert.match((await lineOf(untouched.sector)).says, /^searched here, how thorough/);
+  const grazed = (await Promise.all(m.sectors.filter((x) => x.sector !== untouched.sector).map((x) => lineOf(x.sector)))).filter(Boolean);
+  assert.ok(grazed.length > 0, "the sample track touches a neighbouring sector");
+  for (const l of grazed) {
+    assert.ok(l.says.startsWith(`searched ${untouched.sector}, and its GPS track also touched part of this sector; nobody found: `), l.says);
+    assert.doesNotMatch(l.says, /searched here|how thorough/);
+  }
 });
 
 test('receipt never says a change raised or lowered a number that did not move', async () => {

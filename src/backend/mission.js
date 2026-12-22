@@ -1411,6 +1411,8 @@ export function sectorReceipts(s, sectors = Object.keys(s.poa)) {
       for (const { e, change, passes } of own) {
         const key = e.issueKey;
         if (e.kind === 'sweep') chained('sweep', (f, t) => `Drone sweep, ${plural(passes, 'pass', 'passes')} over it: ${moved(f, t)}`, change);
+        // Another sector's search, whose GPS track also crossed cells of this one: its POD is not this sector's.
+        else if (e.kind === 'search' && e.sector !== sector) chained('search', (f, t) => `${key ? '' : 'A team '}searched ${e.sector}, and its GPS track also touched part of this sector; nobody found: ${moved(f, t)}`, change, key);
         else if (e.kind === 'search') chained('search', (f, t) => `${key ? '' : 'A team '}searched here, how thorough ${pct(e.pod)}, nobody found: ${moved(f, t)}`, change, key);
         else if (e.kind === 'photo') chained('photo', (f, t) => `${key ? '' : 'A '}photo answered Not a person: ${moved(f, t)}`, change, key);
         else if (e.kind === 'report') chained('report', () => `${key ? '' : 'A '}report answered Not a person: no change (nobody searched the ground for it)`, 0, key);
