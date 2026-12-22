@@ -153,12 +153,12 @@ const NavIcon = ({ k }) => (
   </svg>
 );
 
+// An S drawn as a trail that ends at the person.
 const Logo = () => (
   <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
     <rect width="30" height="30" rx="7" fill="var(--brand)" />
-    <circle cx="15" cy="15" r="7.5" fill="none" stroke="var(--on-brand)" strokeWidth="2" />
-    <circle cx="15" cy="15" r="2.5" fill="var(--on-brand)" />
-    <path d="M15 3.5v5M15 21.5v5M3.5 15h5M21.5 15h5" stroke="var(--on-brand)" strokeWidth="2" strokeLinecap="round" />
+    <path d="M6.7 22.9H18.3a3.95 3.95 0 0 0 0-7.9h-6.6a3.95 3.95 0 0 1 0-7.9h3.5" fill="none" stroke="var(--on-brand)" strokeWidth="3.6" strokeLinecap="round" />
+    <circle cx="22.3" cy="7.1" r="3" fill="var(--on-brand)" />
   </svg>
 );
 
