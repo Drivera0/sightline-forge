@@ -1205,7 +1205,7 @@ export async function situation(projectKey) {
 export async function detectionList(projectKey, decision, order) {
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
-  const want = decision && decision !== 'all' ? decision : null;
+  const want = decision && String(decision).trim().toLowerCase() !== 'all' ? String(decision).trim().toLowerCase() : null;
   if (want && !DECISIONS.concat('pending').includes(want)) throw new Error(`decision must be one of pending, confirmed, dismissed, unsure, all`);
   const orderBy = order ? String(order).trim().toLowerCase() : 'confidence';
   if (!['impact', 'confidence'].includes(orderBy)) throw new Error('order must be impact or confidence');

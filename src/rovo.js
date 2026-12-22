@@ -3,8 +3,8 @@
  *
  * Read actions (GET) give the agent live mission data to reason over. Write actions (CREATE, UPDATE)
  * change the mission; Rovo chat shows the person an approval card before each one runs, so the agent
- * proposes and a person decides. The app offers no outside MCP server or Automation action, so every
- * agent write goes through that card. Every action also has a button in
+ * proposes and a person decides. The app's outside MCP server (rovo:mcp) offers only the read actions and
+ * the app has no Automation action, so every agent write goes through that card. Every action also has a button in
  * the app, so nothing depends on Rovo.
  *
  * Inputs come from the language model and can be wrong, so the project is checked against what the
@@ -428,9 +428,9 @@ const writeAfterActionReportVia = (via) =>
 );
 
 /*
- * The write handlers, used by the Rovo agent only: Rovo chat shows an approval card before each one
- * runs. The handlers still take a channel so records stored by earlier builds with via 'mcp' (an
- * outside MCP server those builds offered) keep their wording.
+ * The write handlers, used by the Rovo agent only (the outside MCP server offers read actions only):
+ * Rovo chat shows an approval card before each one runs. The handlers still take a channel so records
+ * stored by earlier builds with via 'mcp' (an earlier outside MCP server that offered writes) keep their wording.
  */
 export const createAssignment = createAssignmentVia('rovo');
 export const recordDecision = recordDecisionVia('rovo');

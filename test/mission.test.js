@@ -322,7 +322,6 @@ test("UI resolvers check what the signed-in user may do in the project", async (
   const writes = [
     ["startTraining", {}],
     ["startLive", LIVE],
-    ["releaseNextWave", {}],
     ["reportSighting", { kind: "clue", lat: 1, lon: 1, note: "x" }],
     ["createAssignment", { sector: "B2" }],
     ["assignPlan", { sectors: ["B2"] }],

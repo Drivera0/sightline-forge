@@ -137,7 +137,6 @@ resolver.define('teamBriefing', read(({ payload, context }) => mission.teamBrief
 resolver.define('importDetections', write(({ payload, context }) => mission.importDetections(projectOf(context), context.accountId, payload?.text)));
 resolver.define('reportSighting', write(({ payload, context }) => mission.reportSighting(projectOf(context), context.accountId, payload ?? {})));
 resolver.define('createAfterActionReport', write(({ payload, context }) => mission.createAfterActionReport(projectOf(context), context.accountId, undefined, payload?.timeZone)));
-resolver.define('releaseNextWave', write(({ context }) => mission.releaseNextWave(projectOf(context))));
 resolver.define(
   'resetMission',
   safe(async ({ context }) => {
