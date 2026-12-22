@@ -562,7 +562,11 @@ export default function App() {
       const fresh = await call('decideFromPage', { issueKey: d.issueKey, decision });
       if (mine === seq.current) apply(fresh, true);
       // Training: say at once whether the call matches the dataset label.
-      const label = fresh?.detections?.find((x) => x.id === d.id)?.labelledPerson;
+      const answered = fresh?.detections?.find((x) => x.id === d.id);
+      const label = answered?.labelledPerson;
+      if (answered?.labelInDoubt && decision !== 'unsure') {
+        toast(`Training check: ${d.id} has no person label in the dataset, but the photo may show one, so it is not scored.`);
+      }
       if (label !== undefined && decision !== 'unsure') {
         const right = (decision === 'confirmed') === label;
         toast(

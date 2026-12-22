@@ -1489,6 +1489,12 @@ const FILTERS = [
   ['dismissed', 'Dismissed'],
 ];
 
+const NotScored = ({ n }) => (
+  <p className="muted">
+    {n} {n === 1 ? 'answer is' : 'answers are'} not scored: the dataset has no person label there, but the photo may show one.
+  </p>
+);
+
 /** Training only: the review so far against the dataset labels, next to the published human baseline. */
 export function Scorecard({ score, onSelect, bare, sweeping = false }) {
   const bar = (label, value, base) => (
@@ -1506,7 +1512,7 @@ export function Scorecard({ score, onSelect, bare, sweeping = false }) {
   return (
     <Frame bare={bare} title="Training score" sub={sweeping ? 'your review against the dataset labels so far; the drone sweep is still running' : 'your review against the dataset labels'}>
         {score.decided === 0 ? (
-          <div className="empty">Decide on a few photos. Each answer is checked against the HERIDAL labels once you have made it, never before.</div>
+          <div className="empty">Decide on a few photos. Each answer is checked against the HERIDAL labels once you have made it, never before.{score.notScored > 0 && <NotScored n={score.notScored} />}</div>
         ) : (
           <>
             <div className="score-head">
@@ -1529,6 +1535,7 @@ export function Scorecard({ score, onSelect, bare, sweeping = false }) {
             <HowWorked lead={`The tick on each bar is a published human reference: an average person searching whole photos by eye, about ${score.baseline.secondsPerPhoto} s a photo (Pyrrö et al. 2021).`}>
               You review only the detector's candidates, so this is a guide, not a like-for-like test. Recall here counts only people the detector flagged for review; people it never flagged are not in this score{score.detectorRecall ? ` (on the HERIDAL test set the detector found about ${Math.round(score.detectorRecall * 100)}% of labelled people, measured on the public HERIDAL copy, whose split has been reported to leak; treat it as an upper bound)` : ''}.
             </HowWorked>
+            {score.notScored > 0 && <NotScored n={score.notScored} />}
             {score.mistakes.length > 0 && (
               <div className="score-miss">
                 <span>Look again:</span>
@@ -1593,7 +1600,7 @@ export function Detections({ data, selectedId, onSelect, bare, filter: given, se
                   </td>
                   {data.kind === 'training' && (
                     <td className={d.labelledPerson === undefined ? 'muted' : (d.decision === 'confirmed') === d.labelledPerson ? '' : 'label-wrong'}>
-                      {d.labelledPerson === undefined ? (d.source === 'drone' ? 'hidden' : '') : d.labelledPerson ? 'Person' : 'Not labelled'}
+                      {d.labelInDoubt ? <span title="No person label in the dataset, but the photo may show one">Not scored</span> : d.labelledPerson === undefined ? (d.source === 'drone' ? 'hidden' : '') : d.labelledPerson ? 'Person' : 'Not labelled'}
                     </td>
                   )}
                   <td>{d.issueKey ? <IssueLink k={d.issueKey} /> : d.source === 'drone' ? <span className="muted">issue being created</span> : null}</td>

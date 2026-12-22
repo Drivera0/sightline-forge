@@ -99,7 +99,8 @@ statistics.
    the map before you make it. The answered card leaves with its answer stamped on it, the photo's
    sector flashes on the map (blue as its chance drains, orange for a lead) and **Review** counts down.
    - Expect: a "Training check" line saying whether your call matches the dataset label, the **Review**
-     chip's score, and a comment on the issue with your name. A confirmed person puts its sector first
+     chip's score, and a comment on the issue with your name. (Twelve photos have no person label in the
+     dataset but show, or may show, a person; those are not scored, and the line says so.) A confirmed person puts its sector first
      in **Where to search next**, because a confirmed sighting goes first until a team searches there.
      Click **Assign a team to** that sector to send a team to check the lead.
    - On a fresh training mission: the top item is D-22, at 82% detector confidence. **Person** gives

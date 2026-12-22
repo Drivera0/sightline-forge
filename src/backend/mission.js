@@ -81,6 +81,10 @@ const asgKey = (p, s) => `m:${p}:asg:${sectorKeyPart(s)}`;
 const noSector = (input, L) => new Error(`No sector "${input}". Sectors are ${sectorNamesText(L)}.`);
 
 const trainingDetections = new Map(training.detections.map((d) => [d.id, d]));
+// Photos with no person label in HERIDAL that show a person anyway (D-05, D-13 to D-21) or are too
+// unclear to rule one out (D-02, D-12), checked by eye. The dataset's labels are left as published;
+// these photos are kept out of the training score, so a right answer is never marked wrong.
+const LABEL_IN_DOUBT = new Set(['D-02', 'D-05', 'D-12', 'D-13', 'D-14', 'D-15', 'D-16', 'D-17', 'D-18', 'D-19', 'D-20', 'D-21']);
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
 const km = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`);
 
@@ -819,8 +823,9 @@ function reasonFor(r, list) {
 function scorecardOf(scn, detections) {
   if (scn.kind !== 'training') return null;
   // Scored on each detection's first Person / Not a person call (see decide).
-  const drone = detections
-    .filter((d) => d.source === 'drone' && trainingDetections.get(d.id)?.truePerson !== undefined)
+  const labelled = detections.filter((d) => d.source === 'drone' && trainingDetections.get(d.id)?.truePerson !== undefined);
+  const drone = labelled
+    .filter((d) => !LABEL_IN_DOUBT.has(d.id))
     .map((d) => ({ ...d, changedTo: d.firstDecision && d.firstDecision !== d.decision ? d.decision : null, decision: d.firstDecision ?? d.decision }));
   const truth = (d) => trainingDetections.get(d.id).truePerson;
   const decided = drone.filter((d) => d.decision === 'confirmed' || d.decision === 'dismissed');
@@ -836,7 +841,9 @@ function scorecardOf(scn, detections) {
     missed,
     falseAlarms,
     rightlyDismissed,
-    unsure: drone.filter((d) => d.decision === 'unsure').length,
+    unsure: labelled.filter((d) => d.decision === 'unsure').length,
+    // Decided, but left out of the score because the dataset's label is in doubt.
+    notScored: labelled.filter((d) => LABEL_IN_DOUBT.has(d.id) && (d.decision === 'confirmed' || d.decision === 'dismissed')).length,
     changedAfterLabel: drone.filter((d) => d.changedTo).length,
     precision: found + falseAlarms ? found / (found + falseAlarms) : null,
     recall: found + missed ? found / (found + missed) : null,
@@ -952,7 +959,9 @@ export async function getMission(projectKey, { release = true } = {}) {
     detections: detections.map(withReviewImpact(s)).map(({ fromLkp, ...d }) =>
       // In training, the label shows next to a detection once someone has decided on it.
       scn.kind === 'training' && d.source === 'drone' && (d.decision === 'confirmed' || d.decision === 'dismissed') && trainingDetections.get(d.id)?.truePerson !== undefined
-        ? { ...d, labelledPerson: trainingDetections.get(d.id).truePerson }
+        ? LABEL_IN_DOUBT.has(d.id)
+          ? { ...d, labelInDoubt: true }
+          : { ...d, labelledPerson: trainingDetections.get(d.id).truePerson }
         : d,
     ),
     scorecard: scorecardOf(scn, detections),
@@ -1177,6 +1186,7 @@ export async function situation(projectKey) {
         labelledPeopleConfirmed: sc.found,
         labelledPeopleDismissed: sc.missed,
         falseAlarms: sc.falseAlarms,
+        ...(sc.notScored ? { decidedButNotScored: sc.notScored } : {}),
         precision: sc.precision == null ? null : pct(sc.precision),
         recall: sc.recall == null ? null : pct(sc.recall),
         humanBaseline: 'About 59% precision and 68% recall for an average human searching whole photos by eye (Pyrrö, Naseri and Jung 2021 (arXiv:2111.09406), quoting an average human on photos like these); a reference point, not a like-for-like test',
@@ -4278,11 +4288,12 @@ async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
           ADF.table(
             ['Measure', 'This team', 'Published human reference'],
             [
-              ['Detections decided', String(score.decided), '-'],
+              ['Detections decided and scored', String(score.decided), '-'],
               ['Correct decisions', `${score.correct} of ${score.decided}`, '-'],
               ['Labelled people confirmed', String(score.found), '-'],
               ['Labelled people dismissed (missed)', String(score.missed), '-'],
               ['Confirmed but not a person (false alarms)', String(score.falseAlarms), '-'],
+              ...(score.notScored ? [['Not scored (no person label, but the photo may show one)', String(score.notScored), '-']] : []),
               ['Precision', pc0(score.precision), pc0(score.baseline.precision)],
               ['Recall among decided people', pc0(score.recall), pc0(score.baseline.recall)],
             ],

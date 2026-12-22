@@ -635,10 +635,11 @@ test("training score: a label stays hidden until someone decides, then the revie
   assert.ok(!JSON.stringify(m).includes("truePerson"));
 
   const byId = Object.fromEntries(m.detections.map((d) => [d.id, d]));
-  // From the HERIDAL labels: D-22 and D-07 are people, D-05 and D-23 are not.
+  // From the HERIDAL labels: D-22 and D-07 are people, D-25 and D-23 are not. D-05 shows a person HERIDAL never labelled.
   await mission.decide(P, byId["D-22"].issueKey, "confirmed", ME);
   await mission.decide(P, byId["D-07"].issueKey, "dismissed", ME); // a miss
-  await mission.decide(P, byId["D-05"].issueKey, "confirmed", ME); // a false alarm
+  await mission.decide(P, byId["D-25"].issueKey, "confirmed", ME); // a false alarm
+  await mission.decide(P, byId["D-05"].issueKey, "confirmed", ME); // right, though the label says otherwise: not scored
   await mission.decide(P, byId["D-23"].issueKey, "dismissed", ME);
   await mission.decide(P, byId["D-13"].issueKey, "unsure", ME);
   m = await mission.getMission(P);
@@ -651,10 +652,14 @@ test("training score: a label stays hidden until someone decides, then the revie
   assert.equal(sc.unsure, 1);
   assert.equal(sc.precision, 0.5);
   assert.equal(sc.recall, 0.5);
-  assert.deepEqual(sc.mistakes.map((x) => x.id).sort(), ["D-05", "D-07"]);
+  assert.deepEqual(sc.mistakes.map((x) => x.id).sort(), ["D-07", "D-25"]);
+  assert.equal(sc.notScored, 1);
   const after = Object.fromEntries(m.detections.map((d) => [d.id, d]));
   assert.equal(after["D-22"].labelledPerson, true);
-  assert.equal(after["D-05"].labelledPerson, false);
+  assert.equal(after["D-25"].labelledPerson, false);
+  assert.equal(after["D-05"].labelledPerson, undefined, "a label in doubt is not shown as the answer");
+  assert.equal(after["D-05"].labelInDoubt, true);
+  assert.equal(after["D-13"].labelInDoubt, undefined, "unsure gives nothing away");
   assert.equal(after["D-13"].labelledPerson, undefined, "unsure does not reveal the label");
   assert.equal(after["D-11"].labelledPerson, undefined, "still pending: hidden");
 
