@@ -411,7 +411,7 @@ split (`scripts/build_training_mission.py`). That figure is optimistic: the spli
 leak, and the figure does not allow for a person hidden under tree canopy. So the training map gives
 the sweep more credit than a real sweep would earn.
 
-Two rules keep the credit honest:
+Two rules limit the credit:
 
 - Review credit is counted once per photo and cell. Two dismissed detections from the same photo that
   share a cell credit it once; detections from different photos are separate looks.
@@ -439,7 +439,7 @@ storage and the Jira REST API (`test/helpers/fake-forge.js`), so no Jira site is
   the board trigger, person found, the report, reset, concurrent assignment of one sector, sweep waves
   released once, and a site where transitions, assignees and links all fail.
 - **Agent** (`agent-eval`, `consent`, `accountability`, `twg`, `triggers-automation`, `team-advice`): blank inputs treated as not given, team sizes and hours, every action's
-  permission check, refusals, the POD-only wording check across all twenty agent actions, and the
+  permission check, refusals, the POD-only wording check across all 22 agent actions, and the
   actions called with no signed-in user. Each row of [docs/AGENT_EVAL.md](docs/AGENT_EVAL.md)
   says how it is checked: by unit tests spread across these files (most in `agent-eval`), by a live check, or both.
 - **What would change the plan** (`plan-sensitivity`): fragility, the cheapest search that could change
@@ -514,8 +514,7 @@ A **Not a person** answer in Review slid the card away, showed "I-01 Not a perso
 photo.
 
 **Not yet checked live:** `check-plan`'s re-plan case (through Rovo or **Check plan** on the page), the plan
-watcher's comment, verification searches (**Verify this search**), the **Replay of this session** scrubber, the status line's popovers, the sector hover line,
-the
+watcher's comment, verification searches (**Verify this search**), the **Replay of this session** scrubber, the status line's popovers, the sector hover line, the
 `POD 70 spacing 20 sweep 25` comment command, the keyboard map, team sizes
 and hours (`teamNotes`, `hoursAvailable`, the **Team sizes** field), reads counting sweep waves flown
 before their issues exist ("issue being created"), and, on the second site, Rovo, a user who is not a
