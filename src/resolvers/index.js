@@ -108,7 +108,7 @@ resolver.define('preflight', read(({ context }) => preflight(projectOf(context),
 resolver.define('strategyCheck', read(({ context }) => mission.strategyCheck(projectOf(context))));
 // Plan insights (the same answers as the agent's stress-test and check-plan actions). Create nothing.
 resolver.define('stressTest', read(({ payload, context }) => mission.stressTest(projectOf(context), payload?.teams, teamOpts(payload))));
-resolver.define('checkPlan', read(({ context }) => mission.checkPlan(projectOf(context))));
+resolver.define('checkPlan', read(({ payload, context }) => mission.checkPlan(projectOf(context), payload?.timeZone)));
 resolver.define('availableSearchers', read(({ context }) => availableSearchers(projectOf(context), context.accountId)));
 
 // ---------- mission page: writes ----------

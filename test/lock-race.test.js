@@ -74,5 +74,5 @@ test("an issue that could not be recorded because the lock stayed busy is remove
 test("the decision log files every decision on a detection or report under Reviews", () => {
   for (const what of ["D-22 confirmed", "D-07 dismissed", "I-03 unsure", "R-01 reported (sighting) in sector B2", "D-22 confirmed (by the team)"]) assert.equal(eventKind(what), "review", what);
   for (const what of ["Sector C3 assigned", "Sector B3 searched at 70% POD, nobody found", "Team for C3 recalled after the person was found"]) assert.equal(eventKind(what), "teams", what);
-  for (const what of ["Mission started: Training mission: Mount Seymour", "Person found in sector C3 (D-22)", "After-action report written"]) assert.equal(eventKind(what), "other", what);
+  for (const what of ["Mission started: Training mission: Mount Seymour", "Person found in sector C3 (D-22)", "Person found in sector C3 (D-22): the team radioed in", "Person reported found in sector C3 by the team (later withdrawn)", "After-action report written"]) assert.equal(eventKind(what), "other", what);
 });

@@ -12,6 +12,7 @@ import ForgeReconciler, {
   Label,
   Lozenge,
   SectionMessage,
+  Select,
   Spinner,
   Stack,
   Strong,
@@ -46,6 +47,8 @@ const AskCoordinator = ({ label, prompt }) => {
 };
 
 const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+/** "223 m N of the last known point", or "at the last known point" within 10 m of it. */
+const fromLkpText = ({ distanceM, bearing }, start = false) => (Math.round(distanceM) < 10 ? `${start ? 'At' : 'at'} the last known point` : `${Math.round(distanceM)} m ${bearing} of the last known point`);
 const DECISION = {
   pending: { text: 'Needs review', appearance: 'moved' },
   confirmed: { text: 'Person', appearance: 'success' },
@@ -126,7 +129,7 @@ const Detection = ({ view, busy, act }) => {
             <Strong>Reported:</Strong> {view.note}
           </Text>
           <Text>
-            Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)}. {Math.round(view.fromLkp.distanceM)} m {view.fromLkp.bearing} of the last known point.
+            Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)}. {fromLkpText(view.fromLkp, true)}.
           </Text>
           {view.reportedBy && (
             <Inline space="space.050" alignBlock="center">
@@ -139,7 +142,7 @@ const Detection = ({ view, busy, act }) => {
       ) : (
         <Text>
           {view.confidence == null ? 'Confidence not given' : `Detector confidence ${pct(view.confidence)}`}. Sector {view.sector}, {view.lat.toFixed(5)}, {view.lon.toFixed(5)},{' '}
-          {Math.round(view.fromLkp.distanceM)} m {view.fromLkp.bearing} of the last known point. {view.frame ? `Photo ${view.frame}.` : 'Imported detection, no photo in the app.'}
+          {fromLkpText(view.fromLkp)}. {view.frame ? `Photo ${view.frame}.` : 'Imported detection, no photo in the app.'}
         </Text>
       )}
       <Text>{report ? 'Is this a credible lead?' : 'Is this a person?'}</Text>
@@ -170,7 +173,7 @@ const Detection = ({ view, busy, act }) => {
       </Text>
       {view.simulatedPath && view.attribution && <Text>Training mission: {view.attribution}</Text>}
       <AskCoordinator
-        label="Ask the Coordinator about this detection"
+        label={`Ask the Coordinator about this ${report ? 'report' : 'detection'}`}
         prompt={`Tell me about ${report ? 'report' : 'detection'} ${view.id} in sector ${view.sector}: how it changes where we search next, and what happens to the map if I mark it ${report ? 'not credible' : 'not a person'}.`}
       />
     </Stack>
@@ -181,15 +184,24 @@ const Detection = ({ view, busy, act }) => {
  * The team's optional debrief, sent with the POD only when filled in: an incomplete search, clues
  * found, areas not covered or hazards. Empty fields leave the POD buttons doing what they always did.
  */
-const debriefPayload = ({ incomplete, clues, notCovered }) => ({
-  ...(incomplete ? { completed: false } : {}),
+const debriefPayload = ({ incomplete, covered, clues, notCovered }) => ({
+  ...(incomplete ? { completed: false, ...(covered ? { covered: Number(covered.value) } : {}) } : {}),
   ...(clues.trim() ? { clues: clues.trim() } : {}),
   ...(notCovered.trim() ? { notCovered: notCovered.trim() } : {}),
 });
 
+/** How much of the sector an incomplete search covered, as on the mission page. */
+const SHARES = [
+  { label: 'about a quarter', value: '25' },
+  { label: 'about half', value: '50' },
+  { label: 'about three quarters', value: '75' },
+];
+
 const Debrief = ({ debrief }) => (
   <Stack space="space.050">
-    {debrief.completed === false && <Text>Incomplete search: the POD covers only the part searched.</Text>}
+    {debrief.completed === false && (
+      <Text>{debrief.covered != null ? `Incomplete search: about ${pct(debrief.covered)} of the sector was searched.` : 'Incomplete search: the POD covers only the part searched.'}</Text>
+    )}
     {debrief.clues && (
       <Text>
         <Strong>Clues found:</Strong> {debrief.clues}
@@ -205,6 +217,8 @@ const Debrief = ({ debrief }) => (
 
 const Assignment = ({ view, busy, act }) => {
   const [incomplete, setIncomplete] = useState(false);
+  const [covered, setCovered] = useState(null); // the share searched, one of SHARES; an incomplete search needs it
+  const needShare = incomplete && !covered;
   const [clues, setClues] = useState('');
   const [notCovered, setNotCovered] = useState('');
   return (
@@ -240,13 +254,19 @@ const Assignment = ({ view, busy, act }) => {
         <Text>When the team reports back with nobody found, record how thoroughly they searched:</Text>
         <ButtonGroup>
           {view.podChoices.map((p) => (
-            <Button key={p} isLoading={busy === String(p)} isDisabled={!!busy} onClick={() => act(String(p), 'completeAssignment', { pod: p, ...debriefPayload({ incomplete, clues, notCovered }) })}>
+            <Button key={p} isLoading={busy === String(p)} isDisabled={!!busy || needShare} onClick={() => act(String(p), 'completeAssignment', { pod: p, ...debriefPayload({ incomplete, covered, clues, notCovered }) })}>
               {`Searched at ${Math.round(p * 100)}% POD`}
             </Button>
           ))}
         </ButtonGroup>
         <Checkbox label="Incomplete search" name="incomplete" isChecked={incomplete} isDisabled={!!busy} onChange={(e) => setIncomplete(!!e?.target?.checked)} />
-        {incomplete && <Text>Incomplete: record the POD for the part they searched.</Text>}
+        {incomplete && (
+          <Stack space="space.050">
+            <Label labelFor="sightline-covered">Share of the sector searched</Label>
+            <Select inputId="sightline-covered" name="covered" options={SHARES} value={covered} placeholder="Choose" isDisabled={!!busy} onChange={(o) => setCovered(o ?? null)} />
+            <Text>{needShare ? 'Pick the share searched, then the POD for that part.' : `Now pick the POD for the part they searched. The map credits the sector at that POD times ${covered.value}%.`}</Text>
+          </Stack>
+        )}
         <Label labelFor="sightline-clues">Clues found</Label>
         <Textfield id="sightline-clues" name="clues" maxLength={500} isDisabled={!!busy} value={clues} onChange={(e) => setClues(e?.target?.value ?? '')} />
         <Label labelFor="sightline-not-covered">Not covered or hazards</Label>

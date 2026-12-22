@@ -65,7 +65,7 @@ export default function PlanInsights({ refreshKey = '', teams = undefined, free 
   const runCheck = async () => {
     setChecking(true);
     try {
-      setCheck(await call('checkPlan', {}));
+      setCheck(await call('checkPlan', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
     } catch (e) {
       setCheck({ status: 'error', says: e.message ?? String(e) });
     } finally {

@@ -5,8 +5,28 @@
  */
 import api, { route } from '@forge/api';
 
+// Jira answers these when it is busy or a request got lost on the way; the same call often works a moment later.
+const BUSY = [429, 502, 503, 504];
+const RETRY_WAITS_MS = [250, 750, 1500];
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A request as the app, tried again up to three times while Jira is busy. A read, a delete or a PUT
+ * may be sent twice without harm. A POST may have been carried out before a 502, 503 or 504, and
+ * sending it again could create a second issue, so a POST is only repeated after a 429 (refused).
+ */
+async function requestAsApp(path, options) {
+  const isPost = (options.method ?? 'GET') === 'POST';
+  for (let i = 0; ; i++) {
+    const res = await api.asApp().requestJira(path, options);
+    if (i >= RETRY_WAITS_MS.length || !(isPost ? res.status === 429 : BUSY.includes(res.status))) return res;
+    const asked = Number(res.headers?.get?.('retry-after')) * 1000;
+    await pause(Math.min(Math.max(RETRY_WAITS_MS[i], asked || 0), 3000));
+  }
+}
+
 async function call(path, options = {}, res = undefined) {
-  res ??= await api.asApp().requestJira(path, options);
+  res ??= await requestAsApp(path, options);
   if (res.status === 204) return null;
   const text = await res.text();
   if (!res.ok) {

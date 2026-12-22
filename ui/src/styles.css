@@ -1087,6 +1087,15 @@ html[data-color-mode='dark'] .hero .art img {
   width: 18em;
   max-width: 100%;
 }
+.team-sizes input.hours {
+  width: 5em;
+  font: inherit;
+  color: var(--text);
+  background: var(--ds-background-input, var(--card));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+}
 .team-advice h4 {
   margin: 4px 0;
 }
@@ -1574,6 +1583,10 @@ abbr[title] {
   line-height: 20px;
   animation: rise 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.inspect > .briefing {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 .briefing p {
   margin: 0 0 8px;
   user-select: text;
@@ -2046,11 +2059,6 @@ button.linklike:disabled {
 
 /* ---------- a team's result just recorded: short callout by the recommendation ---------- */
 
-@keyframes callout-out {
-  to {
-    opacity: 0;
-  }
-}
 .callout b {
   font-variant-numeric: tabular-nums;
 }
@@ -3053,7 +3061,8 @@ button.linklike:disabled {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 12px;
-  margin-top: 10px;
+  margin: 0;
+  padding: 8px 16px 0;
   font-size: var(--fs-small);
   color: var(--text-3);
 }
@@ -4264,7 +4273,8 @@ html[data-color-mode='dark'] .menu button.danger {
 .toasts {
   position: fixed;
   right: 20px;
-  bottom: 20px;
+  /* The app's frame runs a little past the bottom of the Jira page, so stay well clear of its edge. */
+  bottom: 72px;
   z-index: 30;
   display: grid;
   gap: 8px;
@@ -4662,7 +4672,8 @@ html[data-color-mode='dark'] .menu button.danger {
   border-radius: 0 0 var(--radius) var(--radius);
 }
 .credits {
-  margin-top: 8px;
+  margin: 0;
+  padding: 8px 16px;
   font-size: var(--fs-small);
   line-height: 16px;
   color: var(--text-3);
@@ -4755,7 +4766,7 @@ html[data-color-mode='dark'] .menu button.danger {
   background: var(--unsure-bg);
   font-size: var(--fs-ui);
   line-height: 18px;
-  animation: rise 0.25s ease-out, callout-out 0.4s ease-in 5.6s forwards;
+  animation: rise 0.25s ease-out;
 }
 .why-body {
   margin-top: 4px;

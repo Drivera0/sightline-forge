@@ -1,9 +1,10 @@
 /** Shown before a mission exists: what Sightline does, the one-click training mission, and the real mission form. */
 import { gridBox } from '../../src/lib/coords.js';
 import { LPB_CATEGORIES, LPB_CITATION, LPB_EVIDENCE, lpbRingsM } from '../../src/lib/lpb.js';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Btn } from './panels.jsx';
 import { call } from './api.js';
+import { reducedMotion } from './motion.js';
 import { useColorMode } from './MapView.jsx';
 import seymourLight from './assets/seymour-light.png';
 import seymourDark from './assets/seymour-dark.png';
@@ -72,6 +73,13 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
   // Only a failed blocking check stops a start; a check that could not run does not.
   const blocked = pre.result?.ok === false;
   const [open, setOpen] = useState(false);
+  // The form opens under the start options, below the fold on most screens: bring it into view.
+  const formRef = useRef(null);
+  useEffect(() => {
+    if (!open || !formRef.current) return;
+    formRef.current.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    formRef.current.querySelector('input')?.focus({ preventScroll: true });
+  }, [open]);
   const [form, setForm] = useState({ name: '', lat: '', lon: '', radiusM: '1000', priorScaleM: '400', rings: ['', '', '', ''], category: '', segments: '', lastSeenHoursAgo: '' });
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const [segFile, setSegFile] = useState(null);
@@ -202,7 +210,7 @@ export default function Start({ busy, totalWaves, onTraining, onLive, onSample }
       </section>
 
       {open && (
-        <section className="card">
+        <section className="card" ref={formRef}>
           <header>
             <h2>Start a real mission</h2>
           </header>

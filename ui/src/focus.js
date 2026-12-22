@@ -69,6 +69,24 @@ export const writeFocusOn = (on) => write(FOCUS_KEY, on ? 'on' : 'off');
 export const readLoopShown = () => read(DONE_KEY) === '1';
 export const writeLoopShown = () => write(DONE_KEY, '1');
 
+const TRIED_KEY = 'sightline.tried';
+const BLANK_TRIED = { plan: false, todo: false };
+/**
+ * The quick start steps the mission itself does not record (planning the shift, asking the Coordinator),
+ * kept per mission in this browser, so a reload keeps them and another mission starts without them.
+ */
+export function readTried(missionId) {
+  try {
+    const kept = JSON.parse(read(TRIED_KEY) ?? 'null');
+    return missionId && kept?.id === missionId ? { plan: !!kept.plan, todo: !!kept.todo } : { ...BLANK_TRIED };
+  } catch {
+    return { ...BLANK_TRIED };
+  }
+}
+export function writeTried(missionId, step) {
+  if (missionId) write(TRIED_KEY, JSON.stringify({ id: missionId, ...readTried(missionId), [step]: true }));
+}
+
 const find = (sel) => (/[.\s>#[]/.test(sel) ? document.querySelector(sel) : document.getElementById(sel));
 
 /**
@@ -87,7 +105,10 @@ export function applyFocus(go, label, revealed) {
   }
   const plan = focusPlan(go, (sel) => !!find(sel), revealed);
   const want = new Map();
-  if (plan.primary) want.set(find(plan.primary), 'on');
+  // Marking the person found belongs to Review only while a confirmed lead there offers it; over a
+  // detection still to answer, that label would name the wrong thing to do.
+  const offers = go !== 'found' || plan.primary !== 'review-card' || !!document.querySelector('#review-card [data-found-here]');
+  if (plan.primary && offers) want.set(find(plan.primary), 'on');
   plan.dim.forEach((id) => want.set(find(id), 'dim'));
   marked.forEach((el) => {
     if (!want.has(el)) {

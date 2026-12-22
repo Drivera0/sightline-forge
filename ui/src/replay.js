@@ -1,7 +1,7 @@
 /**
  * Replay of this session: each time the map changes while this page is open, a snapshot of the map's
- * cells is kept in sessionStorage (a ring of the last RING_MAX), so the scrubber under the map can
- * play the probability surface back. It covers only what this tab saw, never the whole mission.
+ * cells, the sectors' figures and teams, and the detections' answers is kept in sessionStorage (a ring
+ * of the last RING_MAX), so the scrubber under the map can play the map back. It covers only what this tab saw, never the whole mission.
  *
  * Plain JS (no JSX) so the ring logic is testable in node.
  */
@@ -20,7 +20,14 @@ export function snapshotId(data) {
   return `${e?.at ?? ''}|${data?.events?.length ?? 0}|${data?.wavesReleased ?? 0}`;
 }
 
-/** One snapshot from a mission payload: { eventId, at, what, cells, missed }. */
+/** A team's record without its bulk (the walked path, the debrief, earlier searches): the map labels need the rest. */
+const slim = (a) => {
+  if (!a) return null;
+  const { track, debrief, earlier, ...rest } = a;
+  return rest;
+};
+
+/** One snapshot from a mission payload: the cells, and what the map draws over them at that moment. */
 export function snapshotOf(data, now = Date.now()) {
   return {
     eventId: snapshotId(data),
@@ -28,6 +35,29 @@ export function snapshotOf(data, now = Date.now()) {
     what: data?.events?.[0]?.what ?? 'Page opened',
     cells: squeeze(data?.map?.p),
     missed: squeeze(data?.map?.missed),
+    sectors: (data?.sectors ?? []).map((s) => ({ sector: s.sector, poa: s.poa, coverage: s.coverage, assignment: slim(s.assignment) })),
+    decisions: Object.fromEntries((data?.detections ?? []).map((d) => [d.id, d.decision])),
+    tracks: (data?.map?.tracks ?? []).map((t) => t.issueKey ?? t.sector),
+    marks: { lkp: data?.lkp ?? null, lkpNow: data?.lkpNow ?? null, ipp: data?.ipp ?? null, found: data?.found ?? null },
+  };
+}
+
+/**
+ * The payload as the map showed it at a snapshot: its cells, each sector's chance, search and team, the
+ * detections that had arrived with the answer they had, and the tracks recorded by then. A snapshot kept
+ * by an older version of the page has only the cells, and changes only those.
+ */
+export function replayData(data, snap) {
+  if (!snap) return data;
+  const map = { ...data.map, p: snap.cells, missed: snap.missed };
+  if (!snap.sectors) return { ...data, map };
+  const then = Object.fromEntries(snap.sectors.map((s) => [s.sector, s]));
+  return {
+    ...data,
+    ...snap.marks,
+    map: { ...map, tracks: (data.map.tracks ?? []).filter((t) => snap.tracks.includes(t.issueKey ?? t.sector)) },
+    sectors: data.sectors.map((s) => ({ ...s, ...then[s.sector] })),
+    detections: data.detections.filter((d) => d.id in snap.decisions).map((d) => ({ ...d, decision: snap.decisions[d.id] })),
   };
 }
 

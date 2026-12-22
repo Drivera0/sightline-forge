@@ -576,7 +576,8 @@ export default function MapView({
         {/* Last known point */}
         <g transform={`translate(${lx * 1000} ${ly * 1000})`}>
           <path d="M0 -17 L15 12 L-15 12 Z" fill="var(--map-ink)" stroke="var(--map-halo)" strokeWidth="3" />
-          <text x="20" y="9" fontSize="21" fontWeight="700">
+          {/* On a segment map above the point: the segment labels sit beside it and would cover the words. */}
+          <text {...(shapes ? { x: 0, y: -26, textAnchor: 'middle' } : { x: 20, y: 9 })} fontSize="21" fontWeight="700">
             {data.lkpNow ? 'Planning point' : 'Last seen'}
           </text>
         </g>
@@ -587,7 +588,7 @@ export default function MapView({
             return (
               <g transform={`translate(${ix * 1000} ${iy * 1000})`}>
                 <path d="M0 -12 L10 8 L-10 8 Z" fill="none" stroke="var(--map-ink)" strokeWidth="3" />
-                <text x="15" y="7" fontSize="17" fontWeight="600">
+                <text {...(shapes ? { x: 0, y: -20, textAnchor: 'middle' } : { x: 15, y: 7 })} fontSize="17" fontWeight="600">
                   Initial planning point
                 </text>
               </g>
@@ -663,7 +664,8 @@ export default function MapView({
             data.sectors.map((s) => {
               const g = shapes[s.sector];
               if (!g) return null;
-              const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
+              // The searched layer's own figure already says how well it was searched, so it is not repeated.
+              const status = s.assignment ? (s.assignment.status === 'searched' ? (layer === 'searched' ? null : `searched ${pct(s.assignment.pod)}`) : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
               const name = shortName(s.sector);
               // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
             const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
@@ -703,7 +705,7 @@ export default function MapView({
             })}
           {!shapes && data.sectors.map((s) => {
             const b = sectorBox(n, s.sector);
-            const status = s.assignment ? (s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
+            const status = s.assignment ? (s.assignment.status === 'searched' ? (layer === 'searched' ? null : `searched ${pct(s.assignment.pod)}`) : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
             // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
             const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
             // One compact line, "B2  13%", with the team state under it when there is one. Rough text

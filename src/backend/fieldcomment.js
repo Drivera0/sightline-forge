@@ -212,7 +212,7 @@ export async function handleFieldComment(event) {
   let body = comment.body;
   if (body == null && comment.id) body = await fetchBody(issueKey, comment.id);
   const text = commentText(body);
-  const parsed = parseFieldComment(text);
+  const parsed = parseFieldComment(text) ?? (await assignByName(event, issueKey, text));
   if (!parsed) return handleFreeText(event, issueKey, comment, accountId, text);
 
   const prop = await jira.getIssueProperty(issueKey, mission.PROPERTY);
@@ -270,6 +270,21 @@ async function proposalAfterResult(projectKey) {
   const proposal = await coordinatorProposal(projectKey);
   if (proposal) return { content: [jira.adf.text(` ${proposal.text}`)], proposal };
   return { content: [jira.adf.text(nextLine(await mission.getMission(projectKey)))], proposal: null };
+}
+
+/**
+ * "assign Cedar Flats", as Sightline's own replies suggest it, on a map with named segments. Without
+ * the "sightline" prefix or the word "sector" it counts only on a Sightline issue, and only when the
+ * words are exactly a sector of the mission running now; "assign someone to this" stays conversation.
+ */
+async function assignByName(event, issueKey, text) {
+  const name = /^assign\s+(\S.{0,79})$/i.exec(firstLineOf(text))?.[1]?.replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim();
+  if (!name) return null;
+  const prop = await jira.getIssueProperty(issueKey, mission.PROPERTY);
+  if (!['assignment', 'detection', 'report'].includes(prop?.kind)) return null;
+  const m = await mission.getMission(projectOf(event, issueKey));
+  const hit = m?.started && m.sectors.find((s) => s.sector.toLowerCase() === name.toLowerCase());
+  return hit ? { type: 'assign', sector: hit.sector, addressed: false } : null;
 }
 
 /**

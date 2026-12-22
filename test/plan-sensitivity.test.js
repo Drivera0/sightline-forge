@@ -207,7 +207,7 @@ test("cheapest search: a lead holds pick 1 unless the probe searches the lead's 
   const c = cheapestSearch(ctx, []);
   assert.equal(c.top, "D4");
   assert.equal(c.cheapest.sector, "D4", "only searching D4 handles the lead and moves pick 1");
-  assert.match(c.says, /it also handles the lead there/);
+  assert.match(c.says, /the same search also checks the lead in D4/);
 });
 
 // ---------- pure: questions ----------

@@ -738,7 +738,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
     if (plan || shift || openPlan) setPlanOpen(true);
   }, [plan, shift, openPlan]);
   if (data.found) return null;
-  // Shown for a few seconds after a team's result is recorded: what that search did to the map.
+  // Shown after a team's result is recorded, until the next move: what that search did to the map.
   const note = callout ? (
     <div className="callout" role="status" key={callout.id}>
       Nobody found in <b>{callout.sector}</b> at {pct(callout.pod)}: {callout.sector} now <b>{pct(callout.poa)}</b>
@@ -816,7 +816,13 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
         </div>
         {!top.confirmedSighting && top.tiedSectors?.length > 1 && (
           <p className="hint tie-line">
-            Equal first with {top.tiedSectors.filter((x) => x !== top.sector).join(', ')}: any of them is as good a first search.
+            Equal first with {top.tiedSectors.filter((x) => x !== top.sector).join(', ')}: their chances of a find are within 0.05 points, so {top.tiedSectors.length > 2 ? 'any of them' : 'either'} is as good a first
+            search. The nearest to the last known point is listed first.
+          </p>
+        )}
+        {rest.length > 1 && rest[0].tiedSectors?.includes(rest[1].sector) && !rest[0].tiedSectors.includes(top.sector) && (
+          <p className="hint tie-line">
+            {rest[0].sector} and {rest[1].sector} are equal: their chances of a find are within 0.05 points. The nearer to the last known point is listed first.
           </p>
         )}
         <div className="act-line">
@@ -857,7 +863,7 @@ export function NextMove({ data, busy, free, onAssign, onHover, onSelect, plan, 
             </label>
             <label>
               <span className="hint">Hours</span>{' '}
-              <input type="number" min="0.5" max="24" step="0.5" value={hours} placeholder="4" aria-label="Hours available" style={{ width: '4.5em' }} onChange={(e) => setHours(e.target.value)} />
+              <input type="number" min="0.5" max="24" step="0.5" value={hours} placeholder="4" aria-label="Hours available" className="hours" onChange={(e) => setHours(e.target.value)} />
             </label>
           </div>
           {shift && <ShiftPlan shift={shift} busy={busy} free={free} onHover={onHover} onAssign={onAssignShift} onClear={onClearShift} calm={calm} />}
@@ -1209,7 +1215,7 @@ export function Review({ data, current, position, total, deciding, onDecide, onS
             {current.decision === 'confirmed' && onFound && (
               <div className="found-offer">
                 <span>A ground team reached this spot and found the person?</span>
-                <Btn kind="success" onClick={() => onFound(current.id)}>
+                <Btn data-found-here="" kind="success" onClick={() => onFound(current.id)}>
                   Mark the person found here
                 </Btn>
               </div>

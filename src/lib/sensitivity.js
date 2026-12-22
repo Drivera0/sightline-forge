@@ -202,7 +202,7 @@ export function cheapestSearch(ctx, looks, { map = null } = {}) {
   const costText = (o) => `A ${minutesText(o.minutes)}`;
   let says;
   if (cheapest) {
-    const lead = (ctx.first ?? []).includes(cheapest.sector) ? ' (it also handles the lead there)' : '';
+    const lead = (ctx.first ?? []).includes(cheapest.sector) ? ` (the same search also checks the lead in ${cheapest.sector})` : '';
     says =
       `${costText(cheapest)} ${word(cheapest)} search of ${cheapest.sector} at ${pct(cheapest.pod)} is the cheapest search that could change the top pick: if nobody is found there, ${cheapest.newTop} becomes pick 1${lead}.` +
       (contrast ? ` A ${word(contrast)} search of ${contrast.sector} at ${pct(contrast.pod)} (${minutesText(contrast.minutes).replace(/-minute$/, ' min')}) would change nothing.` : '');

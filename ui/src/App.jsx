@@ -61,12 +61,14 @@ import {
   newlyUnlocked,
   readConsoleChosen,
   writeConsoleChosen,
+  readTried,
+  writeTried,
 } from './focus.js';
 import { briefCopy, keepSkipped, decisionInfo } from './format.js';
 import { MissionBrief, StatusSentence, StageTrack, MapHelp, Credits, OutcomeStrip, useMissionMinutes } from './Brief.jsx';
 import Replay from './Replay.jsx';
 import PlanInsights from './PlanInsights.jsx';
-import { pushSnapshot, readRing, writeRing } from './replay.js';
+import { pushSnapshot, readRing, replayData, writeRing } from './replay.js';
 
 let toastId = 0;
 
@@ -243,6 +245,34 @@ export default function App() {
   // Replay of this session (replay.js): a snapshot of the map each time it changes while this tab is open.
   const [ring, setRing] = useState(readRing);
   const [replayAt, setReplayAt] = useState(null); // index into ring.items while scrubbing; null = live
+  // What belongs to one mission is dropped when that mission ends or another starts, so a new mission
+  // never opens with the last one's plan, callout or quick start ticks.
+  const missionId = data?.started ? (data.startedAt ?? '') : null;
+  const missionSeen = useRef(null);
+  useEffect(() => {
+    if (missionSeen.current !== null && missionSeen.current !== missionId) {
+      setWroteReport(false);
+      setPlan(null);
+      setShift(null);
+      setCallout(null);
+      setBriefing(null);
+      setSelSector(null);
+      setSelId(null);
+      setReplayAt(null);
+      setReviewAfterFound(false);
+      setReviewing(false);
+      setBriefRevealed([]);
+    }
+    if (missionSeen.current !== missionId) setTried(readTried(missionId));
+    missionSeen.current = missionId;
+  }, [missionId]);
+  // A briefing or what-if on show quotes the map's figures: put it away once they have moved.
+  const mapFigures = (data?.sectors ?? []).map((s) => `${s.poa}:${s.coverage}`).join();
+  useEffect(() => setBriefing(null), [mapFigures]);
+  const markTried = (step) => {
+    setTried((t) => ({ ...t, [step]: true }));
+    writeTried(missionId, step);
+  };
   useEffect(() => {
     if (!data?.started || !data.map?.p) return;
     setRing((r) => {
@@ -308,15 +338,17 @@ export default function App() {
           toast(mapMovedText(moved.sector, moved.from, moved.to));
         }
       }
-      // A team's result was just recorded (here, in Rovo or by a field comment): say for a few
-      // seconds, next to the recommendation, what that search did to the map.
+      // A team's result was just recorded (here, in Rovo or by a field comment): say next to the
+      // recommendation what that search did to the map. It stays until the next move, so the buttons
+      // under it do not shift while someone reaches for them.
       if (fresh?.started && prev.current?.started && !fresh.found) {
         const was = Object.fromEntries(prev.current.sectors.map((s) => [s.sector, s.assignment]));
+        // The last callout has had its say once the advice in it is out of date.
+        setCallout((c) => (c && c.next !== (fresh.recommendations?.[0]?.sector ?? null) ? null : c));
         const done = fresh.sectors.find((s) => s.assignment?.status === 'searched' && (was[s.sector]?.status !== 'searched' || was[s.sector]?.issueKey !== s.assignment.issueKey));
         if (done) {
           const id = Date.now();
           setCallout({ id, sector: done.sector, pod: done.assignment.pod, poa: done.poa, next: fresh.recommendations?.[0]?.sector ?? null });
-          setTimeout(() => setCallout((c) => (c?.id === id ? null : c)), 6000);
         }
       }
       prev.current = fresh;
@@ -353,16 +385,19 @@ export default function App() {
   pollOnce.current = async () => {
     if (!idle.current) return;
     lastPoll.current = Date.now();
-    const before = prev.current?.events?.[0]?.at ?? '';
     const order = ++asked.current;
     try {
       const fresh = await call('getMission');
       if (!idle.current) return; // the user acted meanwhile: their own refresh will follow
+      if (order < applied.current) return; // a later read is already shown, and has said what is new
+      // Compared with what is on screen now, not when this read began: two reads can overlap, and the
+      // first to land has already announced the change.
+      const before = prev.current?.events?.[0]?.at ?? '';
       const news = (fresh?.events ?? []).filter((e) => e.at > before);
       apply(fresh, news.length > 0, order);
       if (news.length && before) {
         const e = news[0]; // events are newest first
-        toast(`Updated from Jira: ${e.what}${news.length > 1 ? ` (and ${news.length - 1} more)` : ''}.`, e.issueKey ? { issueKey: e.issueKey } : undefined);
+        toast(`Updated from Jira: ${e.what.replace(/\.+$/, '')}${news.length > 1 ? ` (and ${news.length - 1} more)` : ''}.`, e.issueKey ? { issueKey: e.issueKey } : undefined);
       }
     } catch {
       // A missed poll is harmless; the next one tries again.
@@ -626,6 +661,7 @@ export default function App() {
       : run(`assign-${sector}`, async () => {
       setPlan(null);
       setShift(null);
+      setCallout(null);
       const a = await call('createAssignment', { sector });
       setSelSector(sector);
       toast(`Team assigned to sector ${a.sector}. Record how thoroughly they searched when they are back:`, { issueKey: a.issueKey });
@@ -650,7 +686,7 @@ export default function App() {
     const t = await run('todo', () => call('nextSteps', {}), false);
     if (t?.steps) {
       setTodo(t);
-      setTried((x) => ({ ...x, todo: true }));
+      markTried('todo');
     }
   };
 
@@ -666,7 +702,8 @@ export default function App() {
       const made = await call('planTeams', { teams, ...opts });
       if (made.plan.length) {
         setPlan(made);
-        setTried((t) => ({ ...t, plan: true }));
+        setShift(null); // one plan on show at a time
+        markTried('plan');
       }
       const note = [made.teamsNote, made.message].filter(Boolean).join(' ');
       if (note) toast(note, { error: !made.plan.length });
@@ -695,7 +732,8 @@ export default function App() {
       if (made?.started === false) toast(made.message, { error: true });
       else {
         setShift(made);
-        setTried((t) => ({ ...t, plan: true }));
+        setPlan(null); // one plan on show at a time
+        markTried('plan');
         if (made.message) toast(made.message, { error: !made.plan?.length });
       }
     } catch (e) {
@@ -856,7 +894,7 @@ export default function App() {
     try {
       const r = await call('availableSearchers');
       const others = (r?.people ?? []).filter((p) => p.accountId !== data.lead);
-      setHandDlg((d) => d && { ...d, people: others, note: others.length ? '' : (r?.notes?.[0] ?? 'Nobody else on this project can create and edit issues.') });
+      setHandDlg((d) => d && { ...d, people: others, note: others.length ? '' : 'Nobody else on this project can take over yet. Add a teammate to this Jira project with permission to create and edit issues, then open this again.' });
     } catch (e) {
       setHandDlg((d) => d && { ...d, people: [], note: e.message });
     }
@@ -895,13 +933,15 @@ export default function App() {
       setSelSector(null);
       const nFailed = Array.isArray(r.failed) ? r.failed.length : Number(r.failed) || 0;
       const failed = nFailed ? ` ${nFailed} could not be deleted; remove them in Jira by the label sightline-training.` : '';
-      toast(training ? `Training mission reset: ${r.deleted} issues deleted.${failed}` : 'Mission ended. Its issues are kept as the record.', { error: nFailed > 0 });
+      const kept = r.keptUnrecognised ? ` ${r.keptUnrecognised} other ${r.keptUnrecognised === 1 ? 'issue' : 'issues'} with the training label, not created by this mission, ${r.keptUnrecognised === 1 ? 'was' : 'were'} left alone.` : '';
+      toast(training ? `Training mission reset: ${r.deleted} issues deleted.${failed}${kept}` : 'Mission ended. Its issues are kept as the record.', { error: nFailed > 0 });
     }
   };
 
   const dismiss = (id) => setToasts((t) => t.filter((x) => x.id !== id));
   // The snapshot shown while scrubbing, when it fits this mission's grid; otherwise the live map.
   const replaySnap = replayAt != null && ring?.items?.[replayAt]?.cells?.length === data?.map?.p?.length ? ring.items[replayAt] : null;
+  const mapData = useMemo(() => replayData(data, replaySnap), [data, replaySnap]);
 
   if (!data && !loadError) {
     // Shaped like the page that is coming: header, status line, quick start, then map and rail.
@@ -1109,7 +1149,7 @@ export default function App() {
     { label: 'Export map', onSelect: () => setExportDlg(JSON.stringify(missionGeoJSON(data), null, 1)), title: 'Sectors with their chances and how well each was searched, assignments and detections as GeoJSON for CalTopo, SARTopo or another map tool' },
     ...(!found && !training ? [{ label: 'Import detections', onSelect: () => setImportDlg({ text: '', result: null }), title: "Add detections from any detector's output" }] : []),
     ...(!found && !training
-      ? [{ label: 'Starting chances', onSelect: () => setConsensusDlg({ planners: [blankPlanner(data, 1)], error: null }), disabled: !free, title: "Set each sector's starting chance from your planners' ratings (consensus)" }]
+      ? [{ label: 'Starting chances', onSelect: () => setConsensusDlg({ planners: data.consensus?.planners?.length ? data.consensus.planners.map((p) => ({ ...p, scores: { ...p.scores } })) : [blankPlanner(data, 1)], error: null }), disabled: !free, title: "Set each sector's starting chance from your planners' ratings (consensus)" }]
       : []),
     ...(canAnalyse ? [{ label: 'Analyse a photo', onSelect: openPhoto, title: 'Run the person detector on an aerial photo in this browser; the photo is not uploaded' }] : []),
     ...(!found ? [{ label: 'Write after-action report', onSelect: writeReport, disabled: !free }] : []),
@@ -1191,7 +1231,7 @@ export default function App() {
                         <b>If a team searched {sel.sector} at 70% and found nobody</b> (nothing is recorded): {sel.sector} {briefing.whatIf.searchedSector.chancePersonIsHere.replace('->', '→')};{' '}
                         {briefing.whatIf.sectorsThatGainMost.map((g) => `${g.sector} ${g.chancePersonIsHere.replace('->', '→')}`).join(', ')}. Next to search:{' '}
                         {briefing.whatIf.rankingAfter.map((r) => r.sector).join(', ')}
-                        {briefing.whatIf.topChanges ? ' (the top pick changes).' : ' (same top pick).'}
+                        {briefing.whatIf.topTied ? ` (${briefing.whatIf.topTied.replace(/\.$/, '')}).` : briefing.whatIf.topChanges ? ' (the top pick changes).' : ' (same top pick).'}
                       </p>
                     ) : (
                       <p>{briefing.text}</p>
@@ -1264,11 +1304,11 @@ export default function App() {
           </header>
           <div className="body">
             <MapView
-              data={replaySnap ? { ...data, map: { ...data.map, p: replaySnap.cells, missed: replaySnap.missed } } : data}
+              data={mapData}
               layer={layer}
               selectedSector={selSector}
               hoverSector={hoverSector}
-              bestSector={best}
+              bestSector={replaySnap ? null : best}
               flash={flash}
               selectedId={current?.id}
               picking={!!report}
@@ -1279,7 +1319,7 @@ export default function App() {
               }}
               onPick={({ lat, lon }) => setReport((r) => ({ ...r, lat: lat.toFixed(5), lon: lon.toFixed(5) }))}
               scanning={sweeping && !found && !sweepStalled}
-              plan={plan?.plan}
+              plan={replaySnap ? undefined : plan?.plan}
               drained={callout?.sector ?? null}
               ringMode={ringMode}
               onWalkReady={setWalkReady}
@@ -1515,7 +1555,7 @@ export default function App() {
             who={wide ? null : <WhoCanGoFold w={who} />}
             ask={
               <div className="ask-row" data-qs="ask">
-                <AskCoordinator prompt="What needs doing now?" onOpened={() => setTried((x) => ({ ...x, todo: true }))}>
+                <AskCoordinator prompt="What needs doing now?" onOpened={() => markTried('todo')}>
                   Ask the Coordinator: what needs doing now?
                 </AskCoordinator>
               </div>

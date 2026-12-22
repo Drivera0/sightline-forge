@@ -780,8 +780,8 @@ function rankFor({ scn, map, openSectors, confirmedSectors }, teamPod) {
 
 /**
  * When a sector's chance of a find ties with others (within 0.05 percentage points), why it is listed
- * where it is, for example "Tied with 3 other sectors at 4.3% chance of a find; nearer to the last
- * known point." Null when there is no tie. `list` is the full ranking the item comes from.
+ * where it is, for example "Tied with 3 other sectors (chances of a find within 0.05 percentage
+ * points); nearer to the last known point." Null when there is no tie. `list` is the full ranking the item comes from.
  */
 export function tieNote(r, list) {
   if (!r?.tiedWith) return null;
@@ -794,7 +794,7 @@ export function tieNote(r, list) {
   if (i <= 0) why = nearer(r, group[1]) ? 'nearer to the last known point' : 'as near to the last known point as the next one, so listed by name';
   else if (nearer(group[i - 1], r)) why = 'listed after the ones nearer to the last known point';
   else why = 'as near to the last known point as the one before it, so listed by name';
-  return `Tied with ${r.tiedWith} other sector${r.tiedWith === 1 ? '' : 's'} at ${pct(r.pos)} chance of a find; ${why}.`;
+  return `Tied with ${r.tiedWith} other sector${r.tiedWith === 1 ? '' : 's'} (chances of a find within 0.05 percentage points); ${why}.`;
 }
 
 function reasonFor(r, list) {
@@ -2217,7 +2217,7 @@ export async function reportSighting(projectKey, accountId, { kind, lat, lon, no
         ...(mission.kind === 'training' ? [jira.adf.p(jira.adf.strong('Training mission. '), jira.adf.text('Practice report, no real search.'))] : []),
         jira.adf.p(jira.adf.strong(k === 'clue' ? 'Clue reported: ' : 'Sighting reported: '), jira.adf.text(text)),
         jira.adf.p(jira.adf.text(`Location ${la.toFixed(5)}, ${lo.toFixed(5)}, sector ${sector}, ${fromLkp}.`)),
-        jira.adf.p(jira.adf.text('Reported by '), accountId ? jira.adf.mention(accountId) : jira.adf.text('a team member'), jira.adf.text('. Open the Sightline panel on this issue, or the mission page, to mark it credible, not credible, or unsure.')),
+        jira.adf.p(jira.adf.text('Reported by '), accountId ? jira.adf.mention(accountId) : jira.adf.text('a team member'), jira.adf.text('. Open the Sightline panel on this issue (View app actions → Sightline), or the mission page, to mark it credible, not credible, or unsure.')),
       ],
     },
   }).catch(async (e) => {
@@ -2541,7 +2541,7 @@ async function createAssignmentClaimed(projectKey, sector, accountId, via, assig
           ? [jira.adf.p(jira.adf.strong('Verification search. '), jira.adf.text(`The plan rests on the earlier search of ${sec}${verified.issueKey ? ` (${verified.issueKey})` : ''}, recorded at ${pct(verified.pod)} POD. Search it again and record your own POD, so the plan does not lean on one report.`))]
           : []),
         jira.adf.p(jira.adf.text(r ? reasonFor(r) : `When assigned: ${pct(poa)} chance the person is in sector ${sec}; searched so far to ${pct(coverage)} POD.`)),
-        jira.adf.p(jira.adf.text('When the team is back, open the Sightline panel on this issue and record how thoroughly they searched (POD). If they found the person, call it in and mark the person found on the Sightline mission page.')),
+        jira.adf.p(jira.adf.text('When the team is back, open the Sightline panel on this issue (View app actions → Sightline) and record how thoroughly they searched (POD). If they found the person, call it in and mark the person found on the Sightline mission page.')),
         // The fields of a field team's assignment briefing (as on an ICS 204 assignment list), so the
         // issue can be read out over the radio or printed for the team.
         ADF.heading(3, 'Team briefing (ICS 204 fields)'),
@@ -3280,6 +3280,13 @@ export async function whatIf(projectKey, sectorIn, podIn) {
   const poaAfter = sectorProbabilities(state, grid, sectorsPerSide);
   const covAfter = sectorCoverage(missed, s.scn.prior, grid, sectorsPerSide);
   const rankAfter = rankSectors(state, missed, s.scn.prior, grid, sectorsPerSide, { teamPod: TEAM_POD_DEFAULT, exclude: s.openSectors, podCap: s.scn.params.podCap ?? 1, distance: lkpDistances(s.scn, s.map) });
+  // Led by confirmed sightings, as the page's own ranking is; searching a sector checks its lead.
+  const leads = new Set([...s.confirmedSectors].filter((k) => k !== sector));
+  rankAfter.sort((a, b) => Number(leads.has(b.sector)) - Number(leads.has(a.sector)));
+  const topNow = s.ranked[0]?.sector ?? null;
+  const topAfter = rankAfter[0] ?? null;
+  // The top pick has not really changed when it only shares a tie with the one now listed first.
+  const topTied = !!topAfter && topAfter.sector !== topNow && !leads.has(topAfter.sector) && rankAfter.some((r) => r.sector === topNow && r.tieGroup === topAfter.tieGroup);
   const top = (list) => list.slice(0, 3).map((r) => ({ sector: r.sector, chancePersonIsHere: pct(r.poa), chanceATeamAt60PercentFindsThem: pct(r.pos) }));
   const biggest = Object.keys(s.poa)
     .filter((k) => k !== sector)
@@ -3293,7 +3300,8 @@ export async function whatIf(projectKey, sectorIn, podIn) {
     chanceFoundBySearchingSoFar: `${pct(s.overallPod)} -> ${pct(overallPodOf(s.scn.prior, missed))}`,
     rankingNow: top(s.ranked),
     rankingAfter: top(rankAfter),
-    topChanges: s.ranked[0]?.sector !== rankAfter[0]?.sector,
+    topChanges: topNow !== (topAfter?.sector ?? null) && !topTied,
+    ...(topTied ? { topTied: `${topNow} stays equal first with ${topAfter.sector}: their chances of a find are within 0.05 percentage points.` } : {}),
     note: 'A search that finds nobody lowers that sector and raises the others in proportion; the sector can still hold the person.',
   };
 }
@@ -3304,7 +3312,17 @@ const planKey = (p) => `m:${p}:plan`;
 /** The plan watcher calls for a re-plan when the best plan beats the approved one by more than this (percentage points). */
 export const PLAN_MOVED_PP = 1;
 const blankInput = (v) => v == null || (typeof v === 'string' && /^\s*(null|undefined)?\s*$/i.test(v));
-const hhmm = (iso) => (iso ? `${String(iso).slice(11, 16)} UTC` : 'an earlier time');
+const hhmm = (iso, timeZone = null) => {
+  if (!iso) return 'an earlier time';
+  if (typeof timeZone === 'string' && timeZone && timeZone.length <= 64) {
+    try {
+      return new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+    } catch {
+      // An unknown zone name: fall back to UTC.
+    }
+  }
+  return `${String(iso).slice(11, 16)} UTC`;
+};
 
 /** The plan context of src/lib/sensitivity.js for a snapshot: the same settings planTeams uses. */
 function planContextOf(s, { teams = DEFAULT_TEAMS, teamPod = TEAM_POD_DEFAULT, people = null } = {}) {
@@ -3511,16 +3529,17 @@ const NOTHING_CHANGED = 'Nothing was written: this is a check. No assignment, de
  *   write-missing  a write of the plan did not land (its assignment is not on record) or is not made yet
  *   replan         the best plan beats it by more than PLAN_MOVED_PP points, or a lead now sits outside it
  *   done           every sector of the plan has been searched
- * Returns the numbers before and after and the one write to approve.
+ * Returns the numbers before and after and the one write to approve. `timeZone` (the page's) puts the
+ * approval time on the reader's clock; without it the time is UTC and says so.
  */
-export async function checkPlan(projectKey) {
+export async function checkPlan(projectKey, timeZone = null) {
   const rec = await kvs.get(planKey(projectKey));
   const s = await snapshot(projectKey);
   if (!s) return notStarted(projectKey);
   if (!rec || (rec.missionId && rec.missionId !== missionIdOf(s.mission))) {
     return { status: 'no-plan', says: 'No approved plan is on record for this mission. A plan is recorded when its first assignment is created from plan-shift, plan-teams or Assign all.', nothingWritten: NOTHING_CHANGED };
   }
-  const at = hhmm(rec.approvedAt ?? rec.at);
+  const at = hhmm(rec.approvedAt ?? rec.at, timeZone);
   const head = { planId: rec.id, approvedAt: rec.approvedAt ?? rec.at, sectors: rec.sectors, expectedChanceWhenApproved: rec.expectedChance == null ? null : pct(rec.expectedChance) };
   if (s.found) return { status: 'over', ...head, says: `${FOUND_MESSAGE} The plan approved at ${at} is closed.`, nothingWritten: NOTHING_CHANGED };
   const since = rec.approvedAt ?? rec.at;
@@ -3770,8 +3789,8 @@ export async function shiftPlan(projectKey, teamsIn, { teamNotes = null, hoursAv
   const largestText = `${Math.floor(largestDrop * 100) / 100}`; // floor: never shows 0.5 for a change under 0.5
   const noneMoves =
     pendingCount === 1
-      ? `The 1 detection or report waiting would not move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (at most ${largestText} points).`
-      : `None of the ${pendingCount} detections or reports waiting would move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (the largest is ${largestText} points).`;
+      ? `The 1 detection or report waiting would not move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (at most ${Number(largestText) ? largestText : '0.01'} points).`
+      : `None of the ${pendingCount} detections or reports waiting would move any sector's chance by ${REVIEW_MOVES_MAP_PP} percentage points or more (the largest is ${Number(largestText) ? largestText : 'less than 0.01'} points).`;
   const sweepOn = s.scn.waves.length > 0 && s.mission.wavesReleased < s.scn.waves.length;
   const reviewNote = !pendingCount ? (sweepOn ? `Nothing is waiting for review yet. The drone sweep is still running (${s.mission.wavesReleased} of ${s.scn.waves.length} waves flown), so more will arrive.` : 'Nothing is waiting for review.') : movesMap ? null : `${noneMoves} Review them in the Review queue's order, most confident first, when someone is free.`;
   const reviewFirst = (movesMap ? moving.slice(0, SHIFT_REVIEW_COUNT) : []).map((d) => ({
@@ -4292,7 +4311,7 @@ async function writeAfterActionReport(projectKey, accountId, via, timeZone) {
   const issueKey = await jira.createIssue({
     projectKey,
     issueTypeId: mission.issueTypeId,
-    summary: `After-action report: ${name} (${now.slice(0, 10)})`,
+    summary: `After-action report: ${name} (${/\d{1,2} \w+ \d{4}/.exec(stamp(now))?.[0] ?? now.slice(0, 10)})`,
     labels: [LABEL, kindLabel(mission), LABEL_AAR],
     properties: { [PROPERTY]: propFor(mission, { kind: 'report-document', mission: mission.kind }) },
     description: { type: 'doc', version: 1, content },
@@ -4382,9 +4401,12 @@ export async function resetMission(projectKey, accountId) {
     const id = missionIdOf(mission);
     const ours = [];
     for (let i = 0; i < recorded.length; i += 10) {
-      const props = await Promise.all(recorded.slice(i, i + 10).map((k) => jira.getIssueProperty(k, PROPERTY).catch(() => null)));
+      const props = await Promise.all(recorded.slice(i, i + 10).map((k) => jira.getIssueProperty(k, PROPERTY).catch((e) => ({ unread: e.message }))));
       props.forEach((p, j) => {
-        if (p?.missionId && p.missionId === id) ours.push(recorded[i + j]);
+        const k = recorded[i + j];
+        // Not read is not the same as not ours: the issue is kept, and reported as left behind.
+        if (p?.unread) failed.push(`${k}: ${p.unread}`);
+        else if (p?.missionId && p.missionId === id) ours.push(k);
       });
     }
     // Labelled training issues that are not deleted: someone's own issue with the label, or one the
@@ -4406,6 +4428,7 @@ export async function resetMission(projectKey, accountId) {
         ),
       );
     }
+    if (failed.length) console.warn(`reset of ${projectKey} left ${failed.length} issues behind: ${failed.join('; ').slice(0, 1000)}`);
   }
   if (mission?.kind === 'live') {
     // A real mission's issues are kept. A task still open when the mission ends is closed with that said on it.
