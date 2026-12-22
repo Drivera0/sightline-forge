@@ -64,6 +64,8 @@ test("team words never call a sector clear or empty", () => {
   const mapView = readFileSync(new URL("../ui/src/MapView.jsx", import.meta.url), "utf8");
   assert.equal(mapView.includes("searched ${pct(s.assignment.pod)}"), false);
   assert.equal(mapView.split("`searched ${pct(s.coverage)}`").length - 1, 2);
+  const panels = readFileSync(new URL("../ui/src/panels.jsx", import.meta.url), "utf8");
+  assert.ok(panels.includes("{s.sector} · {pct(s.coverage)}"), "the Teams page chips use the same figure");
   for (const w of words) assert.doesNotMatch(w, /clear|empty/i);
 });
 

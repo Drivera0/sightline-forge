@@ -1396,8 +1396,8 @@ export function TeamsPanel({ data, busy, free, onRecord, onSelect, selected, onR
           <div className="team-done" aria-label="Sectors searched">
             <span className="muted">Searched</span>
             {done.map((s) => (
-              <button key={s.sector} type="button" className="chip" onClick={() => onSelect(s.sector)} title={`Searched ${pct(s.assignment.pod)} thoroughly, nobody found. Show on the map.`}>
-                {s.sector} · {pct(s.assignment.pod)}
+              <button key={s.sector} type="button" className="chip" onClick={() => onSelect(s.sector)} title={`Searched so far ${pct(s.coverage)}, nobody found. The last team's own result was ${pct(s.assignment.pod)}. Show on the map.`}>
+                {s.sector} · {pct(s.coverage)}
               </button>
             ))}
           </div>
@@ -1424,7 +1424,7 @@ export function SectorsMini({ data, selected, onSelect, onHover }) {
   }
   const flat = (list) => list.flatMap((it) => (it.rows.length >= 3 && !openTies[it.rows[0].sector] ? [{ tie: it.rows }] : it.rows.map((s) => ({ s }))));
   const shown = all ? rows.map((s) => ({ s })) : flat(items).slice(0, 6);
-  const state = (a) => (!a ? null : a.status === 'searched' ? ['done', pct(a.pod)] : a.status === 'recalled' ? ['muted', 'recalled'] : a.returned ? ['review', 'back'] : ['info', 'out']);
+  const state = (a) => (!a ? null : a.status === 'searched' ? ['done', `last team ${pct(a.pod)}`] : a.status === 'recalled' ? ['muted', 'recalled'] : a.returned ? ['review', 'back'] : ['info', 'out']);
   return (
     <section className="card sectors-mini" id="sectors-mini" aria-labelledby="sectors-mini-h">
       <header>
