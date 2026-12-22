@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { briefStep, briefPanels, newlyUnlocked, FOCUS_PANELS } from "../ui/src/focus.js";
-import { briefCopy, statusParts, sectorFeatureWords, missionStages, reportInForce } from "../ui/src/format.js";
+import { briefCopy, statusParts, sectorFeatureWords, missionStages, reportInForce, popShift } from "../ui/src/format.js";
 
 const GOS = ["review", "assign", "pod", "plan", "ask", "found", "report"];
 const qsWith = (doneGos) => ({ steps: GOS.map((go) => ({ go, label: go, done: doneGos.includes(go), tip: go === "ask" })) });
@@ -187,4 +187,12 @@ test("a report written before the find does not count as the final one", () => {
   assert.equal(stage(early, "close").state, "todo");
   assert.equal(stage(late, "report").state, "done");
   assert.equal(stage(late, "close").state, "now");
+});
+
+test("a popover slides back onto the page instead of being cut off at its edge", () => {
+  assert.equal(popShift(100, 340, 882), 0, "it fits: left where it is");
+  assert.equal(popShift(735, 340, 882), -201, "past the right edge: its right side ends 8 px inside");
+  assert.equal(popShift(200, 340, 360), -188, "a phone: it still fits, 8 px inside");
+  assert.equal(popShift(200, 350, 360), -192, "wider than the room: the left edge wins, so each line can be read from its start");
+  assert.equal(popShift(-20, 340, 882), 28, "past the left edge");
 });

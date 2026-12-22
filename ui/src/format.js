@@ -461,3 +461,13 @@ export function briefCopy(data, { go, mode = 'light', minutes = 0, reviewing = f
   }
   return { context: context.join(' '), job, cta };
 }
+
+/**
+ * How far sideways (px) a popover must move to stay on the page: left when it would run past the right
+ * edge, but never so far that its own left edge is cut. 0 when it fits where it is.
+ */
+export function popShift(left, width, pageWidth, gap = 8) {
+  const over = left + width - (pageWidth - gap);
+  const shift = over > 0 ? -over : 0;
+  return left + shift < gap ? gap - left : shift;
+}
