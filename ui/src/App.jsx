@@ -2327,7 +2327,7 @@ export default function App() {
                   </Btn>
                 )}
               </legend>
-              <div className="consensus-grid" style={data.map.sectorsPerSide ? { gridTemplateColumns: `repeat(${data.map.sectorsPerSide}, minmax(5.5em, 1fr))` } : undefined}>
+              <div className={`consensus-grid${data.map.sectorsPerSide ? '' : ' named'}`} style={data.map.sectorsPerSide ? { gridTemplateColumns: `repeat(${data.map.sectorsPerSide}, minmax(5.5em, 1fr))` } : undefined}>
                 {data.sectors.map(({ sector }) => (
                   <label key={sector} title={sector}>
                     <span>{sector}</span>
