@@ -10,7 +10,7 @@ Sightline never says nobody is in an area. It reports how well each area was sea
 detection, POD), because a search at 60% POD misses a person who is there 40% of the time. A sector that
 had a 20% chance before such a search still has about a 9% chance after it (0.2 × 0.4 ÷ (1 − 0.6 × 0.2)).
 
-Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonuses: Best Agents, Best app with Atlassian MCP.
+Built on Atlassian Forge for Codegeist 2026. Category: Apps for Specialized Industries. Bonuses: Best Agents, Best app with Atlassian MCP, Best apps with Teamwork Graph integration (**Who can go** reads the user's teams from the graph).
 
 ## Why this matters
 
@@ -58,6 +58,8 @@ the page, so a site without Rovo can follow them all.
 You need a Jira site where you can install apps, and any project where you can create and delete
 issues. The first load of the Sightline page can take up to about 30 seconds while Forge starts the app;
 later loads are quicker.
+
+The MCP server is not part of these steps. For it, see step 8 of [JUDGES.md](JUDGES.md): a site admin turns its 13 read-only tools on first.
 
 The steps can be done in any order, and you can review, assign and record results however you like.
 Each step says what to expect in general. The exact names and numbers you will see on a fresh training
@@ -284,7 +286,7 @@ best effort: where one is not possible, it is skipped and the mission carries on
 
 ### The Search Coordinator agent
 
-One row per Rovo action in `manifest.yml` (20). Seven actions write; thirteen only read. Each has a button or view
+One row per Rovo action in `manifest.yml` (22). Nine actions write; thirteen only read. Each has a button or view
 on the Sightline page. Every action is also run by the permission and wording checks in
 `test/agent-eval.test.js`; the last column names the test files that check what the action returns
 (files in `test/`, without `.test.js`).
@@ -311,6 +313,8 @@ on the Sightline page. Every action is also run by the permission and wording ch
 | `report-sighting` | Files a field report (sighting or clue) at a latitude and longitude, or in a named sector when no exact position is known (placed at the sector's middle, and the report says so). | Write (`CREATE`) | Rovo approval card | **Report a sighting or clue**, then **File report** | `agent-eval`, `accountability` |
 | `recall-teams` | After the person is found, recalls every team still out. No search result is recorded for them, so the map does not change. Refused while the search is on. | Write (`UPDATE`) | Rovo approval card | **Recall N teams** on the found banner | `agent-eval` |
 | `write-after-action-report` | Writes the after-action report issue. | Write (`CREATE`) | Rovo approval card | **Write after-action report** (in **More**, or on the found banner) | `agent-eval` |
+| `add-task` | Starts a route or containment task (a team following a trail, drainage or road, or holding a point) as a Jira issue. Logged and reported; gives no search credit on the map. | Write (`CREATE`) | Rovo approval card | **Add a route or containment task** (in **More**) | `agent-eval` |
+| `end-task` | Ends a route or containment task with what the team reported, and closes its issue where the workflow allows. Gives no search credit on the map. | Write (`UPDATE`) | Rovo approval card | The task's close button on the **Teams** view | `agent-eval` |
 
 The write actions are declared with the `CREATE` or `UPDATE` verb, so in Rovo chat Rovo asks the person
 to approve them ("Please review", **Confirm selected**) and nothing runs before that. Rovo may group
@@ -371,7 +375,7 @@ Jira issue-updated trigger (src/index.js) ------------------+--> mission.js --> 
 - Jira is the record: standard Jira tasks with labels and issue properties; no custom fields, issue
   types or project setup.
 
-**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 22 actions (22 `action` modules); a `rovo:skill` (skills/search-theory); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); and an `llm` module (`field-report-reader`).
+**Forge modules:** `jira:projectPage`; `jira:issuePanel`; `rovo:agent` using 22 actions (22 `action` modules); a `rovo:skill` (skills/search-theory); a `rovo:mcp` module (`sightline-mcp`, the 13 `GET` actions); `trigger` modules on `avi:jira:updated:issue` (two: the board trigger and the plan watcher) and `avi:jira:commented:issue`; an hourly `scheduledTrigger` (overdue reminders, sweep waves and the plan watcher); and an `llm` module (`field-report-reader`).
 
 **Scopes:** `read:jira-work`, `write:jira-work`, `read:jira-user` (display names, and assignable users for Who can go), `storage:app`, and `read:graph:user:atlassian` and `read:graph:team:atlassian` (read-only: the user's Atlassian teams and their members, for Who can go).
 
@@ -585,7 +589,7 @@ site admin, and Reset. The unit tests cover their backend logic.
   return (sector chances, detections, issue keys) goes to that client under that person's own permissions.
   Do not connect a client to a project that holds a real search unless the team accepts that. See
   [PRIVACY.md](docs/PRIVACY.md).
-- No Jira data leaves Atlassian. The one outside address the manifest declares
+- No Jira data leaves Atlassian, except what an MCP client returns to the person who connected it (see the MCP bullet above). The one outside address the manifest declares
   (`permissions.external.fetch.client`, marked `inScopeEUD: false`) is the public Terrain Tiles bucket on
   AWS Open Data: on a real mission the page downloads the few elevation images covering the map square to
   draw hillshade and contour lines. Nothing is sent with those requests, though the tile addresses show

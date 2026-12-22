@@ -1,6 +1,6 @@
 # Sightline for Jira: Privacy Policy
 
-Last updated: December 19, 2026
+Last updated: December 21, 2026
 
 Sightline for Jira ("the app") is a Forge app for Jira that helps a search team triage detections from aerial
 photos and plan which areas to search next. It is built and maintained by an independent developer (GitHub:
@@ -24,7 +24,7 @@ photos and plan which areas to search next. It is built and maintained by an ind
 
 ## What leaves Atlassian: public terrain tiles only
 
-The app has no external backend, and no Jira data, account IDs, names, notes, photos or tracks are sent to
+The app has no external backend. Apart from what an MCP client returns to the person who connected it (see "Outside AI clients (MCP)" below), no Jira data, account IDs, names, notes, photos or tracks are sent to
 any service outside Atlassian. Training missions use a map and sample photos bundled with the app.
 
 On a real mission, the page draws the terrain (hillshade and contour lines) under the search map. To do that

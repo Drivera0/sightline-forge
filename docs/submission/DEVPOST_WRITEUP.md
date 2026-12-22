@@ -77,13 +77,16 @@ You need a Jira site where you can install apps. Rovo is optional. The first loa
 4. Click **Ask the Coordinator: what needs doing now?**, type "Assign a team to C2" and approve the card. Without Rovo, click **Assign a team to C2**.
 5. On the radio call from C3, click **Mark person found**. Then click **Recall 2 teams** and **Write after-action report**.
 
+6. Optional, for other AI tools: a site admin turns the 13 read-only tools on (Atlassian Administration > Apps > Sites > your site > Connected apps > Sightline). Then connect an MCP client, for example `claude mcp add --transport http sightline https://mcp.atlassian.com/forge/d7ee1c40-3475-4d56-b5b4-24a73b1bd969`, and ask "Use Sightline: what's the situation in project KAN?" (use your own project's key). If you are not a site admin, the demo video shows this step.
+
 To undo it all: **More > Reset mission**. No real person is missing in the training mission. The full guide is in [JUDGES.md](../../JUDGES.md).
 
 ## How we built it
 
 - **Forge** runs the whole app; there is no server of our own. The mission page is React (Custom UI) and the issue panel is UI Kit.
 - **A Rovo agent** with 22 actions: 13 only read and 9 write. It also has a reusable search-theory skill.
-- **A read-only MCP server** (`rovo:mcp`) offers the 13 reading actions to tools such as Claude Code. We tested it on the live app.
+- **A read-only MCP server** (`rovo:mcp`, Preview) offers the 13 reading actions to tools such as Claude Code. The 9 writing actions are not on it, and a test fails if any tool on the server is not a read (`GET`) action. Each call runs with the signed-in person's own Jira permissions, and a site admin must turn the tools on. We tested it on the live app with Claude Code.
+- **Teamwork Graph:** **Who can go** and the agent's `get-available-searchers` read the user's Atlassian teams from the Teamwork Graph, and fall back to Jira's assignable users. They say which source they used, and never say anyone is free or on shift.
 - **Forge LLMs** read plain-words field reports.
 - **Jira is the record.** Photos, assignments and reports are ordinary issues with labels and comments. No custom fields and no setup.
 - **The search map** uses Bayes' rule. It is recalculated from the recorded decisions each time, so it can't drift from the record.
@@ -98,6 +101,7 @@ Pick two or three and tell the story of each.
 - **Letting an AI agent write to Jira safely.** Each action checks the person's own Jira permissions, Rovo asks for approval, and the code still refuses writes that break the rules, such as sending a second team to an area that already has one.
 - **Running a detector inside Jira.** The model is 10.4 MB and the photos should stay private, so it runs in the browser. The sample photo takes about 20 seconds.
 - **People change Jira from outside the app.** Someone can drag an issue to Done or comment from a phone. Sightline notices and asks for the missing search result.
+- **Offering an outside MCP server without weakening the approval rule.** Only the 13 read actions are exposed, a test enforces it, and each call still goes through the same project access check as the agent.
 - **Never promising an area is empty.** However often an area is searched, its search credit stops at 95%, so its chance never reaches zero.
 
 **Your turn:** What broke at the worst moment, and how did you fix it?
@@ -133,6 +137,7 @@ Ideas to start from. Keep only what is true for you.
 - The photo detector misses people and marks things that aren't people. We make no accuracy claim.
 - How thorough a search was is usually a person's estimate.
 - One mission per project at a time.
+- The MCP server is a Preview feature and is off until a site admin turns it on. What its tools return goes to the AI client the person connected, so don't connect one to a real search.
 
 ## Built with
 
@@ -146,7 +151,7 @@ Custom UI, UI Kit, React, Vite, JavaScript, Node.js, onnxruntime-web, YOLO11, HE
 | Field | Suggested answer |
 |---|---|
 | Category | Apps for Specialized Industries. Sightline gives search managers the context for one expert decision: where to send the next team. |
-| Bonus | Best Agents or Best app with Atlassian MCP. If the form allows only one, **Best Agents** fits better, because the agent is in the main demo. |
+| Bonus | **Best Agents** (the Search Coordinator `rovo:agent`, 22 `rovo:action` modules and a `rovo:skill`), **Best app with Atlassian MCP** (`rovo:mcp` module `sightline-mcp`, 13 read-only tools) and **Best apps with Teamwork Graph integration** (reads the user's teams for **Who can go**). Tick every bonus the form allows. If it allows only one, **Best Agents** fits best, because the agent is in the main demo. Give the judges the MCP address `https://mcp.atlassian.com/forge/d7ee1c40-3475-4d56-b5b4-24a73b1bd969` and say the tools must be turned on by a site admin. |
 | App ID | `d7ee1c40-3475-4d56-b5b4-24a73b1bd969` |
 | Project start date | Dec 18, 2026 (the first commit) |
 | Built during the submission period | All the code in this repo. Reused from the earlier Sightline project: the training data, the basemap images and the detector model. Details are in [PROVENANCE.md](../../PROVENANCE.md). |
@@ -158,7 +163,9 @@ Custom UI, UI Kit, React, Vite, JavaScript, Node.js, onnxruntime-web, YOLO11, HE
 ## Before you submit
 
 - [ ] Install link pasted, and opened once to check it
-- [ ] Video public on YouTube and under 5 minutes ([VIDEO_SCRIPT.md](VIDEO_SCRIPT.md))
+- [ ] Video public on YouTube and under 5 minutes, and it shows the agent, the approval card and the MCP step ([VIDEO_SCRIPT.md](VIDEO_SCRIPT.md))
+- [ ] MCP tools turned on by a site admin on the site you recorded on (and on any site the judges are told to use)
+- [ ] Every bonus you want is ticked on the form, with the MCP address and a line saying an admin must turn the tools on
 - [ ] 3 to 6 screenshots: the map before and after B3, a photo review, the agent's approval card, the report, the architecture picture
 - [ ] Everyone on the team has accepted the Devpost invitation
 - [ ] The GitHub repo is public if you link to it (it was private on Dec 21; the page's "Source code" link needs it too)
