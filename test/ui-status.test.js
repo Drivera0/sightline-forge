@@ -1,4 +1,5 @@
 /** The mission page's status line and "Needs you now" queue, worked out from the getMission payload. */
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { statusCounts, needsNow, teamWords, mapMovedText } from "../ui/src/format.js";
@@ -58,7 +59,11 @@ test("nothing is queued once the person is found or before a mission starts", ()
 
 test("team words never call a sector clear or empty", () => {
   const words = [null, { status: "open" }, { status: "open", returned: true }, { status: "searched", pod: 0.5 }, { status: "recalled" }].map((a) => teamWords(a));
-  assert.deepEqual(words, ["no team yet", "team out", "team back, result needed", "searched 50%", "recalled"]);
+  assert.deepEqual(words, ["no team yet", "team out", "team back, result needed", "last team searched 50%", "recalled"]);
+  // The map label shows the sector's searched-so-far figure, the same one as the panel beside it, never the last team's alone.
+  const mapView = readFileSync(new URL("../ui/src/MapView.jsx", import.meta.url), "utf8");
+  assert.equal(mapView.includes("searched ${pct(s.assignment.pod)}"), false);
+  assert.equal(mapView.split("`searched ${pct(s.coverage)}`").length - 1, 2);
   for (const w of words) assert.doesNotMatch(w, /clear|empty/i);
 });
 

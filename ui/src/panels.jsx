@@ -1287,7 +1287,7 @@ export function Sectors({ data, selected, onSelect, onHover, bare }) {
                     <>
                       <IssueLink k={s.assignment.issueKey} />{' '}
                       <span className={`badge ${s.assignment.status === 'searched' || s.assignment.status === 'recalled' ? 'unsure' : 'accent'}`}>
-                        {s.assignment.status === 'searched' ? `searched ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'back, result needed' : 'team out'}
+                        {s.assignment.status === 'searched' ? `last team ${pct(s.assignment.pod)}` : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'back, result needed' : 'team out'}
                       </span>
                     </>
                   ) : (

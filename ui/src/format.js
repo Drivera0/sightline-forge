@@ -245,10 +245,10 @@ export function keepSkipped(text, skipped) {
   return src.split(/\r?\n/).filter((_l, i) => lines.has(i + 1)).join('\n');
 }
 
-/** Words for a sector's team, as the map labels say it. */
+/** Words for a sector's team. The last team's own result, said as such: it is not the sector's searched-so-far figure. */
 export function teamWords(a, pctFn = pct, found = null) {
   if (!a) return 'no team yet';
-  if (a.status === 'searched') return `searched ${pctFn(a.pod)}`;
+  if (a.status === 'searched') return `last team searched ${pctFn(a.pod)}`;
   if (a.status === 'recalled') return 'recalled';
   if (found) return 'team still out';
   return a.returned ? 'team back, result needed' : 'team out';

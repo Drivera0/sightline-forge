@@ -671,7 +671,7 @@ export default function MapView({
               const g = shapes[s.sector];
               if (!g) return null;
               // The searched layer's own figure already says how well it was searched, so it is not repeated.
-              const status = s.assignment ? (s.assignment.status === 'searched' ? (layer === 'searched' ? null : `searched ${pct(s.assignment.pod)}`) : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
+              const status = s.assignment ? (s.assignment.status === 'searched' ? (layer === 'searched' ? null : `searched ${pct(s.coverage)}`) : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
               const name = shortName(s.sector);
               // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
             const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
@@ -715,7 +715,7 @@ export default function MapView({
             })}
           {!shapes && data.sectors.map((s) => {
             const b = sectorBox(n, s.sector);
-            const status = s.assignment ? (s.assignment.status === 'searched' ? (layer === 'searched' ? null : `searched ${pct(s.assignment.pod)}`) : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
+            const status = s.assignment ? (s.assignment.status === 'searched' ? (layer === 'searched' ? null : `searched ${pct(s.coverage)}`) : s.assignment.status === 'recalled' ? 'recalled' : data.found ? 'still out' : s.assignment.returned ? 'result needed' : 'team out') : null;
             // The figure in the chip follows the layer: the chance here, or how thoroughly it was searched.
             const poa = layer === 'searched' ? pct(s.coverage) : pct(s.poa);
             // One compact line, "B2  13%", with the team state under it when there is one. Rough text
